@@ -1,0 +1,62 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! General layout: rows and columns, margins, gaps, minimum sizes and weighted shares.
+//! Nodes stand before their children. The first node is the root.
+
+use layout::Rect;
+
+ghost { from native.List use get_elem? as item_at };
+ghost { from Rattle.layout.types use Rect as LayoutRect };
+
+/// Which way a group puts its children.
+#[derive(Clone, Copy)]
+pub enum Direction {
+    Row,
+    Column,
+}
+
+/// One node of a layout tree. `first_child` and `child_count` name a contiguous range.
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub direction: Direction,
+    pub gap: u32,
+    pub margin: u32,
+    pub min_width: u32,
+    pub min_height: u32,
+    pub weight: u32,
+    pub first_child: usize,
+    pub child_count: usize,
+}
+
+/// The size that one element needed and the size that it got.
+#[derive(Clone, Copy)]
+pub struct Overflow {
+    pub needed_width: u32,
+    pub needed_height: u32,
+    pub available_width: u32,
+    pub available_height: u32,
+}
+
+/// The place of one node, and an explicit sign when it does not fit.
+#[derive(Clone, Copy)]
+pub struct Placement {
+    pub rect: Rect,
+    pub overflow: Option<Overflow>,
+}
+
+/// Says whether the rectangle gives the node its smallest size.
+fn overflow_for(node: &Node, rect: Rect) -> Option<Overflow>
+    ensures { specs.OverflowOf node.now rect result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if rect.width < node.min_width || rect.height < node.min_height {
+        return Some(Overflow {
+            needed_width: node.min_width,
+            needed_height: node.min_height,
+            available_width: rect.width,
+            available_height: rect.height,
+        });
+    }
+    None
+}

@@ -1,0 +1,29 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
+from Rattle.layout.types use Rect
+from Rattle.flow.types use Direction, Node, Overflow, Placement
+from native.List use get_elem?, length
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The rectangle has room for its own coordinates.
+abbrev pub Fits : Rect → Type 0
+Fits r = r.x + r.width < 2 ^ 32 × r.y + r.height < 2 ^ 32
+
+-- A result names both sizes whenever either one is too small.
+abbrev pub OverflowOf : Node → Rect → Option Overflow → Type 0
+OverflowOf node rect result =
+  ((o : Overflow) → result ≡ some o →
+    o.needed_width ≡ node.min_width × o.needed_height ≡ node.min_height
+    × o.available_width ≡ rect.width × o.available_height ≡ rect.height
+    × ((rect.width < node.min_width) ⊎ (rect.height < node.min_height)))
+  × (result ≡ none → node.min_width ≤ rect.width × node.min_height ≤ rect.height)
+
+-- The inside of a group. A margin larger than half of an axis is cut to half of it.
+abbrev pub Inner : Node → Rect → Rect → Type 0
+Inner node outer inner =
+  inner.x ≡ outer.x + min node.margin (outer.width / 2)
+  × inner.y ≡ outer.y + min node.margin (outer.height / 2)
+  × inner.width ≡ outer.width - 2 * min node.margin (outer.width / 2)
+  × inner.height ≡ outer.height - 2 * min node.margin (outer.height / 2)
