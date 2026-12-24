@@ -8,7 +8,7 @@ from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_la
   rect_at, rects_at, rects_written_at,
   minimum_at, offset_take, placements_written_slice, prefix_snoc, short_at,
   rects_set_same, root_placed_same_rects, tree_group_current_at, tree_group_data_same_rects, tree_groups_same_rects,
-  placements_of_written_same, tree_groups_before_same_rects, tree_groups_before_written, sum_min_all, sum_min_snoc,
+  placements_of_written_same, tree_groups_before_same_rects, tree_groups_before_written, tree_apart, tree_inside, sum_min_all, sum_min_snoc,
   sum_min_take_next, tree_current_fits, well_formed_before, well_formed_end, within_fits,
   sum_min_take_le, sum_snoc, sum_take_next, sum_take_le, sum_weight_all, sum_weight_snoc, sum_weight_take_next,
   sum_weight_take_le
@@ -22,14 +22,14 @@ from Rattle.flow.crate.needs use place_children-returns-then-len-eq0-goal, place
   arrange_into-index-requires-goal, arrange_into-index-then-child_count-ne0-requires-goal,
   arrange_into-place_children-requires-goal, arrange_into-index-then-child_count-ne0-2-requires-goal,
   arrange_into-loop-child-init-goal, arrange_into-loop-child-preserved-goal,
-  arrange_into-loop-parent-preserved-goal, mark_overflows-loop-node-preserved-goal
+  arrange_into-loop-parent-preserved-goal, arrange_into-returns-goal, mark_overflows-loop-node-preserved-goal
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, at_take, at_drop, drop_at, drop_next, has_some, take_next, take_written, written_next
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.flow.specs use At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, InsideList, Inner, Laid,
   Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore,
-  TreeOverflowAt, TreeOverflows, TreeOverflowsBefore, WellFormed, HasParent, UniqueParents, sum, sum_min, sum_weight, weighted,
+  TreeOverflowAt, TreeOverflows, TreeOverflowsBefore, TreeLayout, TreeApart, TreeInside, WellFormed, HasParent, UniqueParents, sum, sum_min, sum_weight, weighted,
   gaps, minimum_shares, short_sizes
 from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
 from native.List use drop, drop-append_of_le, drop-drop, drop-set_of_lt, drop_of_length-le, get_elem?, length, length-append,
@@ -544,6 +544,10 @@ arrange_into-loop-parent-preserved known =
         known.loop-parent.invariant.6, known.next.ensures.value, known.in-Some.is, known.i.is,
         at_parent, drop_next, length-set, drop-set_of_lt)
   ]
+
+pub arrange_into-returns {𝓁} : arrange_into-returns-goal {𝓁}
+unfolding TreeLayout
+arrange_into-returns known = grind (tree_apart, tree_inside, known.mark_overflows.ensures.value, known.requires.3, known.end-out)
 
 pub mark_overflows-loop-node-preserved {𝓁} : mark_overflows-loop-node-preserved-goal {𝓁}
 mark_overflows-loop-node-preserved known =

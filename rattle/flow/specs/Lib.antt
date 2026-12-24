@@ -1,11 +1,11 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
 from RattleGenerated.Prelude use cond, ltb, ⊤
-pub from Rattle.layout.specs use AllApart, Kept, Within, share_of
+pub from Rattle.layout.specs use AllApart, Apart, Kept, Within, share_of
 from Rattle.layout.types use Rect
 from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
 from native.List use drop, get_elem?, length, take
 from std.List use List, [], ◌∷◌
-from std.Logic use ◌⊎◌
+from std.Logic use ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -209,6 +209,29 @@ TreeGroupsBefore nodes out end =
 abbrev pub TreeGroups : List Node → List Placement → Type 0
 TreeGroups nodes out = TreeGroupsBefore nodes out (length nodes)
 
+-- Any two direct children of one parent have disjoint rectangles.
+abbrev pub TreeApart : List Node → List Placement → Type 0
+TreeApart nodes out =
+  (p i j : ℕ) (parent : Node) (parent_rect : Rect) (first second : Placement) →
+    i ≢ j →
+    get_elem? nodes p ≡ some parent →
+    get_elem? (Rects out) p ≡ some parent_rect →
+    0 < parent.child_count →
+    parent.first_child ≤ i → i < parent.first_child + parent.child_count →
+    parent.first_child ≤ j → j < parent.first_child + parent.child_count →
+    get_elem? out i ≡ some first → get_elem? out j ≡ some second →
+    Apart first.rect second.rect
+
+-- Every direct child lies inside its parent's rectangle, through the inner rectangle.
+abbrev pub TreeInside : List Node → List Placement → Type 0
+TreeInside nodes out =
+  (p i : ℕ) (parent child : Node) (parent_rect child_rect : Rect) →
+    get_elem? nodes p ≡ some parent → get_elem? nodes i ≡ some child →
+    parent.first_child ≤ i → i < parent.first_child + parent.child_count →
+    get_elem? (Rects out) p ≡ some parent_rect → get_elem? (Rects out) i ≡ some child_rect →
+    0 < parent.child_count →
+    (inner : Rect) × Inner parent parent_rect inner × Within parent_rect child_rect
+
 -- The root gets the outer rectangle.
 abbrev pub RootPlaced : List Node → Rect → List Placement → Type 0
 RootPlaced nodes outer out =
@@ -218,4 +241,4 @@ RootPlaced nodes outer out =
 
 -- The root gets the outer rectangle, and every node keeps its local promise.
 abbrev pub TreeLayout : List Node → Rect → List Placement → Type 0
-TreeLayout nodes outer out = RootPlaced nodes outer out × TreeOverflows nodes out × TreeGroups nodes out
+TreeLayout nodes outer out = RootPlaced nodes outer out × TreeOverflows nodes out × TreeGroups nodes out × TreeApart nodes out × TreeInside nodes out

@@ -4,7 +4,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.layout.specs use AllApart, Apart, Within
 from Rattle.flow.specs use At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, HasParent, InsideList, Inner, Kept, Laid,
-  Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore, TreeOverflowAt,
+  Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore, TreeApart, TreeInside, TreeOverflowAt,
   TreeOverflows, UniqueParents,
   WellFormed, gaps, minimum_shares, short_sizes, sum, sum_min, sum_weight, weighted
 from Rattle.flow.types use Direction, Node, Placement, Row, Column
@@ -272,6 +272,14 @@ inside_laid parent inner offset (child ∷ children) (size ∷ sizes) (placement
 pub within_fits : (outer inner : Rect) → Fits outer → Within outer inner → Fits inner
 unfolding Fits Within
 within_fits outer inner fits within = grind (fits, within)
+
+pub inner_within : (node : Node) (outer inner : Rect) → Fits outer → Inner node outer inner → Within outer inner
+unfolding Fits Inner Within
+inner_within node outer inner fits inside = grind (fits, inside)
+
+pub within_trans : (outer inner innermost : Rect) → Within outer inner → Within inner innermost → Within outer innermost
+unfolding Within
+within_trans outer inner innermost outside inside = grind (outside, inside)
 
 pub laid_at : (parent : Node) (inner : Rect) (sizes : List ℕ) (out : List Placement)
   (offset i : ℕ) (placement : Placement) →
@@ -821,6 +829,86 @@ tree_groups_before_written nodes old text i current current_rect formed at_i at_
               drop (current.first_child + current.child_count) old) k other new_placement.rect other_rect
             rect_is placements_same old_data
     ]
+
+pub tree_apart : (nodes : List Node) (out : List Placement) →
+  WellFormed nodes → TreeGroups nodes out → TreeApart nodes out
+unfolding TreeApart TreeGroups TreeGroupAt TreeGroupData ChildrenLayout ChildrenOf AllApart
+tree_apart nodes out formed groups =
+  λ p i j parent parent_rect first second differ at_p at_parent_rect positive
+    first_le_i i_lt_i first_le_j j_lt_j at_i at_j.
+    let p_lt : p < length nodes = at_bound nodes p at_p in
+    let parent_end : parent.first_child + parent.child_count ≤ length nodes =
+      well_formed_end nodes p parent formed at_p in
+    let dropped_length : length (drop parent.first_child nodes) ≡ length nodes - parent.first_child =
+      length-drop parent.first_child nodes in
+    let count_le : parent.child_count ≤ length (drop parent.first_child nodes) =
+      omega (parent_end, dropped_length) in
+    let children_length : length (ChildrenOf nodes parent) ≡ parent.child_count =
+      length-take_of_le parent.child_count (drop parent.first_child nodes) count_le in
+    let (parent_fits, inner, inside, children_layout, children_fits) =
+      groups p p_lt parent parent_rect at_p at_parent_rect positive in
+    let (sizes, expected, laid, apart, inside_children) = children_layout in
+    let at_first : get_elem? (PlacementsOf out parent) (i - parent.first_child) ≡ some first =
+      at_placements out parent i first first_le_i i_lt_i at_i in
+    let first_index : (i - parent.first_child) < length (ChildrenOf nodes parent) =
+      omega (i_lt_i, children_length) in
+    let at_first_taken : get_elem? (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent))
+        (i - parent.first_child) ≡ some first =
+      (at_take (PlacementsOf out parent) (length (ChildrenOf nodes parent))
+        (i - parent.first_child) first_index) ∙ at_first in
+    let first_rect : get_elem? (Rects (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent)))
+        (i - parent.first_child) ≡ some first.rect =
+      rect_at (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent))
+        (i - parent.first_child) first at_first_taken in
+    let at_second : get_elem? (PlacementsOf out parent) (j - parent.first_child) ≡ some second =
+      at_placements out parent j second first_le_j j_lt_j at_j in
+    let second_index : (j - parent.first_child) < length (ChildrenOf nodes parent) =
+      omega (j_lt_j, children_length) in
+    let at_second_taken : get_elem? (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent))
+        (j - parent.first_child) ≡ some second =
+      (at_take (PlacementsOf out parent) (length (ChildrenOf nodes parent))
+        (j - parent.first_child) second_index) ∙ at_second in
+    let second_rect : get_elem? (Rects (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent)))
+        (j - parent.first_child) ≡ some second.rect =
+      rect_at (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent))
+        (j - parent.first_child) second at_second_taken in
+    let different : (i - parent.first_child) ≢ (j - parent.first_child) = omega (differ) in
+    apart (i - parent.first_child) (j - parent.first_child) first.rect second.rect
+      different first_rect second_rect
+
+pub tree_inside : (nodes : List Node) (out : List Placement) →
+  WellFormed nodes → TreeGroups nodes out → TreeInside nodes out
+unfolding TreeInside TreeGroups TreeGroupAt TreeGroupData ChildrenLayout ChildrenOf Inner Within
+tree_inside nodes out formed groups =
+  λ p i parent child parent_rect child_rect at_p at_child first_le i_lt at_parent_rect at_child_rect positive.
+    let p_lt : p < length nodes = at_bound nodes p at_p in
+    let parent_end : parent.first_child + parent.child_count ≤ length nodes =
+      well_formed_end nodes p parent formed at_p in
+    let dropped_length : length (drop parent.first_child nodes) ≡ length nodes - parent.first_child =
+      length-drop parent.first_child nodes in
+    let count_le : parent.child_count ≤ length (drop parent.first_child nodes) =
+      omega (parent_end, dropped_length) in
+    let children_length : length (ChildrenOf nodes parent) ≡ parent.child_count =
+      length-take_of_le parent.child_count (drop parent.first_child nodes) count_le in
+    let (parent_fits, inner, inside_outer, children_layout, children_fits) =
+      groups p p_lt parent parent_rect at_p at_parent_rect positive in
+    let (sizes, expected, laid, apart, inside_children) = children_layout in
+    let (placement, at_out, rect_is) = rects_at out i child_rect at_child_rect in
+    let at_placement : get_elem? (PlacementsOf out parent) (i - parent.first_child) ≡ some placement =
+      at_placements out parent i placement first_le i_lt at_out in
+    let child_index : (i - parent.first_child) < length (ChildrenOf nodes parent) =
+      omega (i_lt, children_length) in
+    let at_taken : get_elem? (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent))
+        (i - parent.first_child) ≡ some placement =
+      (at_take (PlacementsOf out parent) (length (ChildrenOf nodes parent))
+        (i - parent.first_child) child_index) ∙ at_placement in
+    let child_within_inner : Within inner placement.rect =
+      laid_at parent inner sizes (take (length (ChildrenOf nodes parent)) (PlacementsOf out parent))
+        0 (i - parent.first_child) placement laid at_taken in
+    let child_within : Within inner child_rect =
+      subst (λ r. Within inner r) rect_is child_within_inner in
+    let outer_inner : Within parent_rect inner = inner_within parent parent_rect inner parent_fits inside_outer in
+    (inner, inside_outer, within_trans parent_rect inner child_rect outer_inner child_within)
 
 pub at_children : (nodes : List Node) (parent : Node) (i : ℕ) (node : Node) →
   parent.first_child ≤ i → i < parent.first_child + parent.child_count →
