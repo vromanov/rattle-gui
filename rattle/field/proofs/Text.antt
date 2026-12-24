@@ -1,0 +1,23 @@
+-- One item goes into a list or out of it, and back again.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌≡◌
+
+pub out_again : {A : Type 0} (list : List A) (i : ℕ) (x : A) → i ≤ length list
+  → take i (take i list ++ x ∷ drop i list) ++ drop (suc i) (take i list ++ x ∷ drop i list) ≡ list
+out_again list zero x _ = refl
+out_again [] (suc i) x inside = absurd omega
+out_again (first ∷ rest) (suc i) x inside = ap (λ it. first ∷ it) (out_again rest i x omega)
+
+pub in_again : {A : Type 0} (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ some x
+  → take i (take i list ++ drop (suc i) list) ++ x ∷ drop i (take i list ++ drop (suc i) list) ≡ list
+in_again [] i x found = absurd (grind only found)
+in_again (first ∷ rest) zero x found = grind only found
+in_again (first ∷ rest) (suc i) x found = ap (λ it. first ∷ it) (in_again rest i x found)
+
+pub is_there : {A : Type 0} (list : List A) (i : ℕ) → i < length list → get_elem? list i ≡ none → ⊥
+is_there [] i inside _ = absurd omega
+is_there (_ ∷ _) zero _ nothing = grind only nothing
+is_there (_ ∷ rest) (suc i) inside nothing = is_there rest i omega nothing

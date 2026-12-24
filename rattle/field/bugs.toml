@@ -40,17 +40,98 @@ new = "            picture.fill(DOT);"
 [[bug]]
 name = "forgets_that_it_is_a_password"
 meaning = "typing turns a password field into a plain one"
-old = "        self.text.push(character);"
-new = "        self.text.push(character);\n        self.password = false;"
+old = "        self.text.insert(self.caret, character);"
+new = "        self.text.insert(self.caret, character);\n        self.password = false;"
 
 [[bug]]
 name = "always_plain"
 meaning = "a new password field is a plain one"
-old = "        Field { text: Vec::new(), password }"
-new = "        Field { text: Vec::new(), password: false }"
+old = "limit, password }"
+new = "limit, password: false }"
 
 [[bug]]
 name = "drawing_allocates"
 meaning = "each drawing copies the text"
 old = "        if self.password {"
 new = "        let copy = self.text.to_vec();\n        if self.password && copy.len() > 0 {"
+
+[[bug]]
+name = "erases_at_the_start"
+meaning = "Backspace at the start takes the character behind the caret"
+old = """        if self.caret == 0 {
+            return None;
+        }
+        self.caret -= 1;"""
+new = """        if self.text.len() == 0 {
+            return None;
+        }
+        if self.caret > 0 {
+            self.caret -= 1;
+        }"""
+
+[[bug]]
+name = "erases_behind_the_caret"
+meaning = "Backspace takes the character behind the caret, and the caret moves on without it"
+old = "        Some(self.text.remove(self.caret))"
+new = "        if self.caret + 1 < self.text.len() { Some(self.text.remove(self.caret + 1)) } else { None }"
+
+[[bug]]
+name = "erase_gives_nothing_back"
+meaning = "the character is gone, and undo can't bring it back"
+old = "        Some(self.text.remove(self.caret))"
+new = "        self.text.remove(self.caret);\n        None"
+
+[[bug]]
+name = "caret_past_the_end"
+meaning = "a click right of the text puts the caret where no character is"
+old = "        self.caret = if position < end { position } else { end };"
+new = "        self.caret = if position <= end + 1 { position } else { end };"
+
+[[bug]]
+name = "caret_not_at_the_end"
+meaning = "the caret can't get behind the last character"
+old = "{ position } else { end };"
+new = "{ position } else if end > 0 { end - 1 } else { end };"
+
+[[bug]]
+name = "one_too_many"
+meaning = "the field takes one character more than its limit"
+old = "self.text.len() >= self.limit {"
+new = "self.text.len() > self.limit {"
+
+[[bug]]
+name = "one_too_few"
+meaning = "the field is full one character before its limit"
+old = "self.text.len() >= self.limit {"
+new = "self.text.len() + 1 >= self.limit {"
+
+[[bug]]
+name = "inserts_too_far"
+meaning = "the character comes one place behind the caret"
+old = "        self.text.insert(self.caret, character);"
+new = """        let place = if self.caret < self.text.len() { self.caret + 1 } else { self.caret };
+        self.text.insert(place, character);"""
+
+[[bug]]
+name = "caret_stays"
+meaning = "the caret doesn't move on, so typed text comes out backwards"
+old = "        self.caret += 1;\n"
+new = ""
+
+[[bug]]
+name = "full_field_tells_the_password"
+meaning = "a full field gives back its first character instead of the refused one"
+old = "            return Err(character);"
+new = "            return Err(if self.text.len() > 0 { self.text[0] } else { character });"
+
+[[bug]]
+name = "caret_tells_the_password"
+meaning = "the position of the caret depends on the text of a password"
+old = "        self.caret\n"
+new = "        if self.text.len() > 0 && self.text[0] == 55 { 0 } else { self.caret }\n"
+
+[[bug]]
+name = "takes_less_text"
+meaning = "the program gets the password without its last character"
+old = "        self.text\n"
+new = "        let mut text = self.text;\n        text.pop();\n        text\n"

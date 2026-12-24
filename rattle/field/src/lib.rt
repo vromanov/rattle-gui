@@ -3,35 +3,102 @@
 
 //! A text field. The text of a password field never gets into what is drawn: the picture tells only how long it is.
 
-ghost { from native.List use replicate };
+ghost { from native.List use get_elem? as item_at, replicate };
 
 /// What is drawn for one character of a password.
 pub const DOT: u32 = 0x2022;
 
 /// A text field with its characters as Unicode numbers. Only this library can read the text.
+/// The caret stands before the character with its number, or at the end.
 #[derive(Drop)]
 pub struct Field {
     text: Vec<u32>,
+    caret: usize,
+    limit: usize,
     password: bool,
+    ghost inside: { caret ≤ length text },
+    ghost bounded: { length text ≤ limit },
 }
 
 impl Field {
-    pub fn new(password: bool) -> Field
-        ensures { (result.text ≡ []) × (result.password ≡ password) }
+    /// An empty field that takes at most `limit` characters.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn new(password: bool, limit: usize) -> Field
+        ensures empty { (result.text ≡ []) × (result.caret ≡ 0) }
+        ensures as_asked { (result.password ≡ password) × (result.limit ≡ limit) }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        Field { text: Vec::new(), caret: 0, limit, password }
+    }
+
+    /// Puts a character at the caret and moves the caret behind it.
+    /// When the field is full, nothing changes and the character comes back.
+    /// Steps: one for each character behind the caret, and one for each character when the text needs a larger place.
+    /// Memory: room for one more character. The library's `Vec::insert` promises no bound on it.
+    pub fn insert(&mut self, character: u32) -> Result<(), u32>
+        ensures inserted {
+            length self.old.text < self.old.limit → (result ≡ Ok tt)
+            × (self.new.text ≡ take self.old.caret self.old.text ++ character ∷ drop self.old.caret self.old.text)
+            × (self.new.caret ≡ self.old.caret + 1)
+        }
+        ensures full { self.old.limit ≤ length self.old.text → (result ≡ Err character) × (self.new ≡ self.old) }
+        ensures same_kind { (self.new.password ≡ self.old.password) × (self.new.limit ≡ self.old.limit) }
+    {
+        if self.text.len() >= self.limit {
+            return Err(character);
+        }
+        self.text.insert(self.caret, character);
+        self.caret += 1;
+        Ok(())
+    }
+
+    /// Takes the character before the caret out and gives it back, also from a password, so that it can be undone.
+    /// At the start there is none, and nothing changes.
+    /// Steps: one for each character behind the caret.
+    /// Memory: this function asks for none. The library's `Vec::remove` promises nothing about it.
+    pub fn erase(&mut self) -> Option<u32>
+        ensures erased {
+            0 < self.old.caret → (result ≡ item_at self.old.text (self.old.caret - 1))
+            × (self.new.text ≡ take (self.old.caret - 1) self.old.text ++ drop self.old.caret self.old.text)
+            × (self.new.caret ≡ self.old.caret - 1)
+        }
+        ensures at_start { self.old.caret ≡ 0 → (result ≡ None) × (self.new ≡ self.old) }
+        ensures same_kind { (self.new.password ≡ self.old.password) × (self.new.limit ≡ self.old.limit) }
+    {
+        if self.caret == 0 {
+            return None;
+        }
+        self.caret -= 1;
+        Some(self.text.remove(self.caret))
+    }
+
+    /// Moves the caret. A position behind the text means its end, because a click there and the key End mean that too.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn move_to(&mut self, position: usize)
+        ensures moved { self.new.caret ≡ min position (length self.old.text) }
+        ensures same_text { self.new.text ≡ self.old.text }
+        ensures same_kind { (self.new.password ≡ self.old.password) × (self.new.limit ≡ self.old.limit) }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let end = self.text.len();
+        self.caret = if position < end { position } else { end };
+    }
+
+    /// Where the caret stands, from 0 to the length.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn caret(&self) -> usize
+        ensures { (result ≡ self.now.caret) × (result ≤ length self.now.text) }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
-        Field { text: Vec::new(), password }
+        self.caret
     }
 
-    /// Adds a character at the end.
-    /// Memory: room for one more character.
-    pub fn add(&mut self, character: u32)
-        ensures added { self.new.text ≡ self.old.text ++ [ character ] }
-        ensures same_kind { self.new.password ≡ self.old.password }
-    {
-        self.text.push(character);
-    }
-
+    /// How many characters there are.
+    /// Steps: constant.
+    /// Memory: none.
     pub fn len(&self) -> usize
         ensures { result ≡ length self.now.text }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
@@ -41,6 +108,7 @@ impl Field {
 
     /// Writes what is drawn into `picture`, which has the length of the text.
     /// Steps: one for each character.
+    /// Memory: none.
     pub fn draw(&self, picture: &mut [u32])
         requires { length picture.old ≡ length self.now.text }
         ensures plain { self.now.password ≡ false → picture.new ≡ self.now.text }
@@ -51,6 +119,38 @@ impl Field {
             picture.fill(DOT);
         } else {
             picture.copy_from_slice(&self.text);
+        }
+    }
+
+    /// Gives the whole text to the program that asked for it, also that of a password. The field is gone then.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn take_text(self) -> Vec<u32>
+        ensures { result ≡ self.text }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.text
+    }
+
+    /// Shows that `erase` takes `insert` back.
+    /// Steps: those of the two.
+    /// Memory: that of the two.
+    pub fn insert_and_erase(&mut self, character: u32)
+        ensures { self.new ≡ self.old }
+    {
+        if let Ok(()) = self.insert(character) {
+            self.erase();
+        }
+    }
+
+    /// Shows that `insert` takes `erase` back.
+    /// Steps: those of the two.
+    /// Memory: that of the two.
+    pub fn erase_and_insert(&mut self)
+        ensures { self.new ≡ self.old }
+    {
+        if let Some(character) = self.erase() {
+            let _ = self.insert(character);
         }
     }
 }
