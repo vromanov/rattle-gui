@@ -114,25 +114,78 @@ fn weighted_share(extra: u32, weight: u64, total: u64) -> u32
 
 /// Puts a rectangle at `offset` on the main axis of `inner`.
 fn place_at(direction: Direction, inner: Rect, offset: u64, size: u64) -> Rect
-    requires {
-        specs.Fits inner × offset + size ≤ specs.Main direction inner
-        × offset < 2 ^ 32 × size < 2 ^ 32
-    }
+    requires { specs.Fits inner }
     ensures { specs.AtResult direction inner offset size result }
     spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
+    let limit = match direction {
+        Direction::Row => inner.width as u64,
+        Direction::Column => inner.height as u64,
+    };
+    let at = if offset < limit { offset } else { limit };
+    let room = limit.saturating_sub(at);
+    let actual = if size < room { size } else { room };
     match direction {
         Direction::Row => Rect {
-            x: (inner.x as u64 + offset) as u32,
+            x: (inner.x as u64 + at) as u32,
             y: inner.y,
-            width: size as u32,
+            width: actual as u32,
             height: inner.height,
         },
         Direction::Column => Rect {
             x: inner.x,
-            y: (inner.y as u64 + offset) as u32,
+            y: (inner.y as u64 + at) as u32,
             width: inner.width,
-            height: size as u32,
+            height: actual as u32,
         },
+    }
+}
+
+/// Lays out the direct children of one group. The caller keeps the places after them.
+fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Placement])
+    requires {
+        length children.now < 2 ^ 31 × length children.now ≤ length out.old
+        × specs.Fits inner
+    }
+    ensures { specs.ChildrenLayout parent children.now inner out.new }
+    ensures rest { specs.Kept (length children.now) out.old out.new }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if children.len() == 0 {
+        return;
+    }
+    let direction = parent.direction;
+    let mut total_min: u64 = 0;
+    let mut total_weight: u64 = 0;
+    let mut i = 0;
+    while i < children.len() {
+        let child = children[i];
+        total_min += min_main(direction, &child) as u64;
+        total_weight += child.weight as u64;
+        i += 1;
+    }
+    let available = main_size(direction, inner) as u64;
+    let gap_total = parent.gap as u64 * (children.len() as u64 - 1);
+    let usable = available.saturating_sub(gap_total) as u32;
+    let mut offset: u64 = 0;
+    let mut remaining = usable;
+    let mut remaining_weight = total_weight;
+    i = 0;
+    while i < children.len() {
+        let child = children[i];
+        let minimum = min_main(direction, &child);
+        let allocation = if total_min <= usable as u64 {
+            minimum + weighted_share((usable as u64 - total_min) as u32, child.weight as u64, remaining_weight)
+        } else if minimum < remaining {
+            minimum
+        } else {
+            remaining
+        };
+        let rect = place_at(direction, inner, offset, allocation as u64);
+        out[i] = Placement { rect, overflow: None };
+        offset += allocation as u64 + parent.gap as u64;
+        remaining = remaining.saturating_sub(allocation);
+        remaining_weight = remaining_weight.saturating_sub(child.weight as u64);
+        i += 1;
     }
 }

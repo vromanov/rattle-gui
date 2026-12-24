@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
 from RattleGenerated.Prelude use cond, ltb, ⊤
-from Rattle.layout.specs use AllApart, Kept, Within, share_of
+pub from Rattle.layout.specs use AllApart, Kept, Within, share_of
 from Rattle.layout.types use Rect
 from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
 from native.List use drop, get_elem?, length, take
@@ -76,8 +76,18 @@ ExpectedSizes dir children usable total_min total_weight =
 
 -- Where one child stands inside its group.
 abbrev pub At : Direction → Rect → ℕ → ℕ → Rect
-At Row inner offset size = record { x = inner.x + offset; y = inner.y; width = size; height = inner.height }
-At Column inner offset size = record { x = inner.x; y = inner.y + offset; width = inner.width; height = size }
+At Row inner offset size = record {
+  x = inner.x + min offset inner.width;
+  y = inner.y;
+  width = min size (inner.width - min offset inner.width);
+  height = inner.height;
+}
+At Column inner offset size = record {
+  x = inner.x;
+  y = inner.y + min offset inner.height;
+  width = inner.width;
+  height = min size (inner.height - min offset inner.height);
+}
 
 abbrev pub AtResult : Direction → Rect → ℕ → ℕ → Rect → Type 0
 AtResult dir inner offset size result = result ≡ At dir inner offset size
@@ -100,16 +110,33 @@ InsideList (_ ∷ children) inner (placement ∷ rest) =
   Within inner placement.rect × InsideList children inner rest
 InsideList _ _ _ = ⊥
 
+abbrev pub Expected : Node → List Node → Rect → ℕ → ℕ → List ℕ
+Expected parent children inner total_min total_weight =
+  ExpectedSizes parent.direction children
+    (Main parent.direction inner - gaps parent.gap (length children))
+    total_min total_weight
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (size ∷ rest) = size + sum rest
+
+abbrev pub OffsetOf : ℕ → List ℕ → ℕ → ℕ
+OffsetOf gap sizes count = sum (take count sizes) + gap * count
+
+-- Geometry of the first `count` placed children. The arithmetic stays outside this predicate.
+abbrev pub PrefixLayout : Node → Rect → List ℕ → List Node → List Placement → ℕ → Type 0
+PrefixLayout _ _ _ _ _ zero = ⊤
+PrefixLayout parent inner expected children out (suc count) =
+  Laid parent inner (take (suc count) expected) (take (suc count) out) 0
+
 -- The whole direct-children layout: exact shares, no overlap, and nothing outside.
 abbrev pub ChildrenLayout : Node → List Node → Rect → List Placement → Type 0
 ChildrenLayout parent children inner out =
-  (sizes : List ℕ) →
-    ExpectedSizes parent.direction children
-      (Main parent.direction inner - gaps parent.gap (length children))
-      (sum_min parent.direction children) (sum_weight children) ≡ sizes
-    × Laid parent inner sizes out 0
-    × AllApart (Rects out)
-    × InsideList children inner out
+  (sizes : List ℕ) ×
+    Expected parent children inner (sum_min parent.direction children) (sum_weight children) ≡ sizes
+    × Laid parent inner sizes (take (length children) out) 0
+    × AllApart (Rects (take (length children) out))
+    × InsideList children inner (take (length children) out)
 
 -- The direct children and their places in a flat tree.
 abbrev pub ChildrenOf : List Node → Node → List Node

@@ -1,2 +1,41 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.flow.crate.given use place_children-given
+from Rattle.flow.specs use Expected, Main, OffsetOf, PrefixLayout, gaps, sum, sum_min, sum_weight
+from native.List use drop, length, take
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub place_children {𝓁} : place_children-given {𝓁, _}
+place_children = record {
+  loop-i = λ now.
+    (now.i ≤ length now.children.now)
+    × (now.total_min ≡ sum_min now.direction (take now.i now.children.now))
+    × (now.total_weight ≡ sum_weight (take now.i now.children.now))
+    × (now.total_min + (length now.children.now - now.i) * 2 ^ 32 < 2 ^ 64)
+    × (now.total_weight + (length now.children.now - now.i) * 2 ^ 32 < 2 ^ 64)
+    × (now.out.old ≡ now.args.out.old);
+  loop-i-measure = λ now. length now.children - now.i;
+  loop-i-2 = λ now.
+    (now.i ≤ length now.children.now)
+    × (now.total_min < 2 ^ 64) × (now.total_weight < 2 ^ 64)
+    × (now.remaining_weight ≤ now.total_weight)
+    × (now.offset + (length now.children.now - now.i) * 2 ^ 33 < 2 ^ 64)
+    × (now.remaining ≤ now.usable)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (drop (length now.children.now) now.out.old ≡ drop (length now.children.now) now.args.out.old)
+    × (now.total_min ≡ sum_min now.direction now.children.now)
+    × (now.total_weight ≡ sum_weight now.children.now)
+    × (now.remaining_weight + sum_weight (take now.i now.children.now) ≡ now.total_weight)
+    × (now.offset ≡ OffsetOf now.parent.gap
+        (Expected now.parent now.children.now now.inner now.total_min now.total_weight) now.i)
+    × (now.remaining ≡
+        (Main now.parent.direction now.inner - gaps now.parent.gap (length now.children.now)) -
+        sum (take now.i (Expected now.parent now.children.now now.inner now.total_min now.total_weight)))
+    × PrefixLayout now.parent now.inner
+        (Expected now.parent now.children.now now.inner now.total_min now.total_weight)
+        now.children.now now.out.old now.i;
+  loop-i-2-measure = λ now. length now.children - now.i;
+}

@@ -1,0 +1,255 @@
+from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, take_next, written_next
+from Rattle.layout.specs use AllApart, Apart, Within
+from Rattle.flow.specs use At, ChildrenLayout, Expected, ExpectedSizes, InsideList, Laid, Main, MinMain,
+  OffsetOf, PrefixLayout, Rects, gaps, minimum_shares, short_sizes, sum, sum_min, sum_weight, weighted
+from Rattle.flow.types use Direction, Node, Placement, Row, Column
+from Rattle.layout.types use Rect
+from native.List use drop, get_elem?, length, length-take_of_le, set, take, take-take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub sum_min_all : (dir : Direction) (xs : List Node) →
+  sum_min dir (take (length xs) xs) ≡ sum_min dir xs
+sum_min_all dir xs = ap (sum_min dir) (take_of_length-le xs (grind))
+
+pub sum_weight_all : (xs : List Node) →
+  sum_weight (take (length xs) xs) ≡ sum_weight xs
+sum_weight_all xs = ap sum_weight (take_of_length-le xs (grind))
+
+pub empty_children : (parent : Node) (inner : Rect) (out : List Placement) →
+  ChildrenLayout parent [] inner out
+empty_children _ _ _ = ([], grind, grind, grind, grind)
+
+pub sum_min_snoc : (dir : Direction) (xs : List Node) (node : Node) →
+  sum_min dir (xs ++ [ node ]) ≡ sum_min dir xs + MinMain dir node
+sum_min_snoc _ [] _ = grind
+sum_min_snoc dir (x ∷ xs) node = grind (sum_min_snoc dir xs node)
+
+pub sum_weight_snoc : (xs : List Node) (node : Node) →
+  sum_weight (xs ++ [ node ]) ≡ sum_weight xs + node.weight
+sum_weight_snoc [] _ = grind
+sum_weight_snoc (x ∷ xs) node = grind (sum_weight_snoc xs node)
+
+pub sum_snoc : (xs : List ℕ) (x : ℕ) →
+  sum (xs ++ [ x ]) ≡ sum xs + x
+sum_snoc [] _ = grind
+sum_snoc (y ∷ xs) x = grind (sum_snoc xs x)
+
+pub sum_min_take_next : (dir : Direction) (xs : List Node) (i : ℕ) (node : Node) →
+  get_elem? xs i ≡ some node →
+  sum_min dir (take (i + 1) xs) ≡ sum_min dir (take i xs) + MinMain dir node
+sum_min_take_next dir xs i node found =
+  ap (sum_min dir) (take_next xs i found) ∙ sum_min_snoc dir (take i xs) node
+
+pub sum_weight_take_next : (xs : List Node) (i : ℕ) (node : Node) →
+  get_elem? xs i ≡ some node →
+  sum_weight (take (i + 1) xs) ≡ sum_weight (take i xs) + node.weight
+sum_weight_take_next xs i node found =
+  ap sum_weight (take_next xs i found) ∙ sum_weight_snoc (take i xs) node
+
+pub sum_take_next : (xs : List ℕ) (i : ℕ) (x : ℕ) →
+  get_elem? xs i ≡ some x →
+  sum (take (i + 1) xs) ≡ sum (take i xs) + x
+sum_take_next xs i x found =
+  ap sum (take_next xs i found) ∙ sum_snoc (take i xs) x
+
+pub sum_weight_take_le : (xs : List Node) (i : ℕ) →
+  sum_weight (take i xs) ≤ sum_weight xs
+sum_weight_take_le [] _ = grind
+sum_weight_take_le (x ∷ xs) zero = grind
+sum_weight_take_le (x ∷ xs) (suc i) = grind (sum_weight_take_le xs i)
+
+pub sum_min_take_le : (dir : Direction) (xs : List Node) (i : ℕ) →
+  sum_min dir (take i xs) ≤ sum_min dir xs
+sum_min_take_le _ [] _ = grind
+sum_min_take_le _ (x ∷ xs) zero = grind
+sum_min_take_le dir (x ∷ xs) (suc i) = grind (sum_min_take_le dir xs i)
+
+pub sum_take_le : (xs : List ℕ) (i : ℕ) →
+  sum (take i xs) ≤ sum xs
+sum_take_le [] _ = grind
+sum_take_le (x ∷ xs) zero = grind
+sum_take_le (x ∷ xs) (suc i) = grind (sum_take_le xs i)
+
+pub short_at : (dir : Direction) (children : List Node) (available : ℕ) (i : ℕ) (node : Node) →
+  get_elem? children i ≡ some node →
+  get_elem? (short_sizes dir children available) i ≡
+    some (min (MinMain dir node)
+      (available - sum (take i (short_sizes dir children available))))
+short_at _ [] _ _ _ found = absurd (grind only found)
+short_at dir (x ∷ xs) available zero node found = grind (found)
+short_at dir (x ∷ xs) available (suc i) node found =
+  grind (short_at dir xs (available - min (MinMain dir x) available) i node (grind only found))
+
+pub minimum_at : (dir : Direction) (children : List Node) (extra total : ℕ) (i : ℕ) (node : Node) →
+  get_elem? children i ≡ some node → total ≡ sum_weight children →
+  get_elem? (minimum_shares dir children extra total) i ≡
+    some (MinMain dir node + weighted extra node.weight (total - sum_weight (take i children)))
+minimum_at _ [] _ _ _ _ found _ = absurd (grind only found)
+minimum_at dir (x ∷ xs) extra total zero node found _ = grind (found)
+minimum_at dir (x ∷ xs) extra total (suc i) node found total_is =
+  grind (minimum_at dir xs extra (total - x.weight) i node (grind only found) (omega total_is))
+
+pub at_within : (dir : Direction) (inner : Rect) (offset size : ℕ) →
+  Within inner (At dir inner offset size)
+at_within Row inner offset size = (grind, grind, grind, grind)
+at_within Column inner offset size = (grind, grind, grind, grind)
+
+pub at_apart : (dir : Direction) (inner : Rect) (offset size next next_size gap : ℕ) →
+  offset + size + gap ≤ next →
+  Apart (At dir inner offset size) (At dir inner next next_size)
+at_apart Row inner offset size next next_size gap condition = inl (omega condition)
+at_apart Column inner offset size next next_size gap condition = inr (inr (inl (omega condition)))
+
+pub short_sizes_length : (dir : Direction) (children : List Node) (available : ℕ) →
+  length (short_sizes dir children available) ≡ length children
+short_sizes_length _ [] _ = grind
+short_sizes_length dir (x ∷ xs) available =
+  grind (short_sizes_length dir xs (available - min (MinMain dir x) available))
+
+pub minimum_shares_length : (dir : Direction) (children : List Node) (extra total : ℕ) →
+  length (minimum_shares dir children extra total) ≡ length children
+minimum_shares_length _ [] _ _ = grind
+minimum_shares_length dir (x ∷ xs) extra total =
+  grind (minimum_shares_length dir xs extra (total - x.weight))
+
+pub expected_length : (parent : Node) (children : List Node) (inner : Rect)
+  (total_min total_weight : ℕ) →
+  length (Expected parent children inner total_min total_weight) ≡ length children
+expected_length parent children inner total_min total_weight =
+  grind (short_sizes_length, minimum_shares_length)
+
+pub apart_from_rest : (parent : Node) (inner : Rect) (offset size next : ℕ)
+  (sizes : List ℕ) (out : List Placement) (k : ℕ) (p : Placement) →
+  offset + size + parent.gap ≤ next →
+  Laid parent inner sizes out next →
+  get_elem? out k ≡ some p →
+  Apart (At parent.direction inner offset size) p.rect
+apart_from_rest _ _ _ _ _ [] [] _ _ _ _ found = absurd (grind only found)
+apart_from_rest parent inner offset size next [] (next_placement ∷ out) k p condition laid found = elim laid [ ]
+apart_from_rest parent inner offset size next (next_size ∷ sizes) [] k p condition laid found = elim laid [ ]
+apart_from_rest parent inner offset size next (next_size ∷ sizes) (next_placement ∷ out)
+  zero p condition laid found =
+  grind (at_apart parent.direction inner offset size next next_size parent.gap condition, laid.0, found)
+apart_from_rest parent inner offset size next (next_size ∷ sizes) (next_placement ∷ out)
+  (suc k) p condition laid found =
+  apart_from_rest parent inner offset size (next + next_size + parent.gap)
+    sizes out k p (omega condition) laid.1 (grind only found)
+
+pub apart_sym : (r s : Rect) → Apart r s → Apart s r
+apart_sym r s proof = grind (proof)
+
+pub rects_at : (out : List Placement) (k : ℕ) (r : Rect) →
+  get_elem? (Rects out) k ≡ some r →
+  (p : Placement) × get_elem? out k ≡ some p × p.rect ≡ r
+rects_at [] _ _ found = absurd (grind only found)
+rects_at (p ∷ out) zero r found = (p, grind (found), grind (found))
+rects_at (p ∷ out) (suc k) r found =
+  let (q, q_found, q_rect) = rects_at out k r (grind only found) in
+  (q, grind, q_rect)
+
+pub laid_snoc : (parent : Node) (inner : Rect) (offset : ℕ)
+  (sizes : List ℕ) (out : List Placement) (size : ℕ) (placement : Placement) →
+  Laid parent inner sizes out offset →
+  placement.rect ≡ At parent.direction inner
+    (offset + OffsetOf parent.gap sizes (length sizes)) size →
+  Laid parent inner (sizes ++ [ size ]) (out ++ [ placement ]) offset
+laid_snoc _ _ _ [] [] _ _ laid same = grind (same)
+laid_snoc parent inner offset [] (placement' ∷ out) size placement laid same = elim laid [ ]
+laid_snoc parent inner offset (size' ∷ sizes) [] size placement laid same = elim laid [ ]
+laid_snoc parent inner offset (size' ∷ sizes) (placement' ∷ out) size placement laid same =
+  grind (laid_snoc parent inner (offset + size' + parent.gap) sizes out size placement laid.1
+    (grind (same)), laid.0)
+
+pub offset_take : (gap : ℕ) (sizes : List ℕ) (i : ℕ) →
+  i ≤ length sizes →
+  OffsetOf gap sizes i ≡ OffsetOf gap (take i sizes) (length (take i sizes))
+offset_take gap sizes i small = grind (length-take_of_le, take-take, small)
+
+pub prefix_snoc : (parent : Node) (inner : Rect) (expected : List ℕ)
+  (children : List Node) (out : List Placement) (i size : ℕ) (placement : Placement) →
+  i < length children → get_elem? expected i ≡ some size → i < length out →
+  PrefixLayout parent inner expected children out i →
+  placement.rect ≡ At parent.direction inner (OffsetOf parent.gap expected i) size →
+  PrefixLayout parent inner expected children (set out i placement) (suc i)
+prefix_snoc parent inner expected children out zero size placement _ expected_found out_bound _ same =
+  let rect_is : placement.rect ≡ At parent.direction inner (0 + OffsetOf parent.gap [] 0) size =
+    grind (same, offset_take parent.gap expected 0 (omega)) in
+  grind (laid_snoc parent inner 0 [] [] size placement (grind) rect_is,
+    take_next expected zero expected_found, written_next out zero placement out_bound)
+prefix_snoc parent inner expected children out (suc k) size placement _ expected_found out_bound laid same =
+  let bound : suc k < length expected = at_bound expected (suc k) expected_found in
+  let rect_is : placement.rect ≡ At parent.direction inner
+      (0 + OffsetOf parent.gap (take (suc k) expected) (length (take (suc k) expected))) size =
+    grind (same, offset_take parent.gap expected (suc k) (omega bound)) in
+  grind (laid_snoc parent inner 0 (take (suc k) expected) (take (suc k) out) size placement laid rect_is,
+    take_next expected (suc k) expected_found, written_next out (suc k) placement out_bound)
+
+pub all_apart_cons : (p : Placement) (out : List Placement) →
+  AllApart (Rects out) →
+  ((k : ℕ) (r : Placement) → get_elem? out k ≡ some r → Apart p.rect r.rect) →
+  AllApart (Rects (p ∷ out))
+unfolding Rects
+all_apart_cons p out apart later = λ i j r s differ at_i at_j.
+  let ci : (i ≡ 0) ⊎ (0 < i) = omega in
+  elim ci [
+    | inl zi ↦
+      let cj : (j ≡ 0) ⊎ (0 < j) = omega in
+      elim cj [
+        | inl zj ↦ absurd (differ (omega (zi, zj)))
+        | inr pj ↦
+          let jp : j ≡ suc (j - 1) = omega (pj) in
+          let tail_found : get_elem? (Rects out) (j - 1) ≡ some s = grind (at_j, jp) in
+          let (q, q_found, q_rect) = rects_at out (j - 1) s tail_found in
+          let head : r ≡ p.rect = grind (at_i, zi) in
+          grind (head, q_rect, later (j - 1) q q_found)
+      ]
+    | inr pi ↦
+      let ip : i ≡ suc (i - 1) = omega (pi) in
+      let cj : (j ≡ 0) ⊎ (0 < j) = omega in
+      elim cj [
+        | inl zj ↦
+          let tail_found : get_elem? (Rects out) (i - 1) ≡ some r = grind (at_i, ip) in
+          let (q, q_found, q_rect) = rects_at out (i - 1) r tail_found in
+          let tail : s ≡ p.rect = grind (at_j, zj) in
+          let symmetric : Apart s r = grind (tail, q_rect, later (i - 1) q q_found) in
+          grind (apart_sym s r symmetric)
+        | inr pj ↦
+          let jp : j ≡ suc (j - 1) = omega (pj) in
+          let different : (i - 1) ≢ (j - 1) =
+            λ same. differ (omega (same, ip, jp)) in
+          grind (apart, different, at_i, at_j, ip, jp)
+      ]
+  ]
+
+pub all_apart_laid : (parent : Node) (inner : Rect) (offset : ℕ)
+  (sizes : List ℕ) (out : List Placement) →
+  Laid parent inner sizes out offset → AllApart (Rects out)
+unfolding Laid Rects
+all_apart_laid _ _ _ [] [] laid = grind
+all_apart_laid parent inner offset [] (placement ∷ out) laid = elim laid [ ]
+all_apart_laid parent inner offset (size ∷ sizes) [] laid = elim laid [ ]
+all_apart_laid parent inner offset (size ∷ sizes) (placement ∷ out) laid =
+  let apart : (k : ℕ) (r : Placement) → get_elem? out k ≡ some r →
+      Apart placement.rect r.rect =
+    λ k r found. grind (laid.0, apart_from_rest parent inner offset size (offset + size + parent.gap)
+      sizes out k r (omega) laid.1 found) in
+  all_apart_cons placement out
+    (all_apart_laid parent inner (offset + size + parent.gap) sizes out laid.1) apart
+
+pub inside_laid : (parent : Node) (inner : Rect) (offset : ℕ) (children : List Node)
+  (sizes : List ℕ) (out : List Placement) →
+  length children ≡ length sizes →
+  Laid parent inner sizes out offset → InsideList children inner out
+unfolding Laid InsideList Rects
+inside_laid _ _ _ [] [] [] _ laid = grind
+inside_laid parent inner offset [] [] (placement ∷ out) same laid = elim laid [ ]
+inside_laid parent inner offset [] (size ∷ sizes) out same laid = absurd (grind only same)
+inside_laid parent inner offset (child ∷ children) [] out same laid = absurd (grind only same)
+inside_laid parent inner offset (child ∷ children) (size ∷ sizes) [] same laid = elim laid [ ]
+inside_laid parent inner offset (child ∷ children) (size ∷ sizes) (placement ∷ out) same laid =
+  grind (at_within parent.direction inner offset size,
+    inside_laid parent inner (offset + size + parent.gap) children sizes out (omega same) laid.1, laid.0)

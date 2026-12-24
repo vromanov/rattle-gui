@@ -1,4 +1,188 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Flow
+
+from Rattle.flow.crate.proofs.Flow use all_apart_laid, empty_children, expected_length, inside_laid, laid_snoc,
+  minimum_at, offset_take, prefix_snoc, short_at, sum_min_all, sum_min_snoc, sum_min_take_next,
+  sum_min_take_le, sum_snoc, sum_take_next, sum_take_le, sum_weight_all, sum_weight_snoc, sum_weight_take_next,
+  sum_weight_take_le
+from Rattle.flow.crate.contracts use place_children-ensures-value
+from Rattle.flow.crate.needs use place_children-returns-then-len-eq0-goal, place_children-loop-i-preserved-goal,
+  place_children-loop-i-2-init-goal, place_children-loop-i-2-preserved-goal,
+  place_children-weighted_share-requires-goal, place_children-overflow_add-allocation-goal,
+  place_children-place_at-rect-requires-goal, place_children-overflow_add-offset-2-goal,
+  place_children-returns-goal, place_children-returns-clause-rest-goal
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, take_next
+from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
+from Rattle.flow.specs use At, ChildrenLayout, Expected, ExpectedSizes, InsideList, Laid, Main, MinMain,
+  OffsetOf, PrefixLayout, Rects, sum, sum_min, sum_weight, weighted, gaps, minimum_shares, short_sizes
+from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
+from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, set, take, take-take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub place_children-returns-then-len-eq0 {𝓁} : place_children-returns-then-len-eq0-goal {𝓁}
+place_children-returns-then-len-eq0 known =
+  grind (empty_children, known.len.ensures.value, known.if-len-eq0.is, known.end-out)
+
+pub place_children-loop-i-preserved {𝓁} : place_children-loop-i-preserved-goal {𝓁}
+place_children-loop-i-preserved known = (
+  omega (known.loop-i.invariant.0, known.i.is, known.loop-i-test.is),
+  grind (known.loop-i.invariant.1, known.total_min.is, known.i.is, known.min_main.ensures.value,
+    known.element-children.is, sum_min_take_next),
+  grind (known.loop-i.invariant.2, known.total_weight.is, known.i.is, known.element-children.is, sum_weight_take_next),
+  omega (known.loop-i.invariant.3, known.total_min.is, known.i.is,
+    known.ranges-children.child-min_width, known.loop-i-test.is),
+  omega (known.loop-i.invariant.4, known.total_weight.is, known.i.is,
+    known.ranges-children.child-weight, known.loop-i-test.is),
+  known.loop-i.invariant.5
+)
+
+pub place_children-loop-i-2-init {𝓁} : place_children-loop-i-2-init-goal {𝓁}
+place_children-loop-i-2-init known =
+  let ended : known.loop-i.i ≡ length known.args.children.now =
+    omega (known.loop-i.invariant.0, known.loop-i-test.is) in
+  let is_usable : known.usable.result ≡
+    Main known.args.parent.direction known.args.inner -
+      gaps known.args.parent.gap (length known.args.children.now) =
+    grind (known.main_size.ensures.value, known.gap_total.is, known.saturating_sub.ensures.value,
+      known.usable.is, known.len-3.ensures.value) in
+  (
+    omega,
+    omega (known.loop-i.invariant.3, ended),
+    omega (known.loop-i.invariant.4, ended),
+    omega,
+    omega (known.requires.0),
+    omega,
+    grind (known.loop-i.invariant.5),
+    ap (λ list. drop (length known.args.children.now) list) (known.loop-i.invariant.5),
+    grind (known.loop-i.invariant.1, ended, sum_min_all),
+    grind (known.loop-i.invariant.2, ended, sum_weight_all),
+    grind,
+    grind,
+    grind (is_usable),
+    tt
+  )
+
+pub place_children-loop-i-2-preserved {𝓁} : place_children-loop-i-2-preserved-goal {𝓁}
+unfolding PrefixLayout Laid
+place_children-loop-i-2-preserved known =
+  let is_usable : known.usable.result ≡
+    Main known.args.parent.direction known.args.inner -
+      gaps known.args.parent.gap (length known.args.children.now) =
+    grind (known.main_size.ensures.value, known.gap_total.is, known.saturating_sub.ensures.value,
+      known.usable.is, known.len-3.ensures.value) in
+  let remaining_is : known.loop-i-2.remaining_weight ≡
+    known.loop-i.total_weight - sum_weight (take known.loop-i-2.i known.args.children.now) =
+    omega (known.loop-i-2.invariant.10) in
+  let expected_is : get_elem? (Expected known.args.parent known.args.children.now known.args.inner
+      known.loop-i.total_min known.loop-i.total_weight) known.loop-i-2.i ≡
+      some known.if-total_min-usable.allocation =
+    elim known.if-total_min-usable.branch [
+      | inl way ↦ grind (
+          minimum_at known.args.parent.direction known.args.children.now
+            (known.usable.result - known.loop-i.total_min) known.loop-i.total_weight
+            known.loop-i-2.i known.element-children.value known.element-children.is
+            known.loop-i-2.invariant.9,
+          is_usable, remaining_is, way.allocation-is,
+          way.weighted_share.ensures.exact, known.min_main-minimum.ensures.value,
+          way.if-total_min-usable.is
+        )
+      | inr way ↦ elim way.if-minimum-remaining.branch [
+          | inl small ↦ grind (
+              short_at known.args.parent.direction known.args.children.now known.usable.result
+                known.loop-i-2.i known.element-children.value known.element-children.is,
+              is_usable, way.allocation-is,
+              small.allocation-is, small.if-minimum-remaining.is,
+              known.loop-i-2.invariant.12
+            )
+          | inr large ↦ grind (
+              short_at known.args.parent.direction known.args.children.now known.usable.result
+                known.loop-i-2.i known.element-children.value known.element-children.is,
+              is_usable, way.allocation-is,
+              large.allocation-is, large.if-minimum-remaining.is,
+              known.loop-i-2.invariant.12
+            )
+        ]
+    ] in
+  let placement : Placement = record { rect = known.place_at-rect.result; overflow = none } in
+  let child_bound : known.loop-i-2.i < length known.args.children.now =
+    omega (known.loop-i-2-test.is, known.len-4.ensures.value) in
+  (
+  omega (known.loop-i-2.invariant.0, known.i.is, known.loop-i-2-test.is),
+  known.loop-i-2.invariant.1,
+  known.loop-i-2.invariant.2,
+  omega (known.loop-i-2.invariant.3, known.saturating_sub-remaining_weight.ensures.value),
+  omega (known.loop-i-2.invariant.4, known.i.is, known.offset.is,
+    known.ranges-if-total_min-usable.allocation, known.ranges.parent-gap, known.loop-i-2-test.is),
+  omega (known.loop-i-2.invariant.5, known.saturating_sub-remaining.ensures.value),
+  grind (length-set, known.loop-i-2.invariant.6),
+  drop-set_of_lt (length known.args.children.now) known.loop-i-2.out
+    known.loop-i-2.i placement child_bound ∙ known.loop-i-2.invariant.7,
+  known.loop-i-2.invariant.8,
+  known.loop-i-2.invariant.9,
+  grind (known.loop-i-2.invariant.10, known.loop-i-2.invariant.9, known.i.is,
+    known.saturating_sub-remaining_weight.ensures.value,
+    sum_weight_take_next known.args.children.now known.loop-i-2.i _ known.element-children.is,
+    sum_weight_take_le known.args.children.now (known.loop-i-2.i + 1)),
+  grind (expected_is, known.i.is, known.offset.is, sum_take_next, known.loop-i-2.invariant.11),
+  grind (expected_is, known.i.is, known.saturating_sub-remaining.ensures.value,
+    sum_take_next, known.loop-i-2.invariant.12),
+  let out_bound : known.loop-i-2.i < length known.loop-i-2.out =
+    omega (known.loop-i-2-test.is, known.requires.1, known.loop-i-2.invariant.6,
+      known.len-4.ensures.value) in
+  let same : placement.rect ≡ At known.args.parent.direction known.args.inner
+      (OffsetOf known.args.parent.gap
+        (Expected known.args.parent known.args.children.now known.args.inner
+          known.loop-i.total_min known.loop-i.total_weight) known.loop-i-2.i)
+      known.if-total_min-usable.allocation =
+    grind (known.place_at-rect.ensures.value, known.loop-i-2.invariant.11) in
+  grind (prefix_snoc known.args.parent known.args.inner
+      (Expected known.args.parent known.args.children.now known.args.inner
+        known.loop-i.total_min known.loop-i.total_weight)
+      known.args.children.now known.loop-i-2.out known.loop-i-2.i
+      known.if-total_min-usable.allocation placement child_bound expected_is out_bound
+      known.loop-i-2.invariant.13 same, known.i.is)
+)
+
+pub place_children-weighted_share-requires {𝓁} : place_children-weighted_share-requires-goal {𝓁}
+place_children-weighted_share-requires known = omega (
+  known.loop-i-2.invariant.10, known.loop-i-2.invariant.9,
+  sum_weight_take_next known.args.children.now known.loop-i-2.i _ known.element-children.is,
+  sum_weight_take_le known.args.children.now (known.loop-i-2.i + 1)
+)
+
+pub place_children-overflow_add-allocation {𝓁} : place_children-overflow_add-allocation-goal {𝓁}
+place_children-overflow_add-allocation known = omega (
+  known.if-total_min-usable.is, known.weighted_share.ensures.value, known.usable.range,
+  known.loop-i-2.invariant.8,
+  sum_min_take_next known.args.parent.direction known.args.children.now known.loop-i-2.i _ known.element-children.is,
+  sum_min_take_le known.args.parent.direction known.args.children.now (known.loop-i-2.i + 1),
+  known.min_main-minimum.ensures.value
+)
+
+pub place_children-place_at-rect-requires {𝓁} : place_children-place_at-rect-requires-goal {𝓁}
+place_children-place_at-rect-requires known = grind
+
+pub place_children-overflow_add-offset-2 {𝓁} : place_children-overflow_add-offset-2-goal {𝓁}
+place_children-overflow_add-offset-2 known = omega (
+  known.loop-i-2.invariant.4, known.loop-i-2-test.is,
+  known.ranges-if-total_min-usable.allocation, known.ranges.parent-gap
+)
+
+pub place_children-returns {𝓁} : place_children-returns-goal {𝓁}
+unfolding place_children-ensures-value ChildrenLayout PrefixLayout Laid
+place_children-returns known = grind (
+  known.loop-i-2.invariant.0, known.loop-i-2.invariant.8, known.loop-i-2.invariant.9,
+  known.loop-i-2.invariant.13, known.loop-i-2-test.is, known.len-4.ensures.value, known.end-out,
+  expected_length, take_of_length-le, take-take, all_apart_laid, inside_laid
+)
+
+pub place_children-returns-clause-rest {𝓁} : place_children-returns-clause-rest-goal {𝓁}
+place_children-returns-clause-rest known = grind
