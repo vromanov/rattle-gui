@@ -1,0 +1,322 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A whole program: windows on top of each other, and text fields in them.
+//! An element that holds a field names it by its `id`: the number that `add_field` gave back.
+//! An element that holds no field uses `u32::MAX` as its `id`.
+
+use field::Field;
+use layers::Layer;
+use scene::Node;
+use window::Window;
+
+ghost { from native.List use get_elem? as item_at, set };
+ghost { from Rattle.window.types use Window as Win };
+ghost { from Rattle.layers.specs use Modal };
+
+/// What the user did, for the whole app.
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// A click at a point.
+    Click { x: i32, y: i32 },
+    /// A character key.
+    Key(u32),
+    /// Backspace: the character before the caret goes out.
+    Backspace,
+    /// The key Tab: the focus goes on to the next element.
+    Tab,
+    /// Enter or the space bar: the element with the focus is pressed.
+    Press,
+}
+
+/// What the app did after an event.
+#[derive(Clone, Copy)]
+pub struct Answer {
+    /// The window and the element that got the event, or nothing. An event goes to exactly one, or to none.
+    pub target: Option<(usize, usize)>,
+    /// Something looks different, so the windows have to be drawn again.
+    pub redraw: bool,
+}
+
+/// The windows, lowest first, with the text fields that their elements hold.
+/// The fields are named by the `id` of the element that holds one.
+#[derive(Drop)]
+pub struct App {
+    layers: Vec<Layer>,
+    windows: Vec<Window>,
+    fields: Vec<Option<Field>>,
+    focus_window: Option<usize>,
+    ghost same_length: { length layers ≡ length windows },
+    ghost focus_valid: { (w : ℕ) → focus_window ≡ Some w → w < length layers },
+}
+
+impl App {
+    /// No windows and no fields yet.
+    pub fn new() -> App
+        ensures { (result.layers ≡ []) × (result.windows ≡ []) × (result.fields ≡ []) × (result.focus_window ≡ None) }
+        spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+    {
+        App { layers: Vec::new(), windows: Vec::new(), fields: Vec::new(), focus_window: None }
+    }
+
+    /// Puts a window on top of those that are there, and gives back its number.
+    /// Memory: room for one more window.
+    pub fn add_window(&mut self, layer: Layer, window: Window) -> usize
+        ensures index { result ≡ length self.old.layers }
+        ensures pushed {
+            self.new.layers ≡ self.old.layers ++ [ layer ] × self.new.windows ≡ self.old.windows ++ [ window ]
+        }
+        ensures same_rest { self.new.fields ≡ self.old.fields × self.new.focus_window ≡ self.old.focus_window }
+    {
+        let index = self.layers.len();
+        self.layers.push(layer);
+        self.windows.push(window);
+        index
+    }
+
+    /// Takes a text field and gives back the `id` for the element that holds it.
+    /// Memory: room for one more field.
+    pub fn add_field(&mut self, field: Field) -> usize
+        ensures index { result ≡ length self.old.fields }
+        ensures pushed { self.new.fields ≡ self.old.fields ++ [ Some field ] }
+        ensures same_rest {
+            self.new.layers ≡ self.old.layers × self.new.windows ≡ self.old.windows
+            × self.new.focus_window ≡ self.old.focus_window
+        }
+    {
+        let index = self.fields.len();
+        self.fields.push(Some(field));
+        index
+    }
+
+    /// How many windows the app has.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.layers }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.layers.len()
+    }
+
+    /// Closes the topmost window and gives back whether there was one.
+    /// The windows below keep their focus, so the one below the closed one has it again.
+    pub fn close_top(&mut self) -> bool
+        ensures empty { length self.old.layers ≡ 0 → result ≡ false × self.new ≡ self.old }
+        ensures closed {
+            0 < length self.old.layers → result ≡ true
+            × length self.new.layers ≡ length self.old.layers - 1
+            × self.new.layers ≡ take (length self.old.layers - 1) self.old.layers
+            × self.new.windows ≡ take (length self.old.windows - 1) self.old.windows
+            × self.new.fields ≡ self.old.fields
+        }
+        ensures focus_stays {
+            (w : ℕ) → self.old.focus_window ≡ Some w → w < length self.new.layers → self.new.focus_window ≡ Some w
+        }
+        ensures focus_back_none {
+            0 < length self.old.layers → self.old.focus_window ≡ Some (length self.old.layers - 1)
+            → length self.new.layers ≡ 0 → self.new.focus_window ≡ None
+        }
+        ensures focus_back_top {
+            0 < length self.old.layers → self.old.focus_window ≡ Some (length self.old.layers - 1)
+            → 0 < length self.new.layers → self.new.focus_window ≡ Some (length self.new.layers - 1)
+        }
+        spec { λ run. limited_to (λ _ _. any_effects) this-clauses run }
+    {
+        if self.layers.is_empty() {
+            return false;
+        }
+        self.layers.pop();
+        self.windows.pop();
+        if self.focus_window == Some(self.layers.len()) {
+            self.focus_window = if self.layers.is_empty() { None } else { Some(self.layers.len() - 1) };
+        }
+        true
+    }
+
+    /// Does what the event asks for. `char_width` is how much of the place one character of a field takes,
+    /// as the edge measured it. It matters only for a click on a field.
+    /// Memory: that of the function the event dispatches to.
+    pub fn update(&mut self, event: Event, char_width: usize) -> Answer
+        requires { 0 < char_width }
+        ensures same_layers { self.new.layers ≡ self.old.layers }
+        ensures nodes_kept {
+            (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
+            → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
+        }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Does event self.old self.new char_width result }
+    {
+        match event {
+            Event::Click { x, y } => self.click(x, y, char_width),
+            Event::Key(character) => self.key(character),
+            Event::Backspace => self.backspace(),
+            Event::Tab => self.tab(),
+            Event::Press => self.press(),
+        }
+    }
+
+    /// A click goes to the topmost window at the point, and in it to the element on top there.
+    /// If that element holds a field, the caret goes where the click falls.
+    fn click(&mut self, x: i32, y: i32, char_width: usize) -> Answer
+        requires { 0 < char_width }
+        ensures same_layers { self.new.layers ≡ self.old.layers }
+        ensures nodes_kept {
+            (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
+            → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
+        }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Clicked self.old self.new x y char_width result }
+        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(w) = layers::clicked(&self.layers, x, y) else {
+            return Answer { target: None, redraw: false };
+        };
+        let answer = self.windows[w].click(x, y);
+        let mut redraw = answer.redraw;
+        let mut target = None;
+        if let Some(i) = answer.pressed {
+            if self.focus_window != Some(w) {
+                self.focus_window = Some(w);
+                redraw = true;
+            }
+            target = Some((w, i));
+            let node = self.windows[w].node(i);
+            let id = node.id as usize;
+            if id < self.fields.len() {
+                if let Some(field) = &mut self.fields[id] {
+                    let before = field.caret();
+                    if x >= node.area.left {
+                        field.place(((x as i64) - (node.area.left as i64)) as usize, char_width);
+                    }
+                    if field.caret() != before {
+                        redraw = true;
+                    }
+                }
+            }
+        }
+        Answer { target, redraw }
+    }
+
+    /// The window that keys go to: the one with the focus, or the topmost modal one above it.
+    fn typed_window(&self) -> Option<usize>
+        ensures within { (w : ℕ) → result ≡ Some w → w < length self.now.layers }
+        ensures from_focus {
+            (at w : ℕ) → self.now.focus_window ≡ Some at → result ≡ Some w
+            → (at ≤ w) × ((j : ℕ) → w < j → Modal self.now.layers j → ⊥)
+        }
+        ensures moved {
+            (at w : ℕ) → self.now.focus_window ≡ Some at → result ≡ Some w → at < w → Modal self.now.layers w
+        }
+        ensures none { result ≡ None → self.now.focus_window ≡ None }
+        ensures none_focus { self.now.focus_window ≡ None → result ≡ None }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(w) = self.focus_window else {
+            return None;
+        };
+        Some(layers::typed(&self.layers, w))
+    }
+
+    /// A character goes to the field that has the focus, if the window that gets keys has one there.
+    /// Memory: room for one more character. The library's `Vec::insert` promises no bound on it.
+    fn key(&mut self, character: u32) -> Answer
+        ensures same_layers { self.new.layers ≡ self.old.layers }
+        ensures same_windows { self.new.windows ≡ self.old.windows }
+        ensures same_focus_window { self.new.focus_window ≡ self.old.focus_window }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Keyed self.old self.new character result }
+    {
+        let Some(w) = self.typed_window() else {
+            return Answer { target: None, redraw: false };
+        };
+        let Some(i) = self.windows[w].focus() else {
+            return Answer { target: None, redraw: false };
+        };
+        let node = self.windows[w].node(i);
+        let id = node.id as usize;
+        if id >= self.fields.len() {
+            return Answer { target: None, redraw: false };
+        }
+        if let Some(field) = &mut self.fields[id] {
+            let changed = field.insert(character).is_ok();
+            Answer { target: Some((w, i)), redraw: changed }
+        } else {
+            Answer { target: None, redraw: false }
+        }
+    }
+
+    /// Backspace takes the character before the caret out of the field that has the focus.
+    /// Memory: this function asks for none. The library's `Vec::remove` promises nothing about it.
+    fn backspace(&mut self) -> Answer
+        ensures same_layers { self.new.layers ≡ self.old.layers }
+        ensures same_windows { self.new.windows ≡ self.old.windows }
+        ensures same_focus_window { self.new.focus_window ≡ self.old.focus_window }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Erased self.old self.new result }
+    {
+        let Some(w) = self.typed_window() else {
+            return Answer { target: None, redraw: false };
+        };
+        let Some(i) = self.windows[w].focus() else {
+            return Answer { target: None, redraw: false };
+        };
+        let node = self.windows[w].node(i);
+        let id = node.id as usize;
+        if id >= self.fields.len() {
+            return Answer { target: None, redraw: false };
+        }
+        if let Some(field) = &mut self.fields[id] {
+            let changed = field.erase().is_some();
+            Answer { target: Some((w, i)), redraw: changed }
+        } else {
+            Answer { target: None, redraw: false }
+        }
+    }
+
+    /// Tab moves the focus on in the window that gets keys, or in the topmost one when nothing has the focus yet.
+    fn tab(&mut self) -> Answer
+        ensures same_layers { self.new.layers ≡ self.old.layers }
+        ensures nodes_kept {
+            (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
+            → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
+        }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Tabbed self.old self.new result }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let w = match self.focus_window {
+            Some(w) => layers::typed(&self.layers, w),
+            None => {
+                if self.layers.is_empty() {
+                    return Answer { target: None, redraw: false };
+                }
+                self.layers.len() - 1
+            }
+        };
+        let answer = self.windows[w].tab();
+        let mut redraw = answer.redraw;
+        if self.focus_window != Some(w) {
+            self.focus_window = Some(w);
+            redraw = true;
+        }
+        match self.windows[w].focus() {
+            Some(i) => Answer { target: Some((w, i)), redraw },
+            None => Answer { target: None, redraw },
+        }
+    }
+
+    /// Press reports the element that has the focus in the window that has it, and changes nothing.
+    fn press(&mut self) -> Answer
+        ensures { self.new ≡ self.old }
+        ensures does { specs.Pressed self.old self.new result }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(w) = self.typed_window() else {
+            return Answer { target: None, redraw: false };
+        };
+        match self.windows[w].focus() {
+            Some(i) => Answer { target: Some((w, i)), redraw: false },
+            None => Answer { target: None, redraw: false },
+        }
+    }
+
+}

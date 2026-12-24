@@ -1,0 +1,133 @@
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌≤ℤ◌, positive_part
+from Rattle.app.types use Answer, App, Backspace, Click, Event, Key, Press, Tab
+from Rattle.field.types use Field
+from Rattle.layers.specs use At, Modal
+from Rattle.layers.types use Layer
+from Rattle.scene.specs use Active, IsAt, Seen
+from Rattle.scene.types use Node
+from Rattle.window.types use Window
+from native.List use drop, get_elem? as item_at, length, take
+from std.Bool use false, true
+from std.List use List, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The nodes and the focus of a window, from its type.
+abbrev pub NodesOf : Window → List Node
+NodesOf win = win.elements.nodes
+abbrev pub FocusOf : Window → Option ℕ
+FocusOf win = win.focus
+
+-- The window that gets keys: the focused one, or the topmost modal one above it.
+abbrev pub TypedWindow : List Layer → ℕ → ℕ → Type 0
+TypedWindow layers focus w =
+  focus ≤ w
+  × ((j : ℕ) → w < j → Modal layers j → ⊥)
+  × (focus < w → Modal layers w)
+
+-- The window at `w` is the one a click at the point goes to: it covers the point,
+-- nothing above it covers the point, and no modal window is above it.
+abbrev pub ClickedWindow : List Layer → ℤ → ℤ → ℕ → Type 0
+ClickedWindow layers x y w =
+  At layers w x y
+  × ((j : ℕ) → w < j → At layers j x y → ⊥)
+  × ((j : ℕ) → w < j → Modal layers j → ⊥)
+
+-- The element at `id` holds a field.
+abbrev pub HoldsField : List (Option Field) → ℕ → Type 0
+HoldsField fields id = (f : Field) → item_at fields id ≡ some (some f)
+
+-- Only the slot at `id` changed, and the number of slots did not.
+abbrev pub OnlyField : List (Option Field) → List (Option Field) → ℕ → Type 0
+OnlyField old new id = (length old ≡ length new)
+  × ((k : ℕ) → ¬ (k ≡ id) → item_at new k ≡ item_at old k)
+
+-- The answer for one clicked window and element.
+abbrev pub ClickedBody : App → App → ℤ → ℤ → ℕ → ℕ → ℕ → Window → Type 0
+ClickedBody old new x y width w i win =
+  Active (NodesOf win) i × IsAt (NodesOf win) i x y
+  × ((j : ℕ) → i < j → Seen (NodesOf win) j → IsAt (NodesOf win) j x y → ⊥)
+  × ((win' : Window) → item_at new.windows w ≡ some win' → (FocusOf win') ≡ some i)
+  × new.focus_window ≡ some w
+  × ((node : Node) → item_at (NodesOf win) i ≡ some node →
+       ((f : Field) → item_at old.fields node.id ≡ some (some f) →
+          ((f' : Field) → item_at new.fields node.id ≡ some (some f') →
+             f'.text ≡ f.text × f'.password ≡ f.password × f'.limit ≡ f.limit
+             × (node.area.left ≤ℤ x
+                → f'.caret ≡ min ((positive_part (x -ℤ (node.area).left)) / width) (length f.text))))
+       × OnlyField old.fields new.fields node.id)
+
+-- A click goes to the topmost window at the point, and in it to the element on top there.
+-- If that element holds a field, the caret goes where the click falls.
+abbrev pub Clicked : App → App → ℤ → ℤ → ℕ → Answer → Type 0
+Clicked old new x y width result =
+  ((w i : ℕ) → result.target ≡ some (w, i) →
+     ClickedWindow old.layers x y w
+     × ((win : Window) → item_at old.windows w ≡ some win →
+          ClickedBody old new x y width w i win))
+  × (result.target ≡ none → new ≡ old)
+
+-- A character goes to the field that has the focus in the window that gets keys:
+-- the one with the focus, or the topmost modal one above it. Only that field changes.
+abbrev pub Keyed : App → App → ℕ → Answer → Type 0
+Keyed old new character result =
+  ((w i : ℕ) → result.target ≡ some (w, i) →
+     ((at : ℕ) → old.focus_window ≡ some at → (at ≤ w) × ((j : ℕ) → w < j → Modal old.layers j → ⊥))
+     × ((win : Window) → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i
+          × ((node : Node) → item_at (NodesOf win) i ≡ some node →
+               ((f : Field) → item_at old.fields node.id ≡ some (some f) →
+                  ((f' : Field) → item_at new.fields node.id ≡ some (some f') →
+                     (length f.text < f.limit
+                      → (f'.text ≡ take f.caret f.text ++ character ∷ drop f.caret f.text)
+                        × (f'.caret ≡ f.caret + 1) × result.redraw ≡ true)
+                     × (f.limit ≤ length f.text → f' ≡ f × result.redraw ≡ false)))
+               × OnlyField old.fields new.fields node.id)))
+
+-- Backspace takes the character before the caret out of the field that has the focus.
+abbrev pub Erased : App → App → Answer → Type 0
+Erased old new result =
+  ((w i : ℕ) → result.target ≡ some (w, i) →
+     ((at : ℕ) → old.focus_window ≡ some at → (at ≤ w) × ((j : ℕ) → w < j → Modal old.layers j → ⊥))
+     × ((win : Window) → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i
+          × ((node : Node) → item_at (NodesOf win) i ≡ some node →
+               ((f : Field) → item_at old.fields node.id ≡ some (some f) →
+                  ((f' : Field) → item_at new.fields node.id ≡ some (some f') →
+                     (0 < f.caret
+                      → (f'.text ≡ take (f.caret - 1) f.text ++ drop f.caret f.text)
+                        × (f'.caret ≡ f.caret - 1) × result.redraw ≡ true)
+                     × (f.caret ≡ 0 → f' ≡ f × result.redraw ≡ false)))
+               × OnlyField old.fields new.fields node.id)))
+
+-- Tab moves the focus on in the window that gets keys, to the nearest active element.
+abbrev pub Tabbed : App → App → Answer → Type 0
+Tabbed old new result =
+  ((w i : ℕ) → result.target ≡ some (w, i) →
+     ((win : Window) → item_at old.windows w ≡ some win →
+        ((win' : Window) → item_at new.windows w ≡ some win' →
+           ((at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w)
+           × Active (NodesOf win) i × (FocusOf win') ≡ some i × new.focus_window ≡ some w
+           × ((at j : ℕ) → (FocusOf win) ≡ some at → at < j → Active (NodesOf win) j → (at < i) × (i ≤ j))
+           × ((at j : ℕ) → (FocusOf win) ≡ some at → (FocusOf win') ≡ some i → i ≤ at → Active (NodesOf win) j → i ≤ j))))
+  × (length old.layers ≡ 0 → result.target ≡ none × new ≡ old)
+
+-- Press reports the element that has the focus in the window that has it, and changes nothing.
+abbrev pub Pressed : App → App → Answer → Type 0
+Pressed old new result = (new ≡ old) × result.redraw ≡ false
+  × ((w i : ℕ) → result.target ≡ some (w, i) →
+       ((at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w)
+       × ((win : Window) → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i))
+  × (old.focus_window ≡ none → result.target ≡ none)
+  × ((w i : ℕ) → old.focus_window ≡ some w →
+       ((j : ℕ) → w < j → Modal old.layers j → ⊥) →
+       ((win : Window) → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i →
+          result.target ≡ some (w, i)))
+
+-- What each event does.
+abbrev pub Does : Event → App → App → ℕ → Answer → Type 0
+Does (Click x y) old new width result = Clicked old new x y width result
+Does (Key character) old new _ result = Keyed old new character result
+Does Backspace old new _ result = Erased old new result
+Does Tab old new _ result = Tabbed old new result
+Does Press old new _ result = Pressed old new result

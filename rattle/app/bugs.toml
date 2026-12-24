@@ -1,0 +1,85 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "window_not_pushed"
+meaning = "adding a window leaves the window list unchanged"
+old = "        self.windows.push(window);"
+new = ""
+
+[[bug]]
+name = "field_not_saved"
+meaning = "adding a text field stores an empty slot"
+old = "        self.fields.push(Some(field));"
+new = "        self.fields.push(None);"
+
+[[bug]]
+name = "close_forgets_focus"
+meaning = "closing the top window loses the focus of the window beneath it"
+old = """        if self.focus_window == Some(self.layers.len()) {
+            self.focus_window = if self.layers.is_empty() { None } else { Some(self.layers.len() - 1) };
+        }"""
+new = """        if self.focus_window == Some(self.layers.len()) {
+            self.focus_window = None;
+        }"""
+
+[[bug]]
+name = "click_forgets_window_focus"
+meaning = "a click presses a window without making it the focused one"
+old = """                self.focus_window = Some(w);
+                redraw = true;
+            }
+            target = Some((w, i));"""
+new = """                self.focus_window = self.focus_window;
+                redraw = true;
+            }
+            target = Some((w, i));"""
+
+[[bug]]
+name = "click_ignores_place"
+meaning = "a click on a field never moves its caret"
+old = "                        field.place(((x as i64) - (node.area.left as i64)) as usize, char_width);"
+new = "                        field.move_to(0);"
+
+[[bug]]
+name = "click_loses_target"
+meaning = "a click changes the app but reports no target"
+old = "            target = Some((w, i));"
+new = "            target = None;"
+
+[[bug]]
+name = "key_ignores_full"
+meaning = "a refused character still asks for a redraw"
+old = "            let changed = field.insert(character).is_ok();"
+new = "            let changed = true;"
+
+[[bug]]
+name = "key_loses_redraw"
+meaning = "a character changes the text without asking for a redraw"
+old = """            let changed = field.insert(character).is_ok();
+            Answer { target: Some((w, i)), redraw: changed }"""
+new = """            let changed = field.insert(character).is_ok();
+            Answer { target: Some((w, i)), redraw: false }"""
+
+[[bug]]
+name = "backspace_ignores_empty"
+meaning = "Backspace at the start still asks for a redraw"
+old = "            let changed = field.erase().is_some();"
+new = "            let changed = true;"
+
+[[bug]]
+name = "tab_uses_focused_window"
+meaning = "Tab ignores the modal window above the focused one"
+old = "            Some(w) => layers::typed(&self.layers, w),"
+new = "            Some(w) => w,"
+
+[[bug]]
+name = "press_loses_target"
+meaning = "Enter reports no element although one has the focus"
+old = "            Some(i) => Answer { target: Some((w, i)), redraw: false },"
+new = "            Some(i) => Answer { target: None, redraw: false },"
+
+[[bug]]
+name = "typed_window_ignores_modal"
+meaning = "keys go to the focused window beneath a modal one"
+old = "        Some(layers::typed(&self.layers, w))"
+new = "        Some(w)"
