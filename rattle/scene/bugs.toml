@@ -1,0 +1,61 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "orphan_allowed"
+meaning = "a node can be two levels deeper than the one before, so it has no parent"
+old = "node.depth - self.nodes[count - 1].depth > 1 {"
+new = "node.depth - self.nodes[count - 1].depth > 2 {"
+
+[[bug]]
+name = "first_can_be_deep"
+meaning = "the first node can be inside nothing"
+old = "if node.depth != 0 {"
+new = "if node.depth > 1 {"
+
+[[bug]]
+name = "focus_on_disabled"
+meaning = "a disabled element gets the focus"
+old = "if node.visible && node.enabled && i >= start {"
+new = "if node.visible && i >= start {"
+
+[[bug]]
+name = "focus_on_hidden"
+meaning = "a hidden element gets the focus"
+old = "if node.visible && node.enabled && i >= start {"
+new = "if node.enabled && i >= start {"
+
+[[bug]]
+name = "focus_inside_hidden"
+meaning = "an element of a hidden panel gets the focus"
+old = "if !is_hidden || node.depth <= hidden {"
+new = "if true {"
+
+[[bug]]
+name = "sibling_stays_hidden"
+meaning = "the element after a hidden panel can't get the focus"
+old = "if !is_hidden || node.depth <= hidden {"
+new = "if !is_hidden || node.depth < hidden {"
+
+[[bug]]
+name = "skips_every_second"
+meaning = "Tab passes over elements"
+old = "            i += 1;"
+new = "            i += if i + 1 < self.nodes.len() { 2 } else { 1 };"
+
+[[bug]]
+name = "tab_stays"
+meaning = "Tab leaves the focus where it is"
+old = "match self.first_active(focus + 1) {"
+new = "match self.first_active(focus) {"
+
+[[bug]]
+name = "no_way_round"
+meaning = "after the last element Tab goes nowhere"
+old = "None => self.first_active(0),"
+new = "None => None,"
+
+[[bug]]
+name = "tab_allocates"
+meaning = "each Tab copies the whole list"
+old = "        let mut i = 0;"
+new = "        let _copy = self.nodes.to_vec();\n        let mut i = 0;"

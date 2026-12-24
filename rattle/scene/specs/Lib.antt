@@ -1,0 +1,29 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.scene.types use Node
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The first node is outermost, and each other one is at most one deeper than the one before it.
+abbrev pub Nested : List Node → Type 0
+Nested nodes =
+  ((first : Node) → get_elem? nodes 0 ≡ some first → first.depth ≡ 0)
+  × ((i : ℕ) (one next : Node) → get_elem? nodes i ≡ some one → get_elem? nodes (i + 1) ≡ some next
+     → next.depth ≤ one.depth + 1)
+
+-- The node at `i` is around the one at `j`: everything after it, up to `j`, is deeper.
+abbrev pub Around : List Node → ℕ → ℕ → Type 0
+Around nodes i j = (i < j) × ((k : ℕ) (outer inner : Node) → i < k → k ≤ j
+  → get_elem? nodes i ≡ some outer → get_elem? nodes k ≡ some inner → outer.depth < inner.depth)
+
+-- The node at `m` is around whatever may come at `i`, as far as the nodes between them say.
+abbrev pub Open : List Node → ℕ → ℕ → Type 0
+Open nodes m i = (m < i) × ((k : ℕ) (outer inner : Node) → m < k → k < i
+  → get_elem? nodes m ≡ some outer → get_elem? nodes k ≡ some inner → outer.depth < inner.depth)
+
+-- It is enabled, and it and everything around it are visible.
+abbrev pub Active : List Node → ℕ → Type 0
+Active nodes j = (node : Node) × (get_elem? nodes j ≡ some node) × (node.enabled ≡ true) × (node.visible ≡ true)
+  × ((i : ℕ) (outer : Node) → Around nodes i j → get_elem? nodes i ≡ some outer → outer.visible ≡ true)

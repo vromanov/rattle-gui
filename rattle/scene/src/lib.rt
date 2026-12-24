@@ -1,0 +1,96 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a window shows, as a list: each element stands before its children, with its depth. No list like that has a cycle.
+
+ghost { from native.List use get_elem? as item_at };
+
+/// One element in the list. The depth of an outermost one is 0.
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub depth: u32,
+    pub id: u32,
+    pub visible: bool,
+    pub enabled: bool,
+}
+
+/// The list. Each node is at most one deeper than the one before it, so it always has its parent.
+#[derive(Drop)]
+pub struct Scene {
+    nodes: Vec<Node>,
+    ghost nested: { specs.Nested nodes },
+}
+
+impl Scene {
+    pub fn new() -> Scene
+        ensures { result.nodes ≡ [] }
+        spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+    {
+        Scene { nodes: Vec::new() }
+    }
+
+    /// Adds a node. When its depth would leave it with no parent, nothing changes.
+    /// Memory: room for one more node.
+    pub fn add(&mut self, node: Node) -> bool
+        ensures added { result ≡ true → self.new.nodes ≡ self.old.nodes ++ [ node ] }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures only_orphans { result ≡ false → 0 < node.depth }
+    {
+        let count = self.nodes.len();
+        if count == 0 {
+            if node.depth != 0 {
+                return false;
+            }
+        } else if node.depth > self.nodes[count - 1].depth && node.depth - self.nodes[count - 1].depth > 1 {
+            return false;
+        }
+        self.nodes.push(node);
+        true
+    }
+
+    /// The first element from `start` on that can have the focus: it is enabled, and it and all around it are visible.
+    /// Steps: one for each node.
+    pub fn first_active(&self, start: usize) -> Option<usize>
+        ensures active { (i : ℕ) → result ≡ Some i → (start ≤ i) × specs.Active self.now.nodes i }
+        ensures first { (i j : ℕ) → result ≡ Some i → start ≤ j → j < i → specs.Active self.now.nodes j → ⊥ }
+        ensures none { (j : ℕ) → result ≡ None → start ≤ j → specs.Active self.now.nodes j → ⊥ }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut i = 0;
+        // While something is hidden, `hidden` is its depth, and everything deeper is inside it.
+        let mut is_hidden = false;
+        let mut hidden = 0;
+        while i < self.nodes.len() {
+            let node = self.nodes[i];
+            if !is_hidden || node.depth <= hidden {
+                is_hidden = !node.visible;
+                hidden = node.depth;
+                if node.visible && node.enabled && i >= start {
+                    return Some(i);
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    /// Where Tab goes: the next active element, or the first one after the last.
+    /// Steps: at most two for each node.
+    pub fn after(&self, focus: usize) -> Option<usize>
+        requires { focus < length self.now.nodes }
+        ensures active { (i : ℕ) → result ≡ Some i → specs.Active self.now.nodes i }
+        ensures nearest {
+            (i j : ℕ) → result ≡ Some i → focus < j → specs.Active self.now.nodes j → (focus < i) × (i ≤ j)
+        }
+        ensures around {
+            (i j : ℕ) → result ≡ Some i → i ≤ focus → specs.Active self.now.nodes j → i ≤ j
+        }
+        ensures none { (j : ℕ) → result ≡ None → specs.Active self.now.nodes j → ⊥ }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        match self.first_active(focus + 1) {
+            Some(i) => Some(i),
+            None => self.first_active(0),
+        }
+    }
+}

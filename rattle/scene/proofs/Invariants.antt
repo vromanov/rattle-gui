@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.scene.crate.given use impl-Scene-first_active-given
+from Rattle.scene.specs use Active, Open
+from Rattle.scene.types use Node
+from native.List use get_elem?, length
+from std.Bool use false, true
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- If something is hidden, it is a node before `i`, and all since then are inside it. No active node was passed. Whatever may be
+-- around the next node is visible, unless it is the hidden one or inside it.
+abbrev pub impl-Scene-first_active {𝓁} : impl-Scene-first_active-given {𝓁, _}
+impl-Scene-first_active = record {
+  loop-i = λ now.
+    let nodes = now.self.now.nodes in
+    (now.i ≤ length nodes)
+    × (now.is_hidden ≡ true → (h : ℕ) × (outer : Node) × (h < now.i) × (get_elem? nodes h ≡ some outer)
+       × (outer.visible ≡ false) × (outer.depth ≡ now.hidden)
+       × ((k : ℕ) (inner : Node) → h < k → k < now.i → get_elem? nodes k ≡ some inner → outer.depth < inner.depth))
+    × ((j : ℕ) → now.start ≤ j → j < now.i → Active nodes j → ⊥)
+    × ((m : ℕ) (outer : Node) → Open nodes m now.i → get_elem? nodes m ≡ some outer
+       → (outer.visible ≡ true) ⊎ ((now.is_hidden ≡ true) × (now.hidden ≤ outer.depth)));
+  loop-i-measure = λ now. length now.self.nodes - now.i;
+}
