@@ -254,6 +254,11 @@ impl Screen {
         unsafe { self.invalidate.call(&[self.window, 0, 0]) };
     }
 
+    /// Asks Windows to repaint only `area`, as `[left, top, right, bottom]`.
+    pub fn repaint_area(&self, area: [u32; 4]) {
+        unsafe { self.invalidate.call(&[self.window, area.as_ptr() as usize, 0]) };
+    }
+
     pub fn begin(&self) -> Paint {
         let mut data: [usize; 9] = [0; 9];
         let dc = unsafe { self.begin_paint.call(&[self.window, data.as_mut_ptr() as usize]) };
