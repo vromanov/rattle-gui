@@ -1,0 +1,92 @@
+#![targets("x86_64-linux")]
+
+//! Cuts a window into one rectangle for each size. The Rattle twin of this file has the same bodies and contracts.
+
+#[derive(Clone, Copy)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The part of `length` that `part` out of `part + rest` gets.
+fn share(length: u32, part: u128, rest: u128) -> u32 {
+    if part + rest == 0 {
+        return length / 2;
+    }
+    (length as u128 * part / (part + rest)) as u32
+}
+
+/// Where to cut the items from `low` to `high`, so that both sides weigh about the same and neither is empty.
+fn cut(sums: &[u128], low: usize, high: usize) -> usize {
+    let weight = sums[high] - sums[low];
+    if weight == 0 {
+        return low + (high - low) / 2;
+    }
+    let goal = sums[low] + weight / 2;
+    let mut first = low + 1;
+    let mut last = high - 1;
+    while first < last {
+        let middle = first + (last - first) / 2;
+        if sums[middle] < goal {
+            first = middle + 1;
+        } else {
+            last = middle;
+        }
+    }
+    first
+}
+
+fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>) {
+    if high - low == 1 {
+        out.push(area);
+        return;
+    }
+    let middle = cut(sums, low, high);
+    let part = sums[middle] - sums[low];
+    let rest = sums[high] - sums[middle];
+    if area.width >= area.height {
+        let width = share(area.width, part, rest);
+        let left = Rect { x: area.x, y: area.y, width, height: area.height };
+        let right = Rect { x: area.x + width, y: area.y, width: area.width - width, height: area.height };
+        place(sums, low, middle, left, out);
+        place(sums, middle, high, right, out);
+    } else {
+        let height = share(area.height, part, rest);
+        let top = Rect { x: area.x, y: area.y, width: area.width, height };
+        let bottom = Rect { x: area.x, y: area.y + height, width: area.width, height: area.height - height };
+        place(sums, low, middle, top, out);
+        place(sums, middle, high, bottom, out);
+    }
+}
+
+/// Cuts a window of `width` by `height` into one rectangle for each size, in the same order.
+pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect> {
+    let mut out = Vec::new();
+    if sizes.len() == 0 {
+        return out;
+    }
+    let mut sums: Vec<u128> = Vec::new();
+    let mut sum: u128 = 0;
+    sums.push(sum);
+    for &size in sizes {
+        sum += size as u128;
+        sums.push(sum);
+    }
+    place(&sums, 0, sizes.len(), Rect { x: 0, y: 0, width, height }, &mut out);
+    out
+}
+
+/// The first rectangle that has the point (x, y).
+pub fn find(rects: &[Rect], x: u32, y: u32) -> Option<usize> {
+    let mut i = 0;
+    while i < rects.len() {
+        let rect = rects[i];
+        if rect.x <= x && x - rect.x < rect.width && rect.y <= y && y - rect.y < rect.height {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
