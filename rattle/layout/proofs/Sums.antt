@@ -1,15 +1,15 @@
 -- A list of running sums stays in order when the next sum is put at its end.
-from Prim.Native.Nat use ℕ, zero, suc, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirstRef
 from Rattle.layout.crate.proofs.Geometry use from_either
-from Rattle.layout.specs use Ascending
+from Rattle.layout.specs use Ascending, at, sum_to
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use Option, none, some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 -- What one step of a loop over a slice takes, and that a loop which ends has nothing left.
 pub took {ℓ} : (before after : List ℕ) (it : Option (RefValue ℕ)) (x : RefValue ℕ)
@@ -42,3 +42,32 @@ pushed_ascends front sum next grows most ascends i j x y order at_i at_j = elim 
     | inr j_last ↦
       omega (pushed_most front sum next grows most i x at_i, the_one next (j - length front) y j_last.1)
   ]
+
+pub at_is : (sums : List ℕ) (i x : ℕ) → get_elem? sums i ≡ some x → at sums i ≡ x
+at_is [] i x found = absurd (grind only found)
+at_is (y ∷ sums) zero x found = grind only found
+at_is (y ∷ sums) (suc i) x found = at_is sums i x found
+
+pub sum_next : (sizes : List ℕ) (k size : ℕ) → get_elem? sizes k ≡ some size → sum_to sizes (suc k) ≡ sum_to sizes k + size
+sum_next [] k size found = absurd (grind only found)
+sum_next (y ∷ sizes) zero size found = let same : y ≡ size = grind only found in omega same
+sum_next (y ∷ sizes) (suc k) size found = omega (sum_next sizes k size found)
+
+pub found_at : (sums : List ℕ) (i : ℕ) → i < length sums → get_elem? sums i ≡ some (at sums i)
+found_at [] i short = absurd omega
+found_at (y ∷ sums) zero short = refl
+found_at (y ∷ sums) (suc i) short = found_at sums i omega
+
+pub pushed_sums : (front sizes : List ℕ) (next : ℕ)
+  → ((i x : ℕ) → get_elem? front i ≡ some x → x ≡ sum_to sizes i) → next ≡ sum_to sizes (length front)
+  → (i x : ℕ) → get_elem? (front ++ [ next ]) i ≡ some x → x ≡ sum_to sizes i
+pushed_sums front sizes next right is_next i x found = elim (from_either front [ next ] i x found) [
+    | inl low ↦ right i x low.1
+    | inr last ↦ the_one next (i - length front) x last.1 ∙ is_next ∙ ap (sum_to sizes) (is_last last.0 last.1)
+  ]
+  where
+    only_zero : (y i x : ℕ) → get_elem? [ y ] i ≡ some x → i ≡ 0
+    only_zero y zero x found = refl
+    only_zero y (suc i) x found = absurd (grind only found)
+    is_last : length front ≤ i → get_elem? [ next ] (i - length front) ≡ some x → length front ≡ i
+    is_last after at_last = omega (after, only_zero next (i - length front) x at_last)

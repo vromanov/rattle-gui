@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.crate.given use cut-given, find-given, tile-given
-from Rattle.layout.specs use Ascending, Has
+from Rattle.layout.specs use Ascending, Has, sum_to
 from Rattle.layout.types use Rect
 from RattleOwnership.References use MutValue, RefValue
 from native.List use get_elem?, length
@@ -11,10 +11,12 @@ from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
 
--- The cut stays strictly between the ends.
+-- The cut stays strictly between the ends. What is before `first` is under half, and what is from `last` on is not.
 abbrev pub cut {𝓁} : cut-given {𝓁, _}
 cut = record {
-  loop-first = λ now. (now.low < now.first) × (now.first ≤ now.last) × (now.last < now.high);
+  loop-first = λ now. (now.low < now.first) × (now.first ≤ now.last) × (now.last < now.high)
+    × ((i x : ℕ) → now.low < i → i < now.first → get_elem? now.sums.now i ≡ some x → x < now.goal)
+    × ((i x : ℕ) → now.last ≤ i → i + 1 < now.high → get_elem? now.sums.now i ≡ some x → now.goal ≤ x);
   loop-first-measure = λ now. now.last - now.first;
 }
 
@@ -22,14 +24,20 @@ cut = record {
 abbrev pub place-size : RefValue (List ℕ) → ℕ → ℕ → Rect → MutValue (List Rect) → ℕ
 place-size _ low high _ _ = high - low
 
--- `sums` has the sum of each beginning of the sizes read so far, and none is larger than the last.
+-- `sums` has the sum of each beginning of the sizes read so far, and none is larger than the last. The iterator has
+-- the sizes that follow.
 abbrev pub tile {𝓁} : tile-given {𝓁, _}
 tile = record {
   loop-size = λ now.
     (length now.sums + length now.size-iterator ≡ length now.sizes.now + 1)
     × (Ascending now.sums)
     × ((i x : ℕ) → get_elem? now.sums i ≡ some x → x ≤ now.sum)
-    × (now.sum + length now.size-iterator * 2 ^ 64 ≤ length now.sizes.now * 2 ^ 64);
+    × (now.sum + length now.size-iterator * 2 ^ 64 ≤ length now.sizes.now * 2 ^ 64)
+    × ((i x : ℕ) → get_elem? now.sums i ≡ some x → x ≡ sum_to now.sizes.now i)
+    × (now.sum ≡ sum_to now.sizes.now (length now.sums - 1))
+    × ((i x : ℕ) → get_elem? now.size-iterator i ≡ some x
+       → get_elem? now.sizes.now (i + (length now.sums - 1)) ≡ some x)
+    × (1 ≤ length now.sums);
 }
 
 -- No rectangle before `i` has the point.

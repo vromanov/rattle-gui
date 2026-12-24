@@ -35,6 +35,14 @@ fn share(length: u32, part: u128, rest: u128) -> u32
 fn cut(sums: &[u128], low: usize, high: usize) -> usize
     requires { low + 1 < high × high < length sums.now × specs.Ascending sums.now }
     ensures { low < result × result < high }
+    ensures before {
+        (i x a b : ℕ) → item_at sums.now low ≡ Some a → item_at sums.now high ≡ Some b → a < b
+        → low < i → i < result → item_at sums.now i ≡ Some x → 2 * x < a + b
+    }
+    ensures after {
+        (x a b : ℕ) → item_at sums.now low ≡ Some a → item_at sums.now high ≡ Some b → a < b
+        → result + 1 < high → item_at sums.now result ≡ Some x → a + b ≤ 2 * x + 1
+    }
 {
     let weight = sums[high] - sums[low];
     if weight == 0 {
@@ -58,7 +66,7 @@ fn cut(sums: &[u128], low: usize, high: usize) -> usize
 fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>)
     requires { low < high × high < length sums.now × specs.Ascending sums.now }
     requires fits { area.x + area.width < 2 ^ 32 × area.y + area.height < 2 ^ 32 }
-    ensures { specs.Added (high - low) area out.old out.new }
+    ensures { specs.Added (specs.at sums.now) low high area out.old out.new }
 {
     if high - low == 1 {
         out.push(area);
@@ -89,6 +97,10 @@ pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect>
     ensures inside { (i : ℕ) (r : types.Rect) → item_at result i ≡ Some r → r.x + r.width ≤ width × r.y + r.height ≤ height }
     ensures apart { specs.AllApart result }
     ensures no_gaps { 0 < length sizes.now → specs.areas result ≡ width * height }
+    ensures by_weight {
+        0 < length sizes.now
+        → specs.Tiled (specs.sum_to sizes.now) 0 (length sizes.now) (specs.window width height) result
+    }
 {
     let mut out = Vec::new();
     if sizes.len() == 0 {

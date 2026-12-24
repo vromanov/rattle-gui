@@ -1,6 +1,6 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.types use Rect
-from native.List use get_elem?, length
+from native.List use get_elem?, get_or, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -32,9 +32,52 @@ Cuts area rects =
   × (AllApart rects)
   × (areas rects ≡ area.width * area.height)
 
--- `new` is `old` and then `count` rectangles that cut `area` up.
-abbrev pub Added : ℕ → Rect → List Rect → List Rect → Type 0
-Added count area old new = (made : List Rect) × (new ≡ old ++ made) × (length made ≡ count) × Cuts area made
+-- What the first `n` sizes are together.
+abbrev pub sum_to : List ℕ → ℕ → ℕ
+sum_to _ zero = 0
+sum_to [] (suc _) = 0
+sum_to (size ∷ sizes) (suc n) = size + sum_to sizes n
+
+abbrev pub at : List ℕ → ℕ → ℕ
+at sums i = get_or sums i 0
+
+-- `part` is the share of `whole` that `front` out of `front + back` gets, rounded down.
+abbrev pub Fair : (whole part front back : ℕ) → Type 0
+Fair whole part front back =
+  0 < front + back → front + back < 2 ^ 96 → part ≡ whole * front / (front + back)
+
+abbrev pub window : (width height : ℕ) → Rect
+window width height = record { x = 0; y = 0; width = width; height = height }
+
+-- How `area` is cut up for the items from `low` to `high`, where the first `n` items are `sum n` together. One item
+-- gets all of it. More are split in two groups, which keep their order and get space by their sums.
+pub data Tiled (sum : ℕ → ℕ) : ℕ → ℕ → Rect → List Rect → Type 0 where
+  one : (low : ℕ) (area : Rect) → Tiled sum low (suc low) area [ area ]
+  beside : (low middle high : ℕ) (area : Rect) (width : ℕ) (left right : List Rect)
+      → low < middle
+      → middle < high
+      → Fair area.width width (sum middle - sum low) (sum high - sum middle)
+      → Tiled sum low middle (record { x = area.x; y = area.y; width = width; height = area.height }) left
+      → Tiled sum middle high
+          (record { x = area.x + width; y = area.y; width = area.width - width; height = area.height }) right
+      → Tiled sum low high area (left ++ right)
+  stacked : (low middle high : ℕ) (area : Rect) (height : ℕ) (top bottom : List Rect)
+      → low < middle
+      → middle < high
+      → Fair area.height height (sum middle - sum low) (sum high - sum middle)
+      → Tiled sum low middle (record { x = area.x; y = area.y; width = area.width; height = height }) top
+      → Tiled sum middle high
+          (record { x = area.x; y = area.y + height; width = area.width; height = area.height - height }) bottom
+      → Tiled sum low high area (top ++ bottom)
+
+-- `new` is `old` and then one rectangle for each item from `low` to `high`, which cut `area` up.
+abbrev pub Added : (ℕ → ℕ) → ℕ → ℕ → Rect → List Rect → List Rect → Type 0
+Added sum low high area old new =
+  (made : List Rect)
+  × (new ≡ old ++ made)
+  × (length made ≡ high - low)
+  × (Cuts area made)
+  × Tiled sum low high area made
 
 abbrev pub Ascending : List ℕ → Type 0
 Ascending xs = (i j x y : ℕ) → i ≤ j → get_elem? xs i ≡ some x → get_elem? xs j ≡ some y → x ≤ y

@@ -4,13 +4,14 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Geometry
 pub mod Sums
 
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.layout.crate.needs use find-returns-clause-miss-goal, place-returns-goal,
-  tile-loop-size-preserved-goal, tile-place-requires-clause-unnamed-1-goal
-from Rattle.layout.crate.proofs.Geometry use beside, length-append, stacked
-from Rattle.layout.crate.proofs.Sums use ended, pushed_ascends, pushed_most, took
-from Rattle.layout.specs use Ascending
+  place-returns-then-high-eq1-goal,
+  tile-loop-size-preserved-goal, tile-returns-clause-by_weight-goal, tile-place-requires-clause-unnamed-1-goal
+from Rattle.layout.crate.proofs.Geometry use alone, beside, fair_same, length-append, retiled, stacked
+from Rattle.layout.crate.proofs.Sums use at_is, ended, found_at, pushed_ascends, pushed_most, pushed_sums, sum_next, took
+from Rattle.layout.specs use Ascending, Tiled, at, sum_to, window
 from native.List use get_elem?, length
 from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
@@ -19,16 +20,31 @@ from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
--- The two halves are side by side, or one on top of the other.
+-- One item is left, and it gets the whole area.
+pub place-returns-then-high-eq1 {𝓁} : place-returns-then-high-eq1-goal {𝓁}
+place-returns-then-high-eq1 known =
+  alone (at known.args.sums.now) known.args.area known.args.low known.args.high _ _
+    (omega (known.if-high-eq1.is, known.requires)) known.push.ensures.value
+
+-- The two halves are side by side, or one on top of the other. Each gets its share by weight.
 pub place-returns {𝓁} : place-returns-goal {𝓁}
-place-returns known = elim known.if-width-height.branch [
-    | inl way ↦ beside known.args.area way.share-width.result (known.cut-middle.result - known.args.low)
-      (known.args.high - known.cut-middle.result) (known.args.high - known.args.low) _ _ _
-      way.share-width.ensures.value (omega known.cut-middle.ensures.value) way.place.ensures.value
-      way.place-then-width-height.ensures.value
-    | inr way ↦ stacked known.args.area way.share-height.result (known.cut-middle.result - known.args.low)
-      (known.args.high - known.cut-middle.result) (known.args.high - known.args.low) _ _ _
-      way.share-height.ensures.value (omega known.cut-middle.ensures.value)
+place-returns known =
+  let sums = known.args.sums.now in
+  let at_low = at_is sums _ _ known.element-sums-2.is in
+  let at_middle = at_is sums _ _ known.element-sums.is in
+  let at_high = at_is sums _ _ known.element-sums-3.is in
+  let part : known.part.result ≡ at sums known.cut-middle.result - at sums known.args.low =
+    omega (known.part.is, at_low, at_middle) in
+  let rest : known.rest.result ≡ at sums known.args.high - at sums known.cut-middle.result =
+    omega (known.rest.is, at_middle, at_high) in
+  elim known.if-width-height.branch [
+    | inl way ↦ beside (at sums) known.args.area way.share-width.result known.args.low known.cut-middle.result
+      known.args.high _ _ _ way.share-width.ensures.value known.cut-middle.ensures.value.0
+      known.cut-middle.ensures.value.1 (fair_same known.args.area.width _ part rest way.share-width.ensures.exact)
+      way.place.ensures.value way.place-then-width-height.ensures.value
+    | inr way ↦ stacked (at sums) known.args.area way.share-height.result known.args.low known.cut-middle.result
+      known.args.high _ _ _ way.share-height.ensures.value known.cut-middle.ensures.value.0
+      known.cut-middle.ensures.value.1 (fair_same known.args.area.height _ part rest way.share-height.ensures.exact)
       way.place-else-width-height.ensures.value way.place-else-width-height-2.ensures.value
   ]
 
@@ -39,12 +55,27 @@ tile-loop-size-preserved known =
   let pushed = known.push-2.ensures.value in
   let step = took _ _ _ _ known.next.ensures.value known.in-Some.is in
   let shorter : length known.loop-size.size-iterator ≡ length known.borrow-next.new + 1 = ap length step ∙ omega in
-  let grows : known.loop-size.sum ≤ known.sum.result = omega known.sum.is in (
+  let grows : known.loop-size.sum ≤ known.sum.result = omega known.sum.is in
+  let count : length known.borrow-push-2.new ≡ length known.loop-size.sums + 1 =
+    ap length pushed ∙ length-append known.loop-size.sums [ known.sum.result ] in
+  let size_at : get_elem? known.args.sizes.now (length known.loop-size.sums - 1) ≡ some known.in-Some.field-0.now =
+    ap (get_elem? known.args.sizes.now) omega ∙ so_far.6 0 _ (ap (λ it. get_elem? it 0) step) in
+  let is_next : known.sum.result ≡ sum_to known.args.sizes.now (length known.loop-size.sums) =
+    let last : suc (length known.loop-size.sums - 1) ≡ length known.loop-size.sums = omega so_far.7 in
+    let grown : known.sum.result ≡ sum_to known.args.sizes.now (suc (length known.loop-size.sums - 1)) =
+      omega (known.sum.is, so_far.5, sum_next known.args.sizes.now (length known.loop-size.sums - 1) _ size_at) in
+    grown ∙ ap (sum_to known.args.sizes.now) last in (
     omega (so_far.0, shorter, ap length pushed, length-append known.loop-size.sums [ known.sum.result ]),
     subst Ascending (sym pushed) (pushed_ascends known.loop-size.sums _ _ grows so_far.2 so_far.1),
     subst (λ it. (i x : _) → get_elem? it i ≡ some x → x ≤ known.sum.result) (sym pushed)
       (pushed_most known.loop-size.sums _ _ grows so_far.2),
-    omega (so_far.3, shorter, known.sum.is, known.ranges-size.size)
+    omega (so_far.3, shorter, known.sum.is, known.ranges-size.size),
+    subst (λ it. (i x : ℕ) → get_elem? it i ≡ some x → x ≡ sum_to known.args.sizes.now i) (sym pushed)
+      (pushed_sums known.loop-size.sums known.args.sizes.now known.sum.result so_far.4 is_next),
+    is_next ∙ ap (sum_to known.args.sizes.now) (omega count),
+    (λ i x found. ap (get_elem? known.args.sizes.now) (omega (count, so_far.7))
+      ∙ so_far.6 (suc i) x (ap (λ it. get_elem? it (suc i)) step ∙ found)),
+    omega count
   )
 
 -- The loop has read every size, so there is one more sum than sizes.
@@ -56,6 +87,23 @@ tile-place-requires-clause-unnamed-1 known =
     omega (so_far.0, nothing, known.len-2.ensures.value, ap length known.deref.ensures.value),
     subst Ascending (sym known.deref.ensures.value) so_far.1
   )
+
+-- The running sums are what the first sizes are together, so the window is cut by the sizes.
+pub tile-returns-clause-by_weight {𝓁} : tile-returns-clause-by_weight-goal {𝓁}
+tile-returns-clause-by_weight known _ =
+  let so_far = known.loop-size.invariant in
+  let nothing = ended _ _ _ known.next.ensures.value known.in-None.is in
+  let sizes = known.args.sizes.now in
+  let sums = known.deref.result.now in
+  let is_sums = known.deref.ensures.value in
+  let (made, is_made, _, _, tiled) = known.place.ensures.value in
+  let agree : (i : ℕ) → i ≤ length sizes → at sums i ≡ sum_to sizes i = λ i small.
+    ap (λ it. at it i) is_sums
+    ∙ so_far.4 i _ (found_at known.loop-size.sums i (omega (small, so_far.0, nothing))) in
+  subst (Tiled (sum_to sizes) 0 (length sizes) (window known.args.width known.args.height))
+    (sym (is_made ∙ ap (λ it. it ++ made) known.new-out.ensures.value))
+    (retiled (at sums) (sum_to sizes) agree
+      (subst (λ it. Tiled (at sums) 0 it (window known.args.width known.args.height) made) known.len-2.ensures.value tiled))
 
 -- The loop ended, so it has looked at every rectangle.
 pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
