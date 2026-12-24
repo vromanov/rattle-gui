@@ -1,0 +1,43 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.layout.types use Rect
+from native.List use get_elem?, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The point (x, y) is in the rectangle.
+abbrev pub Has : Rect → ℕ → ℕ → Type 0
+Has r x y = (r.x ≤ x) × (x < r.x + r.width) × (r.y ≤ y) × (y < r.y + r.height)
+
+-- No point is in both.
+abbrev pub Apart : Rect → Rect → Type 0
+Apart r s = (r.x + r.width ≤ s.x) ⊎ (s.x + s.width ≤ r.x) ⊎ (r.y + r.height ≤ s.y) ⊎ (s.y + s.height ≤ r.y)
+
+abbrev pub AllApart : List Rect → Type 0
+AllApart rects = (i j : ℕ) (r s : Rect) → i ≢ j → get_elem? rects i ≡ some r → get_elem? rects j ≡ some s → Apart r s
+
+abbrev pub Within : Rect → Rect → Type 0
+Within area r =
+  (area.x ≤ r.x) × (r.x + r.width ≤ area.x + area.width) × (area.y ≤ r.y) × (r.y + r.height ≤ area.y + area.height)
+
+abbrev pub areas : List Rect → ℕ
+areas [] = 0
+areas (r ∷ rest) = r.width * r.height + areas rest
+
+-- The rectangles cut `area` up: none leaves it, no two overlap, and nothing of it is left over.
+abbrev pub Cuts : Rect → List Rect → Type 0
+Cuts area rects =
+  ((i : ℕ) (r : Rect) → get_elem? rects i ≡ some r → Within area r)
+  × (AllApart rects)
+  × (areas rects ≡ area.width * area.height)
+
+-- `new` is `old` and then `count` rectangles that cut `area` up.
+abbrev pub Added : ℕ → Rect → List Rect → List Rect → Type 0
+Added count area old new = (made : List Rect) × (new ≡ old ++ made) × (length made ≡ count) × Cuts area made
+
+abbrev pub Ascending : List ℕ → Type 0
+Ascending xs = (i j x y : ℕ) → i ≤ j → get_elem? xs i ≡ some x → get_elem? xs j ≡ some y → x ≤ y
+
+abbrev pub Below : ℕ → List ℕ → Type 0
+Below limit xs = (i x : ℕ) → get_elem? xs i ≡ some x → x < limit

@@ -1,0 +1,60 @@
+-- Two halves that are cut up make a whole that is cut up.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.layout.specs use AllApart, Apart, Cuts, Within, areas
+from Rattle.layout.types use Rect
+from native.List use get_elem?, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use sym, ◌∙◌, ◌≡◌
+
+pub areas-append : (front back : List Rect) → areas (front ++ back) ≡ areas front + areas back
+areas-append [] back = omega
+areas-append (r ∷ front) back = omega (areas-append front back)
+
+-- An item of a joined list is in the front, or in the back at an index that is lower by the front's length.
+pub from_either : (front back : List Rect) (i : ℕ) (r : Rect) → get_elem? (front ++ back) i ≡ some r
+  → ((i < length front) × (get_elem? front i ≡ some r))
+    ⊎ ((length front ≤ i) × (get_elem? back (i - length front) ≡ some r))
+from_either front back i r found =
+  let cases : (i < length front) ⊎ (length front ≤ i) = omega in elim cases [
+    | inl before ↦ inl (before, sym (at_front front back i before) ∙ found)
+    | inr after ↦ inr (after, sym (at_back front back i (i - length front) omega) ∙ found)
+  ]
+
+pub apart_sym : (r s : Rect) → Apart r s → Apart s r
+apart_sym r s (inl a) = inr (inl a)
+apart_sym r s (inr (inl a)) = inl a
+apart_sym r s (inr (inr (inl a))) = inr (inr (inr a))
+apart_sym r s (inr (inr (inr a))) = inr (inr (inl a))
+
+pub joined : (whole one two : Rect) (front back : List Rect) → Within whole one → Within whole two
+  → ((r s : Rect) → Within one r → Within two s → Apart r s)
+  → one.width * one.height + two.width * two.height ≡ whole.width * whole.height
+  → Cuts one front → Cuts two back → Cuts whole (front ++ back)
+joined whole one two front back one_in two_in split same_area first second = (
+    inside, apart, areas-append front back ∙ (grind (first.2, second.2, same_area))
+  )
+  where
+    wider : (part r : Rect) → Within whole part → Within part r → Within whole r
+    wider part r outer inner =
+      (omega (outer.0, inner.0), omega (outer.1, inner.1), omega (outer.2, inner.2), omega (outer.3, inner.3))
+    inside : (i : ℕ) (r : Rect) → get_elem? (front ++ back) i ≡ some r → Within whole r
+    inside i r found = elim (from_either front back i r found) [
+      | inl low ↦ wider one r one_in (first.0 i r low.1)
+      | inr high ↦ wider two r two_in (second.0 (i - length front) r high.1)
+    ]
+    apart : AllApart (front ++ back)
+    apart i j r s differ at_i at_j = elim (from_either front back i r at_i) [
+      | inl r_low ↦ elim (from_either front back j s at_j) [
+        | inl s_low ↦ first.1 i j r s differ r_low.1 s_low.1
+        | inr s_high ↦ split r s (first.0 i r r_low.1) (second.0 (j - length front) s s_high.1)
+      ]
+      | inr r_high ↦ elim (from_either front back j s at_j) [
+        | inl s_low ↦ apart_sym s r (split s r (first.0 j s s_low.1) (second.0 (i - length front) r r_high.1))
+        | inr s_high ↦
+          second.1 (i - length front) (j - length front) r s (λ same. differ (omega (same, r_high.0, s_high.0)))
+            r_high.1 s_high.1
+      ]
+    ]

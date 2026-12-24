@@ -1,6 +1,8 @@
 #![targets("x86_64-linux")]
 
-//! Cuts a window into one rectangle for each size. The Rattle twin of this file has the same bodies and contracts.
+//! Cuts a window into one rectangle for each size. The Rattle twin of this file has the same bodies, and contracts.
+
+ghost { from native.List use get_elem? as item_at };
 
 #[derive(Clone, Copy)]
 pub struct Rect {
@@ -11,15 +13,29 @@ pub struct Rect {
 }
 
 /// The part of `length` that `part` out of `part + rest` gets.
-fn share(length: u32, part: u128, rest: u128) -> u32 {
-    if part + rest == 0 {
+#[total]
+fn share(length: u32, part: u128, rest: u128) -> u32
+    requires { part + rest < 2 ^ 125 }
+    ensures { result ≤ length }
+    ensures exact { 0 < part + rest → part + rest < 2 ^ 96 → result ≡ length * part / (part + rest) }
+{
+    let total = part + rest;
+    if total == 0 {
         return length / 2;
     }
-    (length as u128 * part / (part + rest)) as u32
+    if total < 1 << 96 {
+        return (length as u128 * part / total) as u32;
+    }
+    // The product would not fit in 128 bits, and the lowest 32 bits of such a total change nothing that one can see.
+    (length as u128 * (part >> 32) / (total >> 32)) as u32
 }
 
 /// Where to cut the items from `low` to `high`, so that both sides weigh about the same and neither is empty.
-fn cut(sums: &[u128], low: usize, high: usize) -> usize {
+#[total]
+fn cut(sums: &[u128], low: usize, high: usize) -> usize
+    requires { low + 1 < high × high < length sums.now × specs.Ascending sums.now }
+    ensures { low < result × result < high }
+{
     let weight = sums[high] - sums[low];
     if weight == 0 {
         return low + (high - low) / 2;
@@ -38,7 +54,12 @@ fn cut(sums: &[u128], low: usize, high: usize) -> usize {
     first
 }
 
-fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>) {
+#[total]
+fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>)
+    requires { low < high × high < length sums.now × specs.Ascending sums.now × specs.Below (2 ^ 125) sums.now }
+    requires fits { area.x + area.width < 2 ^ 32 × area.y + area.height < 2 ^ 32 }
+    ensures { specs.Added (high - low) area out.old out.new }
+{
     if high - low == 1 {
         out.push(area);
         return;
@@ -62,7 +83,13 @@ fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>
 }
 
 /// Cuts a window of `width` by `height` into one rectangle for each size, in the same order.
-pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect> {
+#[total]
+pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect>
+    ensures one_each { length result ≡ length sizes.now }
+    ensures inside { (i : ℕ) (r : types.Rect) → item_at result i ≡ Some r → r.x + r.width ≤ width × r.y + r.height ≤ height }
+    ensures apart { specs.AllApart result }
+    ensures no_gaps { 0 < length sizes.now → specs.areas result ≡ width * height }
+{
     let mut out = Vec::new();
     if sizes.len() == 0 {
         return out;
@@ -79,7 +106,12 @@ pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect> {
 }
 
 /// The first rectangle that has the point (x, y).
-pub fn find(rects: &[Rect], x: u32, y: u32) -> Option<usize> {
+#[total]
+pub fn find(rects: &[Rect], x: u32, y: u32) -> Option<usize>
+    ensures hit { (i : ℕ) → result ≡ Some i → (r : types.Rect) × (item_at rects.now i ≡ Some r) × specs.Has r x y }
+    ensures first { (i j : ℕ) (r : types.Rect) → result ≡ Some i → j < i → item_at rects.now j ≡ Some r → specs.Has r x y → ⊥ }
+    ensures miss { (j : ℕ) (r : types.Rect) → result ≡ None → item_at rects.now j ≡ Some r → specs.Has r x y → ⊥ }
+{
     let mut i = 0;
     while i < rects.len() {
         let rect = rects[i];

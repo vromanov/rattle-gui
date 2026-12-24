@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.layout.crate.given use cut-given, find-given, tile-given
+from Rattle.layout.specs use Ascending, Has
+from Rattle.layout.types use Rect
+from native.List use get_elem?, length
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The cut stays strictly between the ends.
+abbrev pub cut {𝓁} : cut-given {𝓁, _}
+cut = record {
+  loop-first = λ now. (now.low < now.first) × (now.first ≤ now.last) × (now.last < now.high);
+  loop-first-measure = λ now. now.last - now.first;
+}
+
+-- `sums` has the sum of each beginning of the sizes read so far, and none is larger than the last.
+abbrev pub tile {𝓁} : tile-given {𝓁, _}
+tile = record {
+  loop-size = λ now.
+    (length now.sums + length now.size-iterator ≡ length now.sizes.now + 1)
+    × (Ascending now.sums)
+    × ((i x : ℕ) → get_elem? now.sums i ≡ some x → x ≤ now.sum)
+    × (now.sum + length now.size-iterator * 2 ^ 64 ≤ length now.sizes.now * 2 ^ 64);
+}
+
+-- No rectangle before `i` has the point.
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record {
+  loop-i = λ now. (j : ℕ) (r : Rect) → j < now.i → get_elem? now.rects.now j ≡ some r → Has r now.x now.y → ⊥;
+  loop-i-measure = λ now. length now.rects - now.i;
+}
