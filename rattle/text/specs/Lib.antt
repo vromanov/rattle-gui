@@ -48,6 +48,23 @@ WrapFuel start (c ∷ rest) capacity (suc fuel) =
 abbrev pub Wrap : List ℕ → ℕ → ℕ → List Line
 Wrap text place char_width = WrapFuel 0 text (FitCapacity place char_width) (length text)
 
+-- The characters in one line, and in all the lines made so far.
+abbrev pub LineText : List ℕ → Line → List ℕ
+LineText text line = take line.len (drop line.start text)
+
+abbrev pub LinesText : List ℕ → List Line → List ℕ
+LinesText text [] = []
+LinesText text (line ∷ rest) = LineText text line ++ LinesText text rest
+
+-- Every line fits in the capacity supplied by the edge.
+abbrev pub LinesWithin : ℕ → List Line → Type 0
+LinesWithin capacity [] = ⊤
+LinesWithin capacity (line ∷ rest) = line.len ≤ capacity × LinesWithin capacity rest
+
+abbrev pub WrapProperties : List ℕ → ℕ → ℕ → List Line → Type 0
+WrapProperties text place char_width lines =
+  (LinesText text lines ≡ text) × LinesWithin (FitCapacity place char_width) lines
+
 -- The caret produced by one selection key.
 abbrev pub KeyCaret : Key → ℕ → ℕ → ℕ
 KeyCaret Left caret _ = caret - 1

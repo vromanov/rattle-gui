@@ -3,13 +3,16 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, min, max
 from Rattle.text.crate.needs use encode-cast-rest-goal, encode-loop-character-preserved-goal, encode-returns-goal,
-  wrap-loop-start-preserved-goal, wrap-returns-goal, clipboard-returns-goal, ime_insert-returns-clause-utf16-goal
-from Rattle.text.specs use Utf16, Wrap, WrapFuel, FitCapacity, SelectedText, ImeUtf16
+  wrap-loop-start-preserved-goal, wrap-returns-goal, wrap-returns-clause-properties-goal,
+  clipboard-returns-goal, ime_insert-returns-clause-utf16-goal
+from Rattle.text.specs use Utf16, Wrap, WrapFuel, FitCapacity, SelectedText, ImeUtf16,
+  LineText, LinesText, LinesWithin, WrapProperties
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_appends
 from Rattle.core.specs.Sequences.Slice use between
-from native.Nat use min-eq_left, min-eq_right, max-eq_left, max-eq_right
-from native.List use drop, drop-drop, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop, take
+from native.Nat use min-eq_left, min-eq_right, max-eq_left, max-eq_right, min-le_left, min-le_right, le-min,
+  le-mul_of_pos_right, le-div_iff_mul-le
+from native.List use drop, drop-drop, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop, take, take-append-drop
 from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some
@@ -94,6 +97,67 @@ pub wrap_fuel_empty : (start capacity fuel : ℕ) → WrapFuel start [] capacity
 wrap_fuel_empty start capacity zero = grind
 wrap_fuel_empty start capacity (suc fuel) = grind
 
+pub fit_capacity_positive : (place char_width : ℕ) →
+  0 < char_width × char_width ≤ place → 0 < FitCapacity place char_width
+unfolding FitCapacity
+fit_capacity_positive place char_width required =
+  grind (default_tactic, le-mul_of_pos_right, le-div_iff_mul-le, required)
+
+pub wrap_fuel_within : (start : ℕ) (suffix : List ℕ) (capacity fuel : ℕ) →
+  0 < capacity → length suffix ≤ fuel →
+  LinesWithin capacity (WrapFuel start suffix capacity fuel)
+unfolding WrapFuel LinesWithin
+wrap_fuel_within start [] capacity zero _ _ = grind
+wrap_fuel_within start [] capacity (suc fuel) _ _ = grind
+wrap_fuel_within start (c ∷ rest) capacity zero _ fuel_bound = absurd (omega fuel_bound)
+wrap_fuel_within start (c ∷ rest) capacity (suc fuel) capacity_positive fuel_bound =
+  let count = min capacity (length (c ∷ rest)) in
+  let count_is : count ≡ min capacity (length (c ∷ rest)) = grind in
+  let capacity_at_least_one : 1 ≤ capacity = omega (capacity_positive) in
+  let length_at_least_one : 1 ≤ length (c ∷ rest) = grind in
+  let count_positive : 0 < count = omega (le-min capacity_at_least_one length_at_least_one, count_is) in
+  let count_le : count ≤ length (c ∷ rest) = omega (min-le_right, count_is) in
+  let dropped_length : length (drop count (c ∷ rest)) ≡ length (c ∷ rest) - count =
+    length-drop count (c ∷ rest) in
+  let rest_bound : length (drop count (c ∷ rest)) ≤ fuel =
+    omega (fuel_bound, dropped_length, count_positive) in
+  grind (default_tactic, min-le_left, min-le_right, count_is, count_le,
+    wrap_fuel_within (start + count) (drop count (c ∷ rest)) capacity fuel capacity_positive rest_bound)
+
+pub wrap_fuel_cover : (text suffix : List ℕ) (start capacity fuel : ℕ) →
+  suffix ≡ drop start text → 0 < capacity → length suffix ≤ fuel →
+  LinesText text (WrapFuel start suffix capacity fuel) ≡ suffix
+unfolding WrapFuel LinesText LineText
+wrap_fuel_cover text [] start capacity fuel _ _ _ = grind
+wrap_fuel_cover text (c ∷ rest) start capacity zero _ _ fuel_bound = absurd (omega fuel_bound)
+wrap_fuel_cover text (c ∷ rest) start capacity (suc fuel) suffix_is capacity_positive fuel_bound =
+  let count = min capacity (length (c ∷ rest)) in
+  let count_is : count ≡ min capacity (length (c ∷ rest)) = grind in
+  let capacity_at_least_one : 1 ≤ capacity = omega (capacity_positive) in
+  let length_at_least_one : 1 ≤ length (c ∷ rest) = grind in
+  let count_positive : 0 < count = omega (le-min capacity_at_least_one length_at_least_one, count_is) in
+  let count_le : count ≤ length (c ∷ rest) = omega (min-le_right, count_is) in
+  let dropped_length : length (drop count (c ∷ rest)) ≡ length (c ∷ rest) - count =
+    length-drop count (c ∷ rest) in
+  let rest_bound : length (drop count (c ∷ rest)) ≤ fuel =
+    omega (fuel_bound, dropped_length, count_positive) in
+  let next_suffix : drop count (c ∷ rest) ≡ drop (start + count) text =
+    (ap (drop count) suffix_is) ∙ drop-drop count start text in
+  let covered : LinesText text (WrapFuel (start + count) (drop count (c ∷ rest)) capacity fuel) ≡
+      drop count (c ∷ rest) =
+    wrap_fuel_cover text (drop count (c ∷ rest)) (start + count) capacity fuel
+      next_suffix capacity_positive rest_bound in
+  grind (default_tactic, take-append-drop, suffix_is, covered)
+
+pub wrap_properties : (text : List ℕ) (place char_width : ℕ) →
+  0 < char_width × char_width ≤ place →
+  WrapProperties text place char_width (Wrap text place char_width)
+unfolding WrapProperties Wrap
+wrap_properties text place char_width required =
+  let capacity_positive : 0 < FitCapacity place char_width = fit_capacity_positive place char_width required in
+  (wrap_fuel_cover text text 0 (FitCapacity place char_width) (length text) grind capacity_positive grind,
+   wrap_fuel_within 0 text (FitCapacity place char_width) (length text) capacity_positive grind)
+
 pub utf16_append : (front back : List ℕ) → Utf16 (front ++ back) ≡ Utf16 front ++ Utf16 back
 unfolding Utf16
 utf16_append [] back = grind
@@ -119,6 +183,12 @@ wrap-returns known = grind (
   known.loop-start.invariant.0, known.loop-start.invariant.2, known.capacity.is,
   known.len.ensures.value, known.loop-start-test.is, wrap_fuel_empty,
   drop_of_length-le, append-nil)
+
+pub wrap-returns-clause-properties {𝓁} : wrap-returns-clause-properties-goal {𝓁}
+unfolding WrapProperties
+wrap-returns-clause-properties known = grind (
+  wrap_properties known.args.text.now known.args.place known.args.char_width known.requires,
+  wrap-returns known)
 
 pub clipboard-returns {𝓁} : clipboard-returns-goal {𝓁}
 unfolding SelectedText between

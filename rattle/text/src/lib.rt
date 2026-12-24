@@ -96,6 +96,7 @@ pub fn fit(text: &[u32], place: usize, char_width: usize) -> Fit
 pub fn wrap(text: &[u32], place: usize, char_width: usize) -> Vec<Line>
     requires { 0 < char_width × char_width ≤ place }
     ensures { result ≡ specs.Wrap text.now place char_width }
+    ensures properties { specs.WrapProperties text.now place char_width result }
 {
     let capacity = place / char_width;
     let mut lines = Vec::new();
