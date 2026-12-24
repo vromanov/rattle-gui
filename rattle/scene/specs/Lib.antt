@@ -1,10 +1,16 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.scene.types use Node
+from Rattle.scene.types use Area, Node
+from RattleIntegers.Integer use ℤ, ◌<ℤ◌, ◌≤ℤ◌
 from native.List use get_elem?
-from std.Bool use true
+from std.Bool use Bool, false, true
 from std.List use List
-from std.Option use some
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
+
+-- The point is in the area.
+abbrev pub Holds : Area → ℤ → ℤ → Type 0
+Holds area x y = (area.left ≤ℤ x) × (x <ℤ area.right) × (area.top ≤ℤ y) × (y <ℤ area.bottom)
 
 -- The first node is outermost, and each other one is at most one deeper than the one before it.
 abbrev pub Nested : List Node → Type 0
@@ -18,12 +24,46 @@ abbrev pub Around : List Node → ℕ → ℕ → Type 0
 Around nodes i j = (i < j) × ((k : ℕ) (outer inner : Node) → i < k → k ≤ j
   → get_elem? nodes i ≡ some outer → get_elem? nodes k ≡ some inner → outer.depth < inner.depth)
 
+-- One can see the node at `j`: it and everything around it are visible.
+abbrev pub Seen : List Node → ℕ → Type 0
+Seen nodes j = (node : Node) × (get_elem? nodes j ≡ some node) × (node.visible ≡ true)
+  × ((i : ℕ) (outer : Node) → Around nodes i j → get_elem? nodes i ≡ some outer → outer.visible ≡ true)
+
+-- The node at `j` is enabled.
+abbrev pub On : List Node → ℕ → Type 0
+On nodes j = (node : Node) × (get_elem? nodes j ≡ some node) × (node.enabled ≡ true)
+
+-- One can see it, and it is enabled. So it can have the focus.
+abbrev pub Active : List Node → ℕ → Type 0
+Active nodes j = Seen nodes j × On nodes j
+
+-- The node at `j` covers the point.
+abbrev pub IsAt : List Node → ℕ → ℤ → ℤ → Type 0
+IsAt nodes j x y = (node : Node) × (get_elem? nodes j ≡ some node) × Holds node.area x y
+
 -- The node at `m` is around whatever may come at `i`, as far as the nodes between them say.
 abbrev pub Open : List Node → ℕ → ℕ → Type 0
 Open nodes m i = (m < i) × ((k : ℕ) (outer inner : Node) → m < k → k < i
   → get_elem? nodes m ≡ some outer → get_elem? nodes k ≡ some inner → outer.depth < inner.depth)
 
--- It is enabled, and it and everything around it are visible.
-abbrev pub Active : List Node → ℕ → Type 0
-Active nodes j = (node : Node) × (get_elem? nodes j ≡ some node) × (node.enabled ≡ true) × (node.visible ≡ true)
-  × ((i : ℕ) (outer : Node) → Around nodes i j → get_elem? nodes i ≡ some outer → outer.visible ≡ true)
+-- If something is hidden, it is a node before `i`, and all since then are inside it.
+abbrev pub Hidden : List Node → ℕ → Bool → ℕ → Type 0
+Hidden nodes i is_hidden hidden = is_hidden ≡ true → (h : ℕ) × (outer : Node) × (h < i) × (get_elem? nodes h ≡ some outer)
+  × (outer.visible ≡ false) × (outer.depth ≡ hidden)
+  × ((k : ℕ) (inner : Node) → h < k → k < i → get_elem? nodes k ≡ some inner → outer.depth < inner.depth)
+
+-- Whatever may be around the node at `i` is visible, unless it is the hidden one or inside it.
+abbrev pub Shown : List Node → ℕ → Bool → ℕ → Type 0
+Shown nodes i is_hidden hidden = (m : ℕ) (outer : Node) → Open nodes m i → get_elem? nodes m ≡ some outer
+  → (outer.visible ≡ true) ⊎ ((is_hidden ≡ true) × (hidden ≤ outer.depth))
+
+-- What a pass knows before it looks at the node at `i`.
+abbrev pub Remembers : List Node → ℕ → Bool → ℕ → Type 0
+Remembers nodes i is_hidden hidden = Hidden nodes i is_hidden hidden × Shown nodes i is_hidden hidden
+
+-- `top` is the last node before `i` that one sees at the point.
+abbrev pub TopSoFar : List Node → ℤ → ℤ → ℕ → Option ℕ → Type 0
+TopSoFar nodes x y i top =
+  ((t : ℕ) → top ≡ some t → (t < i) × Seen nodes t × IsAt nodes t x y)
+  × ((t j : ℕ) → top ≡ some t → t < j → j < i → Seen nodes j → IsAt nodes j x y → ⊥)
+  × ((j : ℕ) → top ≡ none → j < i → Seen nodes j → IsAt nodes j x y → ⊥)

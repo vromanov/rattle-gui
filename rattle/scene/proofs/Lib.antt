@@ -3,18 +3,20 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Focus
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.scene.crate.needs use impl-Scene-add-invariant_of-self-goal, impl-Scene-first_active-loop-i-preserved-goal,
-  impl-Scene-first_active-returns-clause-none-goal
+from Rattle.scene.crate.needs use impl-Scene-add-invariant_of-self-goal, impl-Scene-first_active-returns-clause-none-goal,
+  impl-Scene-set_enabled-invariant_of-self-goal, impl-Scene-set_visible-invariant_of-self-goal,
+  impl-Scene-top_at-loop-i-preserved-goal, impl-Scene-top_at-returns-clause-none-goal,
+  impl-Scene-top_at-returns-clause-topmost-goal
 use Rattle.scene.crate.proofs.Focus as focus
-from Rattle.scene.specs use Nested
+from Rattle.scene.specs use Holds, Nested, Remembers, Seen, TopSoFar
 from native.List use get_elem?, length
 from std.Bool use false, not, true
 from std.List use [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
-from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -47,58 +49,61 @@ impl-Scene-add-invariant_of-self known =
       ]));
   }
 
--- One node more: it is inside what is hidden, or it alone decides what is hidden from now on.
-pub impl-Scene-first_active-loop-i-preserved {𝓁} : impl-Scene-first_active-loop-i-preserved-goal {𝓁}
-impl-Scene-first_active-loop-i-preserved known =
-  let nodes = known.args.self.now.nodes in
-  let i = known.loop-i.i in
-  let start = known.args.start in
-  let node = known.element-value.value in
-  let is_hidden = known.loop-i.is_hidden in
-  let hidden = known.loop-i.hidden in
-  let (_, memory, passed, shown) = known.loop-i.invariant in
-  let after = known.after-if-not-is_hidden in
-  let at_i : get_elem? nodes i ≡ some node =
-    ap (λ it. get_elem? it i) (sym known.deref-node.ensures.value) ∙ known.element-value.is in
-  let inside : i + 1 ≤ length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
-  elim after.branch [
-    | inl way ↦
-      let outside : is_hidden ≡ true → node.depth ≤ hidden = elim way.after-if-not-is_hidden-2.branch [
-          | inl shown_way ↦ λ is. absurd (grind only (is, shown_way.if-not-is_hidden.is))
-          | inr edge ↦ λ _. edge.if-depth-hidden.is
-        ] in
-      let now = way.is_hidden.result in
-      let is_now = way.is_hidden.is in
-      let means : now ≡ true → node.visible ≡ false = λ is. grind (is, is_now) in
-      let seen : (node.visible ≡ true) ⊎ (now ≡ true) = elim way.not-then-visible.branch [
-          | inl unseen ↦ inr (is_now ∙ ap not unseen.if-visible.is)
-          | inr (inl off) ↦ inl off.if-visible.is
-          | inr (inr early) ↦ inl early.if-visible.is
-        ] in
-      let refuse : start ≤ i → node.visible ≡ true → node.enabled ≡ true → ⊥ = elim way.not-then-visible.branch [
-          | inl unseen ↦ λ _ visible _. grind only (visible, unseen.if-visible.is)
-          | inr (inl off) ↦ λ _ _ enabled. grind only (enabled, off.if-enabled.is)
-          | inr (inr early) ↦ λ late _ _. omega (late, early.if-i-start.is)
-        ] in
-      focus.same_state nodes start known.i.is way.is_hidden-is way.hidden-is
-        ( inside
-        , focus.take_hidden nodes i node at_i is_hidden hidden start outside shown now means
-        , focus.take_passed nodes i node at_i is_hidden hidden start outside shown refuse passed
-        , focus.take_shown nodes i node at_i is_hidden hidden start outside shown now seen
-        )
-    | inr way ↦
-      let is = way.if-not-is_hidden.is in
-      let deeper = way.if-depth-hidden.is in
-      focus.same_state nodes start known.i.is way.is_hidden-is way.hidden-is
-        ( inside
-        , focus.skip_hidden nodes i node at_i is_hidden hidden start is deeper memory
-        , focus.skip_passed nodes i node at_i is_hidden hidden start is deeper memory passed
-        , focus.skip_shown nodes i node at_i is_hidden hidden start is deeper memory shown
-        )
-  ]
 
 -- The pass has seen every node.
 pub impl-Scene-first_active-returns-clause-none {𝓁} : impl-Scene-first_active-returns-clause-none-goal {𝓁}
 impl-Scene-first_active-returns-clause-none known j _ late active =
   known.loop-i.invariant.2 j late
-    (omega (at_bound known.args.self.now.nodes j active.1, known.len.ensures.value, known.loop-i-test.is)) active
+    (omega (at_bound known.args.self.now.nodes j active.0.1, known.len.ensures.value, known.loop-i-test.is)) active
+
+pub impl-Scene-top_at-returns-clause-topmost {𝓁} : impl-Scene-top_at-returns-clause-topmost-goal {𝓁}
+impl-Scene-top_at-returns-clause-topmost known i j is above seen =
+  known.loop-i.invariant.2.1 i j is above
+    (omega (at_bound known.args.self.now.nodes j seen.1, known.len.ensures.value, known.loop-i-test.is)) seen
+
+pub impl-Scene-top_at-returns-clause-none {𝓁} : impl-Scene-top_at-returns-clause-none-goal {𝓁}
+impl-Scene-top_at-returns-clause-none known j is seen =
+  known.loop-i.invariant.2.2 j is
+    (omega (at_bound known.args.self.now.nodes j seen.1, known.len.ensures.value, known.loop-i-test.is)) seen
+
+pub impl-Scene-top_at-loop-i-preserved {𝓁} : impl-Scene-top_at-loop-i-preserved-goal {𝓁}
+impl-Scene-top_at-loop-i-preserved known =
+  let nodes = known.args.self.now.nodes in
+  let x = known.args.x in
+  let y = known.args.y in
+  let i = known.loop-i.i in
+  let after = known.after-if-is_seen in
+  let same_list = known.deref.ensures.value in
+  let step = known.step-is_seen.ensures in
+  ( omega (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+  , subst (λ n. Remembers nodes n known.borrow-step.new.is_hidden known.borrow-step.new.hidden) (sym known.i.is)
+      (subst (λ list. Remembers list (i + 1) known.borrow-step.new.is_hidden known.borrow-step.new.hidden) same_list step.remembers)
+  , subst (λ n. TopSoFar nodes x y n after.top) (sym known.i.is)
+      (focus.next_top nodes x y i known.loop-i.top after.top known.loop-i.invariant.2 (elim after.branch [
+        | inl way ↦
+          let at_i = ap (λ list. get_elem? list i) (sym way.deref-then-is_seen.ensures.value) ∙ way.element-value.is in
+          inl (way.top-is, subst (λ list. Seen list i) same_list (step.seen way.if-is_seen.is),
+            (way.element-value.value, at_i, way.holds.ensures.yes way.if-holds.is))
+        | inr way ↦ inr (way.top-is, elim way.not-then-is_seen.branch [
+            | inl unseen ↦ λ seen _. step.unseen unseen.if-is_seen.is (subst (λ list. Seen list i) (sym same_list) seen)
+            | inr beside ↦ λ _ (node, at_i, holds).
+              let is_node = focus.one_value (get_elem? nodes i) beside.element-value.value node
+                (ap (λ list. get_elem? list i) (sym beside.deref-then-is_seen.ensures.value) ∙ beside.element-value.is) at_i in
+              beside.holds.ensures.no beside.if-holds.is (subst (λ n. Holds n.area x y) (sym is_node) holds)
+          ])
+      ]))
+  )
+
+pub impl-Scene-set_visible-invariant_of-self {𝓁} : impl-Scene-set_visible-invariant_of-self-goal {𝓁}
+impl-Scene-set_visible-invariant_of-self known = record {
+    nested = subst Nested (sym known.end-value ∙ known.deref_mut.ensures.after)
+      (focus.changed known.deref_mut.result.old known.args.i known.element-value.value _
+        (subst Nested (sym known.deref_mut.ensures.before) known.ranges.self-invariant.nested) known.element-value.is refl);
+  }
+
+pub impl-Scene-set_enabled-invariant_of-self {𝓁} : impl-Scene-set_enabled-invariant_of-self-goal {𝓁}
+impl-Scene-set_enabled-invariant_of-self known = record {
+    nested = subst Nested (sym known.end-value ∙ known.deref_mut.ensures.after)
+      (focus.changed known.deref_mut.result.old known.args.i known.element-value.value _
+        (subst Nested (sym known.deref_mut.ensures.before) known.ranges.self-invariant.nested) known.element-value.is refl);
+  }

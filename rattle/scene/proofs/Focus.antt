@@ -1,135 +1,39 @@
--- The list stays nested, and one pass over it knows at each node whether everything around it is visible.
+-- The list stays nested, and the search for the top element at a point goes on one node at a time.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front
-from Rattle.scene.specs use Active, Around, Nested, Open
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front, at_set
+from Rattle.scene.specs use IsAt, Nested, Seen, TopSoFar
 from Rattle.scene.types use Node
-from native.List use get_elem?, length
-from std.Bool use Bool, false, true
+from RattleIntegers.Integer use ℤ
+from native.List use get_elem?, length, set
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, some
+from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub one_value : {A : Type 0} (it : Option A) (x y : A) → it ≡ some x → it ≡ some y → x ≡ y
 one_value it x y first second = grind only (first, second)
 
-not_both : (b : Bool) → b ≡ true → b ≡ false → ⊥
-not_both b is_true is_false = grind only (is_true, is_false)
-
--- What the pass remembers at `i`.
-abbrev pub Hidden : List Node → ℕ → Bool → ℕ → Type 0
-Hidden nodes i is_hidden hidden = is_hidden ≡ true → (h : ℕ) × (outer : Node) × (h < i) × (get_elem? nodes h ≡ some outer)
-  × (outer.visible ≡ false) × (outer.depth ≡ hidden)
-  × ((k : ℕ) (inner : Node) → h < k → k < i → get_elem? nodes k ≡ some inner → outer.depth < inner.depth)
-
-abbrev pub Passed : List Node → ℕ → ℕ → Type 0
-Passed nodes start i = (j : ℕ) → start ≤ j → j < i → Active nodes j → ⊥
-
-abbrev pub Shown : List Node → ℕ → Bool → ℕ → Type 0
-Shown nodes i is_hidden hidden = (m : ℕ) (outer : Node) → Open nodes m i → get_elem? nodes m ≡ some outer
-  → (outer.visible ≡ true) ⊎ ((is_hidden ≡ true) × (hidden ≤ outer.depth))
-
-mod _ (nodes : List Node) (i : ℕ) (node : Node) (at_i : get_elem? nodes i ≡ some node) where
-
-  open_before : (m : ℕ) → m < i → Open nodes m (i + 1) → Open nodes m i
-  open_before m before (_, deeper) = (before, λ k outer inner above below. deeper k outer inner above omega)
-
-  -- The node isn't inside what is hidden, so all around it is visible.
-  pub around_visible : (is_hidden : Bool) (hidden : ℕ) → (is_hidden ≡ true → node.depth ≤ hidden) → Shown nodes i is_hidden hidden
-    → (m : ℕ) (outer : Node) → Around nodes m i → get_elem? nodes m ≡ some outer → outer.visible ≡ true
-  around_visible is_hidden hidden outside shown m outer (before, deeper) at_m =
-    elim (shown m outer (before, λ k a b above below. deeper k a b above omega) at_m) [
-      | inl visible ↦ visible
-      | inr inside ↦ absurd (omega (outside inside.0, inside.1, deeper i outer node before omega at_m at_i))
-    ]
-
-  -- The node is inside what is hidden: it isn't active, and the pass remembers the same.
-  mod _ (is_hidden : Bool) (hidden start : ℕ) (is : is_hidden ≡ true) (inside : hidden < node.depth)
-      (memory : Hidden nodes i is_hidden hidden) where
-
-    pub skip_hidden : Hidden nodes (i + 1) is_hidden hidden
-    skip_hidden _ = let (h, outer, before, at_h, unseen, depth, deeper) = memory is in
-      ( h, outer, omega, at_h, unseen, depth
-      , λ k inner above below at_k.
-          let cases : (k < i) ⊎ (i ≡ k) = omega in elim cases [
-            | inl low ↦ deeper k inner above low at_k
-            | inr same ↦
-              let is_node = one_value (get_elem? nodes k) node inner (ap (get_elem? nodes) (sym same) ∙ at_i) at_k in
-              omega (depth, inside, ap (λ n. n.depth) is_node)
-          ]
-      )
-
-    pub skip_passed : Passed nodes start i → Passed nodes start (i + 1)
-    skip_passed passed j late early active = let cases : (j < i) ⊎ (i ≡ j) = omega in elim cases [
-        | inl low ↦ passed j late low active
-        | inr same ↦
-          let (h, outer, before, at_h, unseen, depth, deeper) = memory is in
-          let around : Around nodes h i = (before, λ k a b above below at_a at_b.
-            let is_outer = one_value (get_elem? nodes h) outer a at_h at_a in
-            let split : (k < i) ⊎ (i ≡ k) = omega in elim split [
-              | inl low ↦ omega (deeper k b above low at_b, ap (λ n. n.depth) is_outer)
-              | inr last ↦
-                let is_node = one_value (get_elem? nodes k) node b (ap (get_elem? nodes) (sym last) ∙ at_i) at_b in
-                omega (depth, inside, ap (λ n. n.depth) is_node, ap (λ n. n.depth) is_outer)
-            ]) in
-          let (_, _, _, _, all_visible) = active in
-          not_both outer.visible (all_visible h outer (subst (Around nodes h) same around) at_h) unseen
+-- The node at `i` becomes the top one if one sees it at the point, and otherwise nothing changes.
+pub next_top : (nodes : List Node) (x y : ℤ) (i : ℕ) (top now : Option ℕ) → TopSoFar nodes x y i top
+  → ((now ≡ some i) × Seen nodes i × IsAt nodes i x y) ⊎ ((now ≡ top) × (Seen nodes i → IsAt nodes i x y → ⊥))
+  → TopSoFar nodes x y (i + 1) now
+next_top nodes x y i top now (there, topmost, nothing) (inl (is, seen, at_point)) = (
+    (λ t is_t. let same : i ≡ t = grind only (is, is_t) in
+      (omega same, subst (Seen nodes) same seen, subst (λ n. IsAt nodes n x y) same at_point)),
+    (λ t j is_t above below _ _. let same : i ≡ t = grind only (is, is_t) in absurd (omega (same, above, below))),
+    (λ j is_none _ _ _. grind only (is, is_none))
+  )
+next_top nodes x y i top now (there, topmost, nothing) (inr (is, refused)) = (
+    (λ t is_t. let (before, seen, at_point) = there t (sym is ∙ is_t) in (omega before, seen, at_point)),
+    (λ t j is_t above below seen at_point. last j below seen at_point (λ low. topmost t j (sym is ∙ is_t) above low)),
+    (λ j is_none below seen at_point. last j below seen at_point (λ low. nothing j (sym is ∙ is_none) low))
+  )
+  where
+    last : (j : ℕ) → j < i + 1 → Seen nodes j → IsAt nodes j x y → (j < i → Seen nodes j → IsAt nodes j x y → ⊥) → ⊥
+    last j below seen at_point earlier = let cases : (j < i) ⊎ (j ≡ i) = omega in elim cases [
+        | inl low ↦ earlier low seen at_point
+        | inr same ↦ refused (subst (Seen nodes) same seen) (subst (λ n. IsAt nodes n x y) same at_point)
       ]
-
-    pub skip_shown : Shown nodes i is_hidden hidden → Shown nodes (i + 1) is_hidden hidden
-    skip_shown shown m outer opened at_m = let cases : (m < i) ⊎ (i ≡ m) = omega opened.0 in elim cases [
-        | inl low ↦ shown m outer (open_before m low opened) at_m
-        | inr same ↦
-          let is_node = one_value (get_elem? nodes m) node outer (ap (get_elem? nodes) (sym same) ∙ at_i) at_m in
-          inr (is, omega (inside, ap (λ n. n.depth) is_node))
-      ]
-
-  -- The node isn't inside what is hidden: from now on it alone decides.
-  mod _ (is_hidden : Bool) (hidden start : ℕ) (outside : is_hidden ≡ true → node.depth ≤ hidden)
-      (shown : Shown nodes i is_hidden hidden) where
-
-    pub take_hidden : (now : Bool) → (now ≡ true → node.visible ≡ false) → Hidden nodes (i + 1) now node.depth
-    take_hidden now means is = (i, node, omega, at_i, means is, refl, λ k inner above below at_k. absurd omega)
-
-    pub take_passed : (start ≤ i → node.visible ≡ true → node.enabled ≡ true → ⊥) → Passed nodes start i
-      → Passed nodes start (i + 1)
-    take_passed refuse passed j late early active = let cases : (j < i) ⊎ (i ≡ j) = omega in elim cases [
-        | inl low ↦ passed j late low active
-        | inr same ↦
-          let (it, at_j, enabled, visible, _) = active in
-          let is_node = one_value (get_elem? nodes j) it node at_j (ap (get_elem? nodes) (sym same) ∙ at_i) in
-          refuse omega (subst (λ n. n.visible ≡ true) is_node visible) (subst (λ n. n.enabled ≡ true) is_node enabled)
-      ]
-
-    pub take_shown : (now : Bool) → (node.visible ≡ true) ⊎ (now ≡ true) → Shown nodes (i + 1) now node.depth
-    take_shown now seen m outer opened at_m = let cases : (m < i) ⊎ (i ≡ m) = omega opened.0 in elim cases [
-        | inl low ↦
-          let less = opened.1 i outer node low omega at_m at_i in
-          elim (shown m outer (open_before m low opened) at_m) [
-            | inl visible ↦ inl visible
-            | inr inside ↦ absurd (omega (outside inside.0, inside.1, less))
-          ]
-        | inr same ↦
-          let is_node = one_value (get_elem? nodes m) node outer (ap (get_elem? nodes) (sym same) ∙ at_i) at_m in
-          elim seen [
-            | inl visible ↦ inl (subst (λ n. n.visible ≡ true) is_node visible)
-            | inr is ↦ inr (is, omega (ap (λ n. n.depth) is_node))
-          ]
-      ]
-
-    pub is_active : node.visible ≡ true → node.enabled ≡ true → Active nodes i
-    is_active visible enabled = (node, at_i, enabled, visible, around_visible is_hidden hidden outside shown)
-
--- All that the pass remembers, and that it holds for equal numbers.
-abbrev pub State : List Node → ℕ → ℕ → Bool → ℕ → Type 0
-State nodes start i is_hidden hidden =
-  (i ≤ length nodes) × (Hidden nodes i is_hidden hidden) × (Passed nodes start i) × (Shown nodes i is_hidden hidden)
-
-pub same_state : (nodes : List Node) (start : ℕ) {i i' : ℕ} {b b' : Bool} {d d' : ℕ} → i' ≡ i → b' ≡ b → d' ≡ d
-  → State nodes start i b d → State nodes start i' b' d'
-same_state nodes start {i} {i'} {b} {b'} {d} {d'} same_i same_b same_d state =
-  subst (λ x. State nodes start x b' d') (sym same_i)
-    (subst (λ x. State nodes start i x d') (sym same_b) (subst (State nodes start i b) (sym same_d) state))
 
 -- One more node at the end keeps the list nested, if it is at most one deeper than the last.
 pub grown : (nodes : List Node) (node : Node) → Nested nodes → (length nodes ≡ 0 → node.depth ≡ 0)
@@ -159,4 +63,22 @@ grown nodes node nested outermost close = (first_one, each_step)
           let place : i ≡ length nodes - 1 = omega last in
           omega (close one (ap (get_elem? nodes) (sym place) ∙ before i one omega at_i),
             ap (λ n. n.depth) (is_new (i + 1) next last at_next))
+      ]
+
+-- A node that changes but keeps its depth keeps the list nested.
+pub changed : (nodes : List Node) (i : ℕ) (old now : Node) → Nested nodes → get_elem? nodes i ≡ some old → now.depth ≡ old.depth
+  → Nested (set nodes i now)
+changed nodes i old now nested at_i same = (
+    (λ first at_0. let (it, there, depth) = before 0 first at_0 in depth ∙ nested.0 it there),
+    (λ k one next at_k at_next.
+      let (it, there, depth) = before k one at_k in
+      let (it_next, there_next, depth_next) = before (k + 1) next at_next in
+      omega (nested.1 k it it_next there there_next, depth, depth_next))
+  )
+  where
+    before : (k : ℕ) (node : Node) → get_elem? (set nodes i now) k ≡ some node
+      → (it : Node) × (get_elem? nodes k ≡ some it) × (node.depth ≡ it.depth)
+    before k node at_k = elim (at_set nodes i k now at_k) [
+        | inl (here, is) ↦ (old, ap (get_elem? nodes) here ∙ at_i, ap (λ n. n.depth) is ∙ same)
+        | inr (_, there) ↦ (node, there, refl)
       ]

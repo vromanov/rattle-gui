@@ -15,32 +15,32 @@ new = "if node.depth > 1 {"
 [[bug]]
 name = "focus_on_disabled"
 meaning = "a disabled element gets the focus"
-old = "if node.visible && node.enabled && i >= start {"
-new = "if node.visible && i >= start {"
+old = "if is_seen && self.nodes[i].enabled && i >= start {"
+new = "if is_seen && i >= start {"
 
 [[bug]]
 name = "focus_on_hidden"
 meaning = "a hidden element gets the focus"
-old = "if node.visible && node.enabled && i >= start {"
-new = "if node.enabled && i >= start {"
+old = "        node.visible\n    }"
+new = "        true\n    }"
 
 [[bug]]
 name = "focus_inside_hidden"
 meaning = "an element of a hidden panel gets the focus"
-old = "if !is_hidden || node.depth <= hidden {"
-new = "if true {"
+old = "if self.is_hidden && node.depth > self.hidden {"
+new = "if false {"
 
 [[bug]]
 name = "sibling_stays_hidden"
 meaning = "the element after a hidden panel can't get the focus"
-old = "if !is_hidden || node.depth <= hidden {"
-new = "if !is_hidden || node.depth < hidden {"
+old = "if self.is_hidden && node.depth > self.hidden {"
+new = "if self.is_hidden && node.depth >= self.hidden {"
 
 [[bug]]
 name = "skips_every_second"
 meaning = "Tab passes over elements"
-old = "            i += 1;"
-new = "            i += if i + 1 < self.nodes.len() { 2 } else { 1 };"
+old = "                return Some(i);\n            }\n            i += 1;"
+new = "                return Some(i);\n            }\n            i += if i + 1 < self.nodes.len() { 2 } else { 1 };"
 
 [[bug]]
 name = "tab_stays"
@@ -57,5 +57,35 @@ new = "None => None,"
 [[bug]]
 name = "tab_allocates"
 meaning = "each Tab copies the whole list"
-old = "        let mut i = 0;"
-new = "        let _copy = self.nodes.to_vec();\n        let mut i = 0;"
+old = "        match self.first_active(focus + 1) {"
+new = "        let _copy = self.nodes.to_vec();\n        match self.first_active(focus + 1) {"
+
+[[bug]]
+name = "click_goes_beneath"
+meaning = "a click goes to the lowest element at the point, such as the panel and not its button"
+old = "if is_seen && self.nodes[i].area.holds(x, y) {"
+new = "if is_seen && top.is_none() && self.nodes[i].area.holds(x, y) {"
+
+[[bug]]
+name = "click_on_hidden"
+meaning = "an element that one can't see gets the click"
+old = "if is_seen && self.nodes[i].area.holds(x, y) {"
+new = "if self.nodes[i].area.holds(x, y) {"
+
+[[bug]]
+name = "click_beside"
+meaning = "the point just below an element counts as on it"
+old = "y < self.bottom"
+new = "y <= self.bottom"
+
+[[bug]]
+name = "hide_moves_the_node"
+meaning = "hiding a node also takes it out of its parent"
+old = "        self.nodes[i].visible = visible;"
+new = "        self.nodes[i].visible = visible;\n        self.nodes[i].depth = 0;"
+
+[[bug]]
+name = "hide_disables"
+meaning = "a node that was hidden and shown again is disabled"
+old = "        self.nodes[i].visible = visible;"
+new = "        self.nodes[i].visible = visible;\n        self.nodes[i].enabled = visible;"

@@ -3,13 +3,33 @@
 
 //! What a window shows, as a list: each element stands before its children, with its depth. No list like that has a cycle.
 
-ghost { from native.List use get_elem? as item_at };
+ghost { from native.List use get_elem? as item_at, set };
+
+/// The points from `left` to before `right`, and from `top` to before `bottom`.
+#[derive(Clone, Copy)]
+pub struct Area {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Area {
+    pub fn holds(self, x: i32, y: i32) -> bool
+        ensures yes { result ≡ true → specs.Holds self x y }
+        ensures no { result ≡ false → specs.Holds self x y → ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.left <= x && x < self.right && self.top <= y && y < self.bottom
+    }
+}
 
 /// One element in the list. The depth of an outermost one is 0.
 #[derive(Clone, Copy)]
 pub struct Node {
     pub depth: u32,
     pub id: u32,
+    pub area: Area,
     pub visible: bool,
     pub enabled: bool,
 }
@@ -19,6 +39,33 @@ pub struct Node {
 pub struct Scene {
     nodes: Vec<Node>,
     ghost nested: { specs.Nested nodes },
+}
+
+/// What a pass over the list remembers. While something is hidden, `hidden` is its depth, and everything deeper is inside it.
+#[derive(Clone, Copy)]
+struct Pass {
+    is_hidden: bool,
+    hidden: u32,
+}
+
+impl Pass {
+    /// Says whether one can see the node at `i`: it and all that is around it are visible.
+    fn step(&mut self, nodes: &[Node], i: usize) -> bool
+        requires { i < length nodes.now }
+        requires remembers { specs.Remembers nodes.now i self.old.is_hidden self.old.hidden }
+        ensures remembers { specs.Remembers nodes.now (i + 1) self.new.is_hidden self.new.hidden }
+        ensures seen { result ≡ true → specs.Seen nodes.now i }
+        ensures unseen { result ≡ false → specs.Seen nodes.now i → ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let node = nodes[i];
+        if self.is_hidden && node.depth > self.hidden {
+            return false;
+        }
+        self.is_hidden = !node.visible;
+        self.hidden = node.depth;
+        node.visible
+    }
 }
 
 impl Scene {
@@ -56,22 +103,77 @@ impl Scene {
         ensures none { (j : ℕ) → result ≡ None → start ≤ j → specs.Active self.now.nodes j → ⊥ }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
+        let mut pass = Pass { is_hidden: false, hidden: 0 };
         let mut i = 0;
-        // While something is hidden, `hidden` is its depth, and everything deeper is inside it.
-        let mut is_hidden = false;
-        let mut hidden = 0;
         while i < self.nodes.len() {
-            let node = self.nodes[i];
-            if !is_hidden || node.depth <= hidden {
-                is_hidden = !node.visible;
-                hidden = node.depth;
-                if node.visible && node.enabled && i >= start {
-                    return Some(i);
-                }
+            let is_seen = pass.step(&self.nodes, i);
+            if is_seen && self.nodes[i].enabled && i >= start {
+                return Some(i);
             }
             i += 1;
         }
         None
+    }
+
+    /// The element that one sees at a point: the last one there, since each is drawn on top of those before it.
+    /// Steps: one for each node.
+    pub fn top_at(&self, x: i32, y: i32) -> Option<usize>
+        ensures there { (i : ℕ) → result ≡ Some i → specs.Seen self.now.nodes i × specs.IsAt self.now.nodes i x y }
+        ensures topmost {
+            (i j : ℕ) → result ≡ Some i → i < j → specs.Seen self.now.nodes j → specs.IsAt self.now.nodes j x y → ⊥
+        }
+        ensures none { (j : ℕ) → result ≡ None → specs.Seen self.now.nodes j → specs.IsAt self.now.nodes j x y → ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let mut pass = Pass { is_hidden: false, hidden: 0 };
+        let mut top = None;
+        let mut i = 0;
+        while i < self.nodes.len() {
+            let is_seen = pass.step(&self.nodes, i);
+            if is_seen && self.nodes[i].area.holds(x, y) {
+                top = Some(i);
+            }
+            i += 1;
+        }
+        top
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.nodes }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.nodes.len()
+    }
+
+    pub fn node(&self, i: usize) -> Node
+        requires { i < length self.now.nodes }
+        ensures { item_at self.now.nodes i ≡ Some result }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.nodes[i]
+    }
+
+    /// Shows or hides a node, and with it everything inside it.
+    pub fn set_visible(&mut self, i: usize, visible: bool)
+        requires { i < length self.old.nodes }
+        ensures {
+            (node : types.Node) → item_at self.old.nodes i ≡ Some node
+            → self.new.nodes ≡ set self.old.nodes i (record node { visible = visible })
+        }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.nodes[i].visible = visible;
+    }
+
+    pub fn set_enabled(&mut self, i: usize, enabled: bool)
+        requires { i < length self.old.nodes }
+        ensures {
+            (node : types.Node) → item_at self.old.nodes i ≡ Some node
+            → self.new.nodes ≡ set self.old.nodes i (record node { enabled = enabled })
+        }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.nodes[i].enabled = enabled;
     }
 
     /// Where Tab goes: the next active element, or the first one after the last.
