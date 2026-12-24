@@ -61,6 +61,17 @@ fn overflow_for(node: &Node, rect: Rect) -> Option<Overflow>
     None
 }
 
+/// Adds the overflow sign to one placement, and keeps its rectangle.
+/// Steps: constant.
+/// Memory: none.
+fn with_overflow(node: &Node, placement: Placement) -> Placement
+    ensures { result.rect ≡ placement.rect }
+    ensures { specs.OverflowOf node.now placement.rect result.overflow }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    Placement { rect: placement.rect, overflow: overflow_for(node, placement.rect) }
+}
+
 /// The inside of a group, with its margin cut to half of an axis when necessary.
 fn inner(node: &Node, outer: Rect) -> Rect
     requires { specs.Fits outer }
@@ -142,6 +153,8 @@ fn place_at(direction: Direction, inner: Rect, offset: u64, size: u64) -> Rect
 }
 
 /// Lays out the direct children of one group. The caller keeps the places after them.
+/// Steps: two passes over the children.
+/// Memory: none.
 fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Placement])
     requires {
         length children.now < 2 ^ 31 × length children.now ≤ length out.old
