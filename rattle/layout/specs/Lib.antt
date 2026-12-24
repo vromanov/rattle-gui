@@ -1,7 +1,7 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.layout.types use Rect
+from Rattle.layout.types use Rect, Waiting
 from native.List use drop, get_elem?, get_or, length, take
-from RattleGenerated.Prelude use cond, eqb, ltb
+from RattleGenerated.Prelude use cond, eqb, ltb, max
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -85,8 +85,8 @@ CutAt sum low high middle =
   (low < middle)
   × (middle < high)
   × (sum high ≤ sum low → middle ≡ low + (high - low) / 2)
-  × (sum low < sum high → (i : ℕ) → low < i → i < middle → sum i < sum low + (sum high - sum low) / 2)
-  × (sum low < sum high → middle + 1 < high → sum low + (sum high - sum low) / 2 ≤ sum middle)
+  × (sum low < sum high → (i : ℕ) → low < i → i < middle → 2 * sum i < sum low + sum high)
+  × (sum low < sum high → middle + 1 < high → sum low + sum high ≤ 2 * sum middle)
 
 abbrev pub left_of : Rect → ℕ → Rect
 left_of area width = record { x = area.x; y = area.y; width = width; height = area.height }
@@ -123,6 +123,17 @@ cuts_in (Laid.one _ _) = 0
 cuts_in (Laid.beside _ _ _ _ _ _ _ _ first second) = 1 + cuts_in first + cuts_in second
 cuts_in (Laid.stacked _ _ _ _ _ _ _ _ first second) = 1 + cuts_in first + cuts_in second
 
+-- How many cuts lie above the deepest item. So deep is the recursion that makes the rectangles.
+abbrev pub depth_in : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {rects : List Rect} → Laid sum low high area rects → ℕ
+depth_in (Laid.one _ _) = 0
+depth_in (Laid.beside _ _ _ _ _ _ _ _ first second) = 1 + max (depth_in first) (depth_in second)
+depth_in (Laid.stacked _ _ _ _ _ _ _ _ first second) = 1 + max (depth_in first) (depth_in second)
+
+-- No more than this is 2 to the power of the depth, so the depth is at most
+-- `1 + log2 items + 2 * log2 (2 * weight + 1)`.
+abbrev pub deepest : (weight items : ℕ) → ℕ
+deepest weight items = 2 * items * ((2 * weight + 1) * (2 * weight + 1))
+
 -- The rectangles of all `count` items. No items have none.
 abbrev pub LaidOut : (ℕ → ℕ) → ℕ → Rect → List Rect → Type 0
 LaidOut sum count area rects = (count ≡ 0 → rects ≡ []) × (0 < count → Laid sum 0 count area rects)
@@ -149,10 +160,6 @@ Kept n old new = (length new ≡ length old) × (drop n new ≡ drop n old)
 abbrev pub Ascending : List ℕ → Type 0
 Ascending xs = (i j x y : ℕ) → i ≤ j → get_elem? xs i ≡ some x → get_elem? xs j ≡ some y → x ≤ y
 
--- No item weighs nothing.
-abbrev pub Rising : List ℕ → Type 0
-Rising sums = (i : ℕ) → i + 1 < length sums → at sums i < at sums (i + 1)
-
 -- What all items are together.
 abbrev pub total : List ℕ → ℕ
 total sums = at sums (length sums - 1) - at sums 0
@@ -164,12 +171,19 @@ Inside sum low high area rects =
   × (Laid sum low high area part)
   × ((i : ℕ) (r : Rect) → get_elem? part i ≡ some r → get_elem? rects (low + i) ≡ some r)
 
--- After `cuts` cuts, the range weighs so little that not many more can follow. The product of its weight, and that
--- without its last item, halves with each cut.
+-- What bounds the cuts that a range can still need. With each cut it halves, and a single item has 0. `weight` is that of
+-- the range, `front` that of all but its last item, and `gaps` the number of places to cut.
+abbrev pub measure : (weight front gaps : ℕ) → ℕ
+measure zero _ gaps = gaps
+measure (suc _) zero gaps = 2 * gaps
+measure (suc weight) (suc front) gaps = 4 * (gaps * (suc weight * suc front))
+
+abbrev pub ahead : (ℕ → ℕ) → (low high : ℕ) → ℕ
+ahead sum low high = measure (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1)
+
+-- After `cuts` cuts of a range with the measure `whole`.
 abbrev pub Halved : (cuts : ℕ) → (ℕ → ℕ) → (low high whole : ℕ) → Type 0
-Halved cuts sum low high whole =
-  (2 ^ cuts ≤ whole * whole)
-  × (2 ^ cuts * ((sum high - sum low) * (sum (high - 1) - sum low)) ≤ whole * whole)
+Halved cuts sum low high whole = (2 ^ cuts ≤ 2 * whole + 1) × (2 ^ cuts * ahead sum low high ≤ whole)
 
 -- A search for the point (x, y) has come down to the items from `low` to `high`, which have `area` of the whole window.
 abbrev pub Down : List ℕ → Rect → (x y cuts low high : ℕ) → Rect → Type 0
@@ -181,4 +195,47 @@ Down sums whole x y cuts low high area =
   × (area.y + area.height < 2 ^ 32)
   × (cuts + (high - low) < length sums)
   × ((rects : List Rect) → Laid (at sums) 0 (length sums - 1) whole rects → Inside (at sums) low high area rects)
-  × (Rising sums → Halved cuts (at sums) low high (total sums))
+  × Halved cuts (at sums) low high (ahead (at sums) 0 (length sums - 1))
+
+-- ---- Making the rectangles
+
+-- A list of so many places has room for all the halves that can wait: there are fewer than items, and fewer than 323.
+abbrev pub Enough : (items places : ℕ) → Type 0
+Enough items places = (items ≤ places) ⊎ (323 ≤ places)
+
+-- The first `top` halves of `waiting` have the items from `low` to `end`, from the last one down to the first. A half
+-- with few places before it can be large, and `whole` bounds the measure.
+abbrev pub Queue : (ℕ → ℕ) → (whole top : ℕ) → List Waiting → (low end : ℕ) → Type 0
+Queue sum whole zero waiting low end = low ≡ end
+Queue sum whole (suc top) waiting low end =
+  (half : Waiting)
+  × (get_elem? waiting top ≡ some half)
+  × (low < half.high)
+  × (half.area.x + half.area.width < 2 ^ 32)
+  × (half.area.y + half.area.height < 2 ^ 32)
+  × (2 ^ top * ahead sum low half.high ≤ whole)
+  × Queue sum whole top waiting half.high end
+
+-- `tail` has the rectangles of these halves.
+abbrev pub Rests : (ℕ → ℕ) → (top : ℕ) → List Waiting → (low : ℕ) → List Rect → Type 0
+Rests sum zero waiting low tail = tail ≡ []
+Rests sum (suc top) waiting low tail =
+  (half : Waiting)
+  × (get_elem? waiting top ≡ some half)
+  × (first others : List Rect)
+  × (tail ≡ first ++ others)
+  × (Laid sum low half.high half.area first)
+  × Rests sum top waiting half.high others
+
+-- `out` has the rectangles before `low`. With those of the current half and of the waiting ones, `window` is laid out.
+abbrev pub Placing : (ℕ → ℕ) → (start end : ℕ) → Rect → List Rect → List Waiting → (top low high : ℕ) → Rect → List Rect → Type 0
+Placing sum start end window old waiting top low high area out =
+  (start ≤ low)
+  × (low < high)
+  × (Queue sum (ahead sum start end) top waiting high end)
+  × (area.x + area.width < 2 ^ 32)
+  × (area.y + area.height < 2 ^ 32)
+  × (2 ^ top * ahead sum low high ≤ ahead sum start end)
+  × ((rects tail : List Rect) → Laid sum low high area rects → Rests sum top waiting high tail
+     → (made : List Rect) × (take low out ++ (rects ++ tail) ≡ take start old ++ made) × Laid sum start end window made)
+  × Kept end old out

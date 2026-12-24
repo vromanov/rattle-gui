@@ -1,32 +1,40 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Depth
 pub mod Descent
 pub mod Geometry
+pub mod Rounds
 pub mod Sums
 
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌*◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_written
 from Rattle.layout.crate.needs use cut-overflow_add-looks-goal, cut-returns-clause-exact-goal,
   cut-returns-then-weight-eq0-clause-exact-goal, descend-loop-high-init-goal, descend-loop-high-preserved-goal,
-  descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal, find_down-returns-clause-only-goal,
+  descend-returns-clause-fast-goal, descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal, find_down-returns-clause-only-goal,
   find_down-returns-then-y-height-clause-miss-goal, tile_with_sums-returns-clause-ascending-goal,
-  tile_with_sums-returns-clause-laid-goal, find-returns-clause-miss-goal, place-returns-goal,
-  place-returns-clause-rest-goal, place-returns-then-high-eq1-goal, place-returns-then-high-eq1-clause-rest-goal,
+  tile_with_sums-returns-clause-laid-goal, find-returns-clause-miss-goal,
+  place-returns-clause-depth-goal, place_with-in_bounds-waiting-goal, place_with-in_bounds-waiting-2-goal,
+  place_with-in_bounds-waiting-3-goal, place_with-loop-high-init-goal, place_with-loop-high-preserved-goal,
+  place_with-returns-goal, place_with-returns-clause-rest-goal,
   tile-returns-clause-apart-goal, tile-returns-clause-by_weight-goal, tile-returns-clause-inside-goal,
   tile-returns-clause-no_gaps-goal, tile_with_sums-loop-i-preserved-goal, tile_with_sums-place-requires-clause-unnamed-1-goal,
   tile_with_sums-returns-clause-by_weight-goal
+from Rattle.layout.crate.proofs.Depth use ahead_deepest, climbs, laid_depth
 from Rattle.layout.crate.proofs.Descent use arrived, at_first, down_start, go_bottom, go_left, go_right, go_top, laid_first,
   middle_cut, moved, nowhere, only_here, relaid, weighed_cut
-from Rattle.layout.crate.proofs.Geometry use laid_cuts, added_beside, added_one, added_stacked, kept_more, kept_twice, retiled
-from Rattle.layout.crate.proofs.Sums use at_is, below_power, running_ascends, running_at, sum_next, written_right
-from Rattle.layout.specs use Added, AllApart, Ascending, CutAt, Down, Has, Kept, Laid, LaidOut, Tiled, areas, at, share_of, sum_to, used, window
-from Rattle.layout.types use Rect
+from Rattle.layout.crate.proofs.Geometry use laid_cuts, retiled
+from Rattle.layout.crate.proofs.Rounds use before_next, carried, joins_beside, joins_stacked, one_waits, place_left, placing_cut,
+  placing_end, placing_next, placing_start
+from Rattle.layout.crate.proofs.Sums use at_is, found_at, below_power, running_ascends, running_at, sum_next, written_right
+from Rattle.layout.specs use Added, AllApart, Ascending, CutAt, Down, Enough, Has, Kept, Laid, LaidOut, Placing, Tiled, ahead, areas, at, bottom_of, deepest,
+  left_of, right_of, share_of, sum_to, top_of, total, used, window
+from Rattle.layout.types use Rect, Waiting
 from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, length-take_of_le, set, take, take_of_length-le
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
-from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -62,64 +70,139 @@ shares : (whole : ℕ) {front front' back back' : ℕ} → front ≡ front' → 
 shares whole {front} {front'} {back} {back'} is_front is_back =
   ap (λ it. share_of whole it back) is_front ∙ ap (λ it. share_of whole front' it) is_back
 
--- One item is left, and it gets the whole area.
-pub place-returns-then-high-eq1 {𝓁} : place-returns-then-high-eq1-goal {𝓁}
-place-returns-then-high-eq1 known =
-  let low = known.args.low in
-  let next : known.args.high ≡ suc low = omega (known.if-high-eq1.is, known.requires) in
-  let room : low < length known.args.out.old = omega (known.requires.room, next) in
-  let written : take known.args.high known.args.out.new ≡ take low known.args.out.old ++ [ known.args.area ] =
-    ap (λ it. take it known.args.out.new) next ∙ ap (take (suc low)) known.end-out
-      ∙ take_written known.args.out.old low known.args.area room in
-  added_one (at known.args.sums.now) known.args.area low known.args.high _ _ next written
+-- There is a place for the second half, since there are few cuts above any range.
+pub place_with-in_bounds-waiting {𝓁} : place_with-in_bounds-waiting-goal {𝓁}
+place_with-in_bounds-waiting known =
+  let sums = known.args.sums.now in
+  let so_far = known.loop-high.invariant in
+  let inside : known.args.end < length sums = omega known.requires in
+  let light : at sums known.args.end < 2 ^ 128 = known.ranges.sums-items known.args.end _ (found_at sums known.args.end inside) in
+  let enough = subst (Enough (known.args.end - known.args.start)) (sym so_far.1) known.requires.places in
+  place_left (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+    known.loop-high.top known.loop-high.low known.loop-high.high known.loop-high.area known.loop-high.out
+    (omega known.requires) (omega known.if-high-gt1-then-high-gt1.is) light
+    (omega (inside, known.ranges.sums-length, known.wide_words.address_space))
+    (climbs sums known.args.end known.requires.unnamed-1.2 inside) enough so_far.0
 
-pub place-returns-then-high-eq1-clause-rest {𝓁} : place-returns-then-high-eq1-clause-rest-goal {𝓁}
-place-returns-then-high-eq1-clause-rest known =
-  let before : known.args.low < known.args.high = omega known.if-high-eq1.is in (
-    ap length known.end-out ∙ length-set known.args.out.old known.args.low known.args.area,
-    ap (drop known.args.high) known.end-out
-      ∙ drop-set_of_lt known.args.high known.args.out.old known.args.low known.args.area before
+pub place_with-in_bounds-waiting-2 {𝓁} : place_with-in_bounds-waiting-2-goal {𝓁}
+place_with-in_bounds-waiting-2 known =
+  let sums = known.args.sums.now in
+  let so_far = known.loop-high.invariant in
+  let inside : known.args.end < length sums = omega known.requires in
+  let light : at sums known.args.end < 2 ^ 128 = known.ranges.sums-items known.args.end _ (found_at sums known.args.end inside) in
+  let enough = subst (Enough (known.args.end - known.args.start)) (sym so_far.1) known.requires.places in
+  place_left (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+    known.loop-high.top known.loop-high.low known.loop-high.high known.loop-high.area known.loop-high.out
+    (omega known.requires) (omega known.if-high-gt1-then-high-gt1.is) light
+    (omega (inside, known.ranges.sums-length, known.wide_words.address_space))
+    (climbs sums known.args.end known.requires.unnamed-1.2 inside) enough so_far.0
+
+pub place_with-in_bounds-waiting-3 {𝓁} : place_with-in_bounds-waiting-3-goal {𝓁}
+place_with-in_bounds-waiting-3 known =
+  let more : known.loop-high.high < known.args.end =
+    elim known.after-if-high-end-2.branch [ | inl way ↦ way.if-high-end.is | inr way ↦ absurd (omega (way.if-high-gt1.is, known.if-high-gt1-then-high-gt1.is)) ] in
+  omega (known.top.is, (one_waits (at known.args.sums.now) _ known.loop-high.top known.loop-high.waiting known.loop-high.high
+    known.args.end more known.loop-high.invariant.0.2).0)
+
+pub place_with-loop-high-init {𝓁} : place_with-loop-high-init-goal {𝓁}
+place_with-loop-high-init known = (
+    placing_start (at known.args.sums.now) known.args.start known.args.end known.args.window known.args.out.old known.args.waiting.old
+      (omega known.requires) known.requires.fits.0 known.requires.fits.1,
+    refl,
+    omega
   )
 
--- The two halves are side by side, or one on top of the other. Each gets its share by weight.
-pub place-returns {𝓁} : place-returns-goal {𝓁}
-place-returns known =
+-- A round cuts the range in two, or finishes its only item.
+pub place_with-loop-high-preserved {𝓁} : place_with-loop-high-preserved-goal {𝓁}
+place_with-loop-high-preserved known =
   let sums = known.args.sums.now in
-  let at_low = at_is sums _ _ known.element-sums-2.is in
-  let at_middle = at_is sums _ _ known.element-sums.is in
-  let at_high = at_is sums _ _ known.element-sums-3.is in
-  let part : known.part.result ≡ at sums known.cut-middle.result.at - at sums known.args.low =
-    omega (known.part.is, at_low, at_middle) in
-  let rest : known.rest.result ≡ at sums known.args.high - at sums known.cut-middle.result.at =
-    omega (known.rest.is, at_middle, at_high) in
-  let done = λ (out : List Rect).
-    Added (at sums) known.args.low known.args.high known.args.area (take known.args.low known.args.out.old)
-      (take known.args.high out) in
-  elim known.if-width-height.branch [
-    | inl way ↦ subst done (sym (known.end-out ∙ way.out-is))
-      (added_beside (at sums) known.args.area way.share-width.result known.args.low known.cut-middle.result.at known.args.high
-        _ _ _ (way.share-width.ensures.is ∙ shares known.args.area.width part rest) known.cut-middle.ensures.exact
-        way.if-width-height.is way.place.ensures.value way.place-then-width-height.ensures.value)
-    | inr way ↦ subst done (sym (known.end-out ∙ way.out-is))
-      (added_stacked (at sums) known.args.area way.share-height.result known.args.low known.cut-middle.result.at known.args.high
-        _ _ _ (way.share-height.ensures.is ∙ shares known.args.area.height part rest) known.cut-middle.ensures.exact
-        way.if-width-height.is way.place-else-width-height.ensures.value way.place-else-width-height-2.ensures.value)
+  let so_far = known.loop-high.invariant in
+  let low = known.loop-high.low in
+  let high = known.loop-high.high in
+  let area = known.loop-high.area in
+  let climb = climbs sums known.args.end known.requires.unnamed-1.2 (omega known.requires) in
+  let state = λ (waiting : List Waiting) (top low high : ℕ) (area : Rect) (out : List Rect).
+    (Placing (at sums) known.args.start known.args.end known.args.window known.args.out.old waiting top low high area out)
+    × (length waiting ≡ length known.args.waiting.old) × (high + top ≤ known.args.end) in
+  elim known.if-high-gt1-then-high-gt1.branch [
+    | inl way ↦
+      let middle = way.cut-middle.result.at in
+      let at_low = at_is sums _ _ way.element-sums-2.is in
+      let at_middle = at_is sums _ _ way.element-sums.is in
+      let at_high = at_is sums _ _ way.element-sums-3.is in
+      let part : way.part.result ≡ at sums middle - at sums low = omega (way.part.is, at_low, at_middle) in
+      let rest : way.rest.result ≡ at sums high - at sums middle = omega (way.rest.is, at_middle, at_high) in
+      let next : way.top.result ≡ suc known.loop-high.top = omega way.top.is in
+      elim way.if-width-height.branch [
+        | inl turn ↦
+          (let one = turn.share-width.result in
+          let fits : one ≤ known.loop-high.area.width = turn.share-width.ensures.value in
+          carried state (way.waiting-is ∙ turn.waiting-is) (way.top-is ∙ next) way.low-is way.high-is way.area-x-is way.area-y-is
+            (way.area-width-is ∙ turn.area-width-is) (way.area-height-is ∙ turn.area-height-is) way.out-is
+            (placing_cut (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+              known.loop-high.top low middle high area (left_of area one) (right_of area one) known.loop-high.out climb
+              way.cut-middle.ensures.exact (at_bound known.loop-high.waiting known.loop-high.top turn.element-waiting.is)
+              (omega (so_far.0.3, fits)) (omega (so_far.0.4, fits)) (omega (so_far.0.3, fits)) (omega (so_far.0.4, fits))
+              (joins_beside (at sums) low middle high one area
+                (turn.share-width.ensures.is ∙ shares area.width part rest) way.cut-middle.ensures.exact turn.if-width-height.is)
+              so_far.0,
+             length-set known.loop-high.waiting known.loop-high.top _ ∙ so_far.1,
+             omega (way.cut-middle.ensures.value, so_far.2)))
+        | inr turn ↦
+          (let one = turn.share-height.result in
+          let fits : one ≤ known.loop-high.area.height = turn.share-height.ensures.value in
+          carried state (way.waiting-is ∙ turn.waiting-is) (way.top-is ∙ next) way.low-is way.high-is way.area-x-is way.area-y-is
+            (way.area-width-is ∙ turn.area-width-is) (way.area-height-is ∙ turn.area-height-is) way.out-is
+            (placing_cut (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+              known.loop-high.top low middle high area (top_of area one) (bottom_of area one) known.loop-high.out climb
+              way.cut-middle.ensures.exact (at_bound known.loop-high.waiting known.loop-high.top turn.element-waiting.is)
+              (omega (so_far.0.3, fits)) (omega (so_far.0.4, fits)) (omega (so_far.0.3, fits)) (omega (so_far.0.4, fits))
+              (joins_stacked (at sums) low middle high one area
+                (turn.share-height.ensures.is ∙ shares area.height part rest) way.cut-middle.ensures.exact turn.if-width-height.is)
+              so_far.0,
+             length-set known.loop-high.waiting known.loop-high.top _ ∙ so_far.1,
+             omega (way.cut-middle.ensures.value, so_far.2)))
+      ]
+    | inr way ↦
+      let more : high < known.args.end =
+        elim known.after-if-high-end-2.branch [ | inl turn ↦ turn.if-high-end.is | inr turn ↦ absurd (omega (turn.if-high-gt1.is, way.if-high-gt1-then-high-gt1.is)) ] in
+      let at_half : get_elem? known.loop-high.waiting (known.loop-high.top - 1) ≡ some way.element-waiting.value =
+        ap (get_elem? known.loop-high.waiting) (sym way.top.is) ∙ way.element-waiting.is in
+      carried state way.waiting-is (way.top-is ∙ way.top.is) way.low-is way.high-is way.area-x-is way.area-y-is
+        way.area-width-is way.area-height-is way.out-is
+        (placing_next (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+          known.loop-high.top low high area known.loop-high.out way.element-waiting.value
+          (omega (so_far.0.1, way.if-high-gt1-then-high-gt1.is)) more known.requires.room at_half so_far.0,
+         so_far.1,
+         before_next (at sums) _ known.loop-high.top known.loop-high.waiting high known.args.end way.element-waiting.value more at_half so_far.0.2)
   ]
 
--- The first half keeps all from `middle` on, so also all from `high` on.
-pub place-returns-clause-rest {𝓁} : place-returns-clause-rest-goal {𝓁}
-place-returns-clause-rest known =
-  let high = known.args.high in
-  let old = known.args.out.old in
-  let order : known.cut-middle.result.at ≤ high = omega known.cut-middle.ensures.value in
-  elim known.if-width-height.branch [
-    | inl way ↦ subst (Kept high old) (sym (known.end-out ∙ way.out-is))
-      (kept_twice high old _ _ (kept_more _ high old _ order way.place.ensures.rest)
-        way.place-then-width-height.ensures.rest)
-    | inr way ↦ subst (Kept high old) (sym (known.end-out ∙ way.out-is))
-      (kept_twice high old _ _ (kept_more _ high old _ order way.place-else-width-height.ensures.rest)
-        way.place-else-width-height-2.ensures.rest)
-  ]
+pub place_with-returns {𝓁} : place_with-returns-goal {𝓁}
+place_with-returns known =
+  let sums = known.args.sums.now in
+  let so_far = known.loop-high.invariant in
+  let done = placing_end (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+    known.loop-high.top known.loop-high.low known.loop-high.high known.loop-high.area known.loop-high.out
+    (omega (so_far.0.1, known.if-high-gt1.is)) known.if-high-end.is known.requires.room (omega known.requires)
+    (climbs sums known.args.end known.requires.unnamed-1.2 (omega known.requires)) so_far.0 in
+  subst (λ out. Added (at sums) known.args.start known.args.end known.args.window (take known.args.start known.args.out.old)
+    (take known.args.end out)) (sym known.end-out) done.0
+
+pub place_with-returns-clause-rest {𝓁} : place_with-returns-clause-rest-goal {𝓁}
+place_with-returns-clause-rest known =
+  let sums = known.args.sums.now in
+  let so_far = known.loop-high.invariant in
+  let done = placing_end (at sums) known.args.start known.args.end known.args.window known.args.out.old known.loop-high.waiting
+    known.loop-high.top known.loop-high.low known.loop-high.high known.loop-high.area known.loop-high.out
+    (omega (so_far.0.1, known.if-high-gt1.is)) known.if-high-end.is known.requires.room (omega known.requires)
+    (climbs sums known.args.end known.requires.unnamed-1.2 (omega known.requires)) so_far.0 in
+  subst (Kept known.args.end known.args.out.old) (sym known.end-out) done.1
+
+-- `Added` says that the window is cut by such a tree, and no such tree is deep.
+pub place-returns-clause-depth {𝓁} : place-returns-clause-depth-goal {𝓁}
+place-returns-clause-depth known rects laid =
+  laid_depth (at known.args.sums.now) known.args.low known.args.high known.args.area rects (omega known.requires)
+    (climbs known.args.sums.now known.args.high known.requires.unnamed-1.2 (omega known.requires)) laid
 
 -- One more size is read, and its sum is written behind the others.
 pub tile_with_sums-loop-i-preserved {𝓁} : tile_with_sums-loop-i-preserved-goal {𝓁}
@@ -285,7 +368,7 @@ descend-loop-high-preserved known =
           (way.area-width-is ∙ turn.area-width-is) way.area-height-is
           (go_left sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
             known.cut-middle.result.at known.loop-high.high way.share-width.result known.loop-high.area
-            known.cut-middle.ensures.exact way.if-width-height.is way.share-width.ensures.value
+            known.requires.unnamed-1.1 known.cut-middle.ensures.exact way.if-width-height.is way.share-width.ensures.value
             (way.share-width.ensures.is ∙ shares known.loop-high.area.width part rest) turn.if-x-width.is known.loop-high.invariant))
       | inr turn ↦
         (moved state known.cuts.is (way.low-is ∙ turn.low-is) (way.high-is ∙ turn.high-is)
@@ -293,7 +376,7 @@ descend-loop-high-preserved known =
           (way.area-width-is ∙ turn.area-width-is) way.area-height-is
           (go_right sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
             known.cut-middle.result.at known.loop-high.high way.share-width.result known.loop-high.area
-            known.cut-middle.ensures.exact way.if-width-height.is way.share-width.ensures.value
+            known.requires.unnamed-1.1 known.cut-middle.ensures.exact way.if-width-height.is way.share-width.ensures.value
             (way.share-width.ensures.is ∙ shares known.loop-high.area.width part rest) turn.if-x-width.is known.loop-high.invariant))
     ]
     | inr way ↦ elim way.if-y-height.branch [
@@ -303,7 +386,7 @@ descend-loop-high-preserved known =
           way.area-width-is (way.area-height-is ∙ turn.area-height-is)
           (go_top sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
             known.cut-middle.result.at known.loop-high.high way.share-height.result known.loop-high.area
-            known.cut-middle.ensures.exact way.if-width-height.is way.share-height.ensures.value
+            known.requires.unnamed-1.1 known.cut-middle.ensures.exact way.if-width-height.is way.share-height.ensures.value
             (way.share-height.ensures.is ∙ shares known.loop-high.area.height part rest) turn.if-y-height.is known.loop-high.invariant))
       | inr turn ↦
         (moved state known.cuts.is (way.low-is ∙ turn.low-is) (way.high-is ∙ turn.high-is)
@@ -311,7 +394,7 @@ descend-loop-high-preserved known =
           way.area-width-is (way.area-height-is ∙ turn.area-height-is)
           (go_bottom sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
             known.cut-middle.result.at known.loop-high.high way.share-height.result known.loop-high.area
-            known.cut-middle.ensures.exact way.if-width-height.is way.share-height.ensures.value
+            known.requires.unnamed-1.1 known.cut-middle.ensures.exact way.if-width-height.is way.share-height.ensures.value
             (way.share-height.ensures.is ∙ shares known.loop-high.area.height part rest) turn.if-y-height.is known.loop-high.invariant))
     ]
   ]
@@ -324,6 +407,18 @@ descend-returns-clause-hit known rects laid =
       (omega (known.loop-high-test.is, so_far.0)) (so_far.6 rects laid),
     so_far.2
   )
+
+-- The search has passed few cuts, whatever the sizes are.
+pub descend-returns-clause-fast {𝓁} : descend-returns-clause-fast-goal {𝓁}
+descend-returns-clause-fast known =
+  let sums = known.args.sums.now in
+  let long : 1 < length sums = known.requires.unnamed-1.0 in
+  let up = climbs sums (length sums - 1) known.requires.unnamed-1.1 (omega long) in
+  let all : length sums - 1 - 0 ≡ length sums - 1 = omega in
+  let deepest_way : 2 * ahead (at sums) 0 (length sums - 1) + 1 ≤ deepest (total sums) (length sums - 1) =
+    subst (λ it. 2 * ahead (at sums) 0 (length sums - 1) + 1 ≤ deepest (total sums) it) all
+      (ahead_deepest (at sums) 0 (length sums - 1) (omega long) up) in
+  omega (known.loop-high.invariant.7.0, deepest_way)
 
 some_same : (a b : ℕ) → some a ≡ some b → a ≡ b
 some_same a b same = grind only same

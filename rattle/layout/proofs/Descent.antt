@@ -1,13 +1,13 @@
 -- Going down the tree of cuts comes to the item whose rectangle has the point, after few cuts.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.layout.crate.proofs.Depth use climbs, halved_first, halved_second, halved_start
 from Rattle.layout.crate.proofs.Geometry use laid_count, laid_cuts
 from Rattle.layout.crate.proofs.Sums use at_is, found_at
-from Rattle.layout.specs use AllApart, CutAt, Down, Halved, Has, Inside, Laid, LaidOut, Rising, Within, at, bottom_of, left_of, right_of, share_of, top_of, total,
+from Rattle.layout.specs use AllApart, Ascending, CutAt, Down, Has, Inside, Laid, LaidOut, at, bottom_of, left_of, right_of, share_of, top_of,
   window
 from Rattle.layout.types use Rect
 from native.List use get_elem?, length, length-take_of_le, take
-from native.Nat use mul-le-mul
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -172,141 +172,14 @@ arrived sum low high area rects next (part, laid, there) = only_one laid next th
     only_one (Laid.beside low middle high area left right cut wide first second) next there = absurd (omega (cut.0, cut.1, next))
     only_one (Laid.stacked low middle high area top bottom cut tall first second) next there = absurd (omega (cut.0, cut.1, next))
 
--- ---- The number of cuts, where no item weighs nothing
-
-pub rises : (sums : List ℕ) → Rising sums → (i j : ℕ) → i < j → j < length sums → at sums i < at sums j
-rises sums rising i zero less inside = absurd omega
-rises sums rising i (suc j) less inside =
-  let step : at sums j < at sums (suc j) =
-    let next : j + 1 ≡ suc j = omega in subst (λ it. at sums j < at sums it) next (rising j (omega inside)) in
-  let cases : (i ≡ j) ⊎ (i < j) = omega in elim cases [
-    | inl same ↦ subst (λ it. at sums it < at sums (suc j)) (sym same) step
-    | inr before ↦ omega (rises sums rising i j before (omega inside), step)
-  ]
-
-swap_two : (a b : ℕ) → 2 * (a * b) ≡ a * (2 * b)
-swap_two a b = grind
-
--- The first part weighs no more than the range without its last item, and without its own last item under half.
-less_left : (low high last middle before : ℕ) → low < last → last < high → middle ≤ last → low ≤ before
-  → (before ≡ low) ⊎ (before < low + (high - low) / 2)
-  → 2 * ((middle - low) * (before - low)) ≤ (high - low) * (last - low)
-less_left low high last middle before a b c d e =
-  let half : 2 * (before - low) ≤ high - low = elim e [ | inl same ↦ omega (same, a, b) | inr under ↦ omega (under, a, b) ] in
-  let fewer : middle - low ≤ last - low = omega in
-  let both : (middle - low) * (2 * (before - low)) ≤ (last - low) * (high - low) = mul-le-mul fewer half in
-  grind (both, swap_two (middle - low) (before - low))
-
-odd : (half rest more : ℕ) → rest + more ≡ half → 2 * ((half + 1) * rest) ≤ (2 * half + 1) * (rest + half)
-odd half rest more is = subst (λ it. 2 * ((it + 1) * rest) ≤ (2 * it + 1) * (rest + it)) is (expand rest more)
-  where
-    expand : (r m : ℕ) → 2 * (((r + m) + 1) * r) ≤ (2 * (r + m) + 1) * (r + (r + m))
-    expand r m = grind
-
--- The second part weighs at most half, rounded up.
-less_right : (low high last middle : ℕ) → low < middle → middle < last → last < high
-  → low + (high - low) / 2 ≤ middle → 2 * ((high - middle) * (last - middle)) ≤ (high - low) * (last - low)
-less_right low high last middle a b c half =
-  let cases : (2 * (high - middle) ≤ high - low) ⊎ (high - low ≡ 2 * (middle - low) + 1) = omega in elim cases [
-    | inl under ↦
-      let fewer : last - middle ≤ last - low = omega in
-      grind (mul-le-mul under fewer)
-    | inr just ↦
-      let one : high - middle ≡ (middle - low) + 1 = omega in
-      let two : last - low ≡ (last - middle) + (middle - low) = omega in
-      let all = odd (middle - low) (last - middle) ((middle - low) - (last - middle)) omega in
-      subst (λ it. 2 * (it * (last - middle)) ≤ (high - low) * (last - low)) (sym one)
-        (subst (λ it. 2 * (((middle - low) + 1) * (last - middle)) ≤ it * (last - low)) (sym just)
-          (subst (λ it. 2 * (((middle - low) + 1) * (last - middle)) ≤ (2 * (middle - low) + 1) * it) (sym two) all))
-  ]
-
--- If a product halves at each step, there are few steps.
-halve : (power now next whole : ℕ) → 2 ≤ now → 2 * next ≤ now → power * now ≤ whole
-  → (2 * power ≤ whole) × ((2 * power) * next ≤ whole)
-halve power now next whole two halved small =
-  let one : power * 2 ≤ power * now = mul-le-mul (let same : power ≤ power = omega in same) two in
-  let other : power * (2 * next) ≤ power * now = mul-le-mul (let same : power ≤ power = omega in same) halved in
-  (omega (one, small), grind (other, small))
-
-two_parts : (a b : ℕ) → 2 ≤ a → 1 ≤ b → 2 ≤ a * b
-two_parts a b two one = let all : 2 * 1 ≤ a * b = mul-le-mul two one in omega all
-
-next_power : (k : ℕ) → 2 ^ (k + 1) ≡ 2 * 2 ^ k
-next_power k = let next : k + 1 ≡ suc k = omega in ap (λ it. 2 ^ it) next ∙ omega
-
-halved_next : (sums : List ℕ) (k low high low' high' whole : ℕ) → 2 ≤ at sums high - at sums low
-  → 1 ≤ at sums (high - 1) - at sums low
-  → 2 * ((at sums high' - at sums low') * (at sums (high' - 1) - at sums low'))
-      ≤ (at sums high - at sums low) * (at sums (high - 1) - at sums low)
-  → Halved k (at sums) low high whole → Halved (k + 1) (at sums) low' high' whole
-halved_next sums k low high low' high' whole two one half so_far =
-  let both = halve (2 ^ k) _ _ (whole * whole) (two_parts _ _ two one) half so_far.1 in (
-    omega (next_power k, both.0),
-    subst (λ it. it * ((at sums high' - at sums low') * (at sums (high' - 1) - at sums low')) ≤ whole * whole)
-      (sym (next_power k)) both.1
-  )
-
-pub halved_first : (sums : List ℕ) (k low middle high whole : ℕ) → high < length sums → Rising sums
-  → CutAt (at sums) low high middle → Halved k (at sums) low high whole → Halved (k + 1) (at sums) low middle whole
-halved_first sums k low middle high whole inside rising cut so_far =
-  let up = rises sums rising in
-  let one = up low (high - 1) (omega (cut.0, cut.1)) (omega inside) in
-  let two = up (high - 1) high (omega cut.1) inside in
-  let most : at sums middle ≤ at sums (high - 1) =
-    let cases : (middle ≡ high - 1) ⊎ (middle < high - 1) = omega cut.1 in elim cases [
-      | inl same ↦ let is = ap (at sums) same in omega is
-      | inr less ↦ omega (up middle (high - 1) less (omega inside))
-    ] in
-  let cases : (middle - 1 ≡ low) ⊎ (low < middle - 1) = omega cut.0 in
-  let before : (at sums low ≤ at sums (middle - 1))
-      × ((at sums (middle - 1) ≡ at sums low) ⊎ (at sums (middle - 1) < at sums low + (at sums high - at sums low) / 2)) =
-    elim cases [
-      | inl same ↦ let is = ap (at sums) same in (omega is, inl is)
-      | inr later ↦ (omega (up low (middle - 1) later (omega (inside, cut.1))),
-        inr (cut.3 (omega (one, two)) (middle - 1) later (omega cut.0)))
-    ] in
-  halved_next sums k low high low middle whole (omega (one, two)) (omega one)
-    (less_left (at sums low) (at sums high) (at sums (high - 1)) (at sums middle) (at sums (middle - 1)) one two most before.0 before.1)
-    so_far
-
-pub halved_second : (sums : List ℕ) (k low middle high whole : ℕ) → high < length sums → Rising sums
-  → CutAt (at sums) low high middle → Halved k (at sums) low high whole → Halved (k + 1) (at sums) middle high whole
-halved_second sums k low middle high whole inside rising cut so_far =
-  let up = rises sums rising in
-  let one = up low (high - 1) (omega (cut.0, cut.1)) (omega inside) in
-  let two = up (high - 1) high (omega cut.1) inside in
-  let cases : (middle ≡ high - 1) ⊎ (middle < high - 1) = omega cut.1 in
-  let half : 2 * ((at sums high - at sums middle) * (at sums (high - 1) - at sums middle))
-      ≤ (at sums high - at sums low) * (at sums (high - 1) - at sums low) =
-    elim cases [
-      | inl same ↦
-        let none_left : at sums (high - 1) - at sums middle ≡ 0 = let is = ap (at sums) same in omega is in
-        subst (λ it. 2 * ((at sums high - at sums middle) * it) ≤ (at sums high - at sums low) * (at sums (high - 1) - at sums low))
-          (sym none_left) (grind)
-      | inr less ↦ less_right (at sums low) (at sums high) (at sums (high - 1)) (at sums middle)
-        (up low middle cut.0 (omega (cut.1, inside))) (up middle (high - 1) less (omega inside)) two
-        (cut.4 (omega (one, two)) (omega less))
-    ] in
-  halved_next sums k low high middle high whole (omega (one, two)) (omega one) half so_far
-
-pub halved_start : (sums : List ℕ) → 1 < length sums → Rising sums → Halved 0 (at sums) 0 (length sums - 1) (total sums)
-halved_start sums long rising =
-  let some_all : 1 ≤ total sums = omega (rises sums rising 0 (length sums - 1) (omega long) (omega long)) in
-  let less : at sums (length sums - 1 - 1) - at sums 0 ≤ total sums =
-    let cases : (length sums - 1 - 1 ≡ 0) ⊎ (0 < length sums - 1 - 1) = omega in
-    let last = rises sums rising (length sums - 1 - 1) (length sums - 1) (omega long) (omega long) in omega last in
-  let one : 1 * 1 ≤ total sums * total sums = mul-le-mul some_all some_all in
-  let two : total sums * (at sums (length sums - 1 - 1) - at sums 0) ≤ total sums * total sums =
-    mul-le-mul (let same : total sums ≤ total sums = omega in same) less in
-  (omega one, omega two)
-
 -- ---- One step of the search
 
-pub go_left : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+pub go_left : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → Ascending sums
+  → CutAt (at sums) low high middle
   → area.height ≤ area.width → one ≤ area.width
   → one ≡ share_of area.width (at sums middle - at sums low) (at sums high - at sums middle)
   → x - area.x < one → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) low middle (left_of area one)
-go_left sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+go_left sums whole x y cuts low middle high one area ascending cut way fits is_one here so_far = (
     cut.0,
     omega (cut.1, so_far.1),
     (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
@@ -314,14 +187,15 @@ go_left sums whole x y cuts low middle high one area cut way fits is_one here so
     omega (so_far.4, fits),
     omega (so_far.5, cut.0, cut.1),
     (λ rects laid. to_left (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
-    (λ rising. halved_first sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+    halved_first (at sums) cuts low middle high _ (climbs sums high ascending so_far.1) cut so_far.7
   )
 
-pub go_right : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+pub go_right : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → Ascending sums
+  → CutAt (at sums) low high middle
   → area.height ≤ area.width → one ≤ area.width
   → one ≡ share_of area.width (at sums middle - at sums low) (at sums high - at sums middle)
   → one ≤ x - area.x → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) middle high (right_of area one)
-go_right sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+go_right sums whole x y cuts low middle high one area ascending cut way fits is_one here so_far = (
     cut.1,
     omega (cut.1, so_far.1),
     (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
@@ -329,14 +203,15 @@ go_right sums whole x y cuts low middle high one area cut way fits is_one here s
     omega (so_far.4, fits),
     omega (so_far.5, cut.0, cut.1),
     (λ rects laid. to_right (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
-    (λ rising. halved_second sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+    halved_second (at sums) cuts low middle high _ (climbs sums high ascending so_far.1) cut so_far.7
   )
 
-pub go_top : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+pub go_top : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → Ascending sums
+  → CutAt (at sums) low high middle
   → area.width < area.height → one ≤ area.height
   → one ≡ share_of area.height (at sums middle - at sums low) (at sums high - at sums middle)
   → y - area.y < one → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) low middle (top_of area one)
-go_top sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+go_top sums whole x y cuts low middle high one area ascending cut way fits is_one here so_far = (
     cut.0,
     omega (cut.1, so_far.1),
     (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
@@ -344,14 +219,15 @@ go_top sums whole x y cuts low middle high one area cut way fits is_one here so_
     omega (so_far.4, fits),
     omega (so_far.5, cut.0, cut.1),
     (λ rects laid. to_top (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
-    (λ rising. halved_first sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+    halved_first (at sums) cuts low middle high _ (climbs sums high ascending so_far.1) cut so_far.7
   )
 
-pub go_bottom : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+pub go_bottom : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → Ascending sums
+  → CutAt (at sums) low high middle
   → area.width < area.height → one ≤ area.height
   → one ≡ share_of area.height (at sums middle - at sums low) (at sums high - at sums middle)
   → one ≤ y - area.y → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) middle high (bottom_of area one)
-go_bottom sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+go_bottom sums whole x y cuts low middle high one area ascending cut way fits is_one here so_far = (
     cut.1,
     omega (cut.1, so_far.1),
     (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
@@ -359,7 +235,7 @@ go_bottom sums whole x y cuts low middle high one area cut way fits is_one here 
     omega (so_far.4, fits),
     omega (so_far.5, cut.0, cut.1),
     (λ rects laid. to_bottom (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
-    (λ rising. halved_second sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+    halved_second (at sums) cuts low middle high _ (climbs sums high ascending so_far.1) cut so_far.7
   )
 
 pub down_start : (sums : List ℕ) (whole : Rect) (x y high : ℕ) → 1 < length sums → high ≡ length sums - 1 → Has whole x y
@@ -373,7 +249,7 @@ down_start sums whole x y high long is_high has fits_x fits_y =
     fits_y,
     omega long,
     (λ rects laid. (rects, laid, λ i r found. let same : 0 + i ≡ i = omega in ap (get_elem? rects) same ∙ found)),
-    halved_start sums long
+    halved_start (at sums) 0 (length sums - 1)
   )
 
 -- The same state, with each number in its other form.
@@ -397,7 +273,7 @@ middle_cut sum low high long nothing =
   (omega long, omega long, (λ _. refl), (λ weighs. absurd (omega (weighs, nothing))), (λ weighs. absurd (omega (weighs, nothing))))
 
 pub weighed_cut : (sums : List ℕ) (low high first goal : ℕ) → low < first → first < high → high < length sums
-  → at sums low < at sums high → goal ≡ at sums low + (at sums high - at sums low) / 2
+  → at sums low < at sums high → goal ≡ at sums low + ((at sums high - at sums low) - (at sums high - at sums low) / 2)
   → ((i x : ℕ) → low < i → i < first → get_elem? sums i ≡ some x → x < goal)
   → ((i x : ℕ) → first ≤ i → i + 1 < high → get_elem? sums i ≡ some x → goal ≤ x) → CutAt (at sums) low high first
 weighed_cut sums low high first goal above below inside weighs is_goal before after = (

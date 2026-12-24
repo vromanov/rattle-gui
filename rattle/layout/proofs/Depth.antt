@@ -1,0 +1,208 @@
+-- Each cut halves the measure of a range, so the tree of cuts is not deep, whatever the sizes are.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.layout.crate.proofs.Sums use found_at
+from Rattle.layout.specs use Ascending, CutAt, Halved, Laid, ahead, at, deepest, depth_in, measure
+from Rattle.layout.types use Rect
+from RattleGenerated.Prelude use max
+from native.List use length
+from native.Nat use max-eq_left, max-eq_right, mul-le-mul
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Numbers
+
+times : {a b c d : ℕ} → a ≤ c → b ≤ d → a * b ≤ c * d
+times = mul-le-mul
+
+self : (a : ℕ) → a ≤ a
+self a = omega
+
+swap_two : (a b : ℕ) → 2 * (a * b) ≡ a * (2 * b)
+swap_two a b = grind
+
+no_gaps : (weight front : ℕ) → measure weight front 0 ≡ 0
+no_gaps zero front = refl
+no_gaps (suc weight) zero = refl
+no_gaps (suc weight) (suc front) = grind
+
+product : (a b : ℕ) → 1 ≤ a → 1 ≤ b → 1 ≤ a * b
+product a b some_a some_b = let both : 1 * 1 ≤ a * b = times some_a some_b in omega both
+
+pub some_measure : (weight front gaps : ℕ) → 1 ≤ gaps → 1 ≤ measure weight front gaps
+some_measure zero front gaps some_gaps = some_gaps
+some_measure (suc weight) zero gaps some_gaps = omega some_gaps
+some_measure (suc weight) (suc front) gaps some_gaps =
+  omega (product gaps (suc weight * suc front) some_gaps (product (suc weight) (suc front) omega omega))
+
+shrinks : (w p k w' p' k' : ℕ) → k' ≤ k
+  → (w ≡ 0 → (w' ≡ 0) × (2 * k' ≤ k))
+  → (0 < w → p ≡ 0 → (w' ≡ 0) ⊎ (k' ≡ 0))
+  → (0 < w → 0 < p → 2 * (w' * p') ≤ w * p)
+  → 2 * measure w' p' k' ≤ measure w p k
+shrinks zero p k w' p' k' fewer none flat both =
+  let (is, half) = none refl in subst (λ it. 2 * measure it p' k' ≤ k) (sym is) half
+shrinks (suc w) zero k w' p' k' fewer none flat both = elim (flat omega refl) [
+    | inl is ↦ subst (λ it. 2 * measure it p' k' ≤ 2 * k) (sym is) (omega fewer)
+    | inr is ↦ subst (λ it. 2 * measure w' p' it ≤ 2 * k) (sym is) (omega (no_gaps w' p'))
+  ]
+shrinks (suc w) (suc p) k zero p' k' fewer none flat both =
+  let much : k * 1 ≤ k * (suc w * suc p) = times (self k) (product (suc w) (suc p) omega omega) in omega (much, fewer)
+shrinks (suc w) (suc p) k (suc w') zero k' fewer none flat both =
+  let much : k * 1 ≤ k * (suc w * suc p) = times (self k) (product (suc w) (suc p) omega omega) in omega (much, fewer)
+shrinks (suc w) (suc p) k (suc w') (suc p') k' fewer none flat both =
+  let less : k' * (2 * (suc w' * suc p')) ≤ k * (suc w * suc p) = times fewer (both omega omega) in
+  omega (less, swap_two k' (suc w' * suc p'))
+
+squares : (w items : ℕ) → deepest w items ≡ 8 * (items * (w * w)) + 8 * (items * w) + 2 * items
+squares w items = grind
+
+pub under_deepest : (w p k items : ℕ) → p ≤ w → k + 1 ≡ items → 2 * measure w p k + 1 ≤ deepest w items
+under_deepest zero p k items less is = omega (squares 0 items, is)
+under_deepest (suc w) zero k items less is =
+  let one : items * 1 ≤ items * suc w = times (self items) omega in omega (squares (suc w) items, one, is)
+under_deepest (suc w) (suc p) k items less is =
+  let inner : suc w * suc p ≤ suc w * suc w = times (self (suc w)) less in
+  let all : k * (suc w * suc p) ≤ items * (suc w * suc w) = times (omega is) inner in omega (squares (suc w) items, all, is)
+
+-- ---- One cut
+
+-- A sum is never smaller than an earlier one.
+abbrev pub Climbs : (ℕ → ℕ) → ℕ → Type 0
+Climbs sum high = (i j : ℕ) → i ≤ j → j ≤ high → sum i ≤ sum j
+
+pub climbs : (sums : List ℕ) (high : ℕ) → Ascending sums → high < length sums → Climbs (at sums) high
+climbs sums high ascending inside i j order small =
+  ascending i j (at sums i) (at sums j) order (found_at sums i (omega (order, small, inside)))
+    (found_at sums j (omega (small, inside)))
+
+nothing_there : (a b c : ℕ) → b ≡ 0 → 2 * (a * b) ≤ c
+nothing_there a b c is = subst (λ it. 2 * (a * it) ≤ c) (sym is) (grind)
+
+pub first_shrinks : (sum : ℕ → ℕ) (low middle high : ℕ) → Climbs sum high → CutAt sum low high middle
+  → 2 * ahead sum low middle ≤ ahead sum low high
+first_shrinks sum low middle high up cut =
+  let front = up middle (high - 1) (omega cut.1) omega in
+  let last = up (high - 1) high omega omega in
+  let start = up low (middle - 1) (omega cut.0) (omega cut.1) in
+  let cases : (middle - 1 ≡ low) ⊎ (low < middle - 1) = omega cut.0 in
+  shrinks (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1)
+    (sum middle - sum low) (sum (middle - 1) - sum low) (middle - low - 1) (omega cut.1)
+    (λ none. (omega (none, front, last), omega (cut.2 (omega none), cut.0, cut.1)))
+    (λ _ flat. inl (omega (flat, front)))
+    (λ weighs _. elim cases [
+      | inl same ↦ let is = ap sum same in nothing_there _ _ _ (omega is)
+      | inr later ↦
+        let half : 2 * (sum (middle - 1) - sum low) ≤ sum high - sum low =
+          omega (cut.3 (omega weighs) (middle - 1) later (omega cut.0), start) in
+        let fewer : sum middle - sum low ≤ sum (high - 1) - sum low = omega front in
+        let both : (sum middle - sum low) * (2 * (sum (middle - 1) - sum low)) ≤ (sum (high - 1) - sum low) * (sum high - sum low) =
+          times fewer half in
+        grind only (both, swap_two (sum middle - sum low) (sum (middle - 1) - sum low))
+    ])
+
+pub second_shrinks : (sum : ℕ → ℕ) (low middle high : ℕ) → Climbs sum high → CutAt sum low high middle
+  → 2 * ahead sum middle high ≤ ahead sum low high
+second_shrinks sum low middle high up cut =
+  let front = up middle (high - 1) (omega cut.1) omega in
+  let last = up (high - 1) high omega omega in
+  let start = up low middle (omega cut.0) (omega cut.1) in
+  let cases : (middle ≡ high - 1) ⊎ (middle + 1 < high) = omega cut.1 in
+  shrinks (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1)
+    (sum high - sum middle) (sum (high - 1) - sum middle) (high - middle - 1) (omega cut.0)
+    (λ none. (omega (none, start), omega (cut.2 (omega none), cut.0, cut.1)))
+    (λ weighs flat. elim cases [
+      | inl same ↦ inr (omega same)
+      | inr short ↦ absurd (omega (cut.4 (omega weighs) short, flat, weighs, front))
+    ])
+    (λ weighs _. elim cases [
+      | inl same ↦ let is = ap sum same in nothing_there _ _ _ (omega is)
+      | inr short ↦
+        let half : 2 * (sum high - sum middle) ≤ sum high - sum low = omega (cut.4 (omega weighs) short, start) in
+        let fewer : sum (high - 1) - sum middle ≤ sum (high - 1) - sum low = omega start in
+        let both : (2 * (sum high - sum middle)) * (sum (high - 1) - sum middle) ≤ (sum high - sum low) * (sum (high - 1) - sum low) =
+          times half fewer in
+        grind only (both, twice (sum high - sum middle) (sum (high - 1) - sum middle))
+    ])
+  where
+    twice : (a b : ℕ) → 2 * (a * b) ≡ (2 * a) * b
+    twice a b = grind
+
+-- ---- A way down
+
+next_power : (k : ℕ) → 2 ^ (k + 1) ≡ 2 * 2 ^ k
+next_power k = let next : k + 1 ≡ suc k = omega in ap (λ it. 2 ^ it) next ∙ omega
+
+halved_next : (power now next whole : ℕ) → 1 ≤ now → 2 * next ≤ now → power * now ≤ whole
+  → (2 * power ≤ 2 * whole + 1) × ((2 * power) * next ≤ whole)
+halved_next power now next whole some_now half small =
+  let one : power * 1 ≤ power * now = times (self power) some_now in
+  let other : power * (2 * next) ≤ power * now = times (self power) half in
+  (omega (one, small), grind (other, small))
+
+halved : (sum : ℕ → ℕ) (k low high low' high' whole : ℕ) → low + 1 < high → 2 * ahead sum low' high' ≤ ahead sum low high
+  → Halved k sum low high whole → Halved (k + 1) sum low' high' whole
+halved sum k low high low' high' whole long half so_far =
+  let some_ahead : 1 ≤ ahead sum low high = some_measure (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1) (omega long) in
+  let both = halved_next (2 ^ k) (ahead sum low high) (ahead sum low' high') whole some_ahead half so_far.1 in (
+    omega (next_power k, both.0),
+    subst (λ it. it * ahead sum low' high' ≤ whole) (sym (next_power k)) both.1
+  )
+
+pub halved_first : (sum : ℕ → ℕ) (k low middle high whole : ℕ) → Climbs sum high → CutAt sum low high middle
+  → Halved k sum low high whole → Halved (k + 1) sum low middle whole
+halved_first sum k low middle high whole up cut =
+  halved sum k low high low middle whole (omega (cut.0, cut.1)) (first_shrinks sum low middle high up cut)
+
+pub halved_second : (sum : ℕ → ℕ) (k low middle high whole : ℕ) → Climbs sum high → CutAt sum low high middle
+  → Halved k sum low high whole → Halved (k + 1) sum middle high whole
+halved_second sum k low middle high whole up cut =
+  halved sum k low high middle high whole (omega (cut.0, cut.1)) (second_shrinks sum low middle high up cut)
+
+pub halved_start : (sum : ℕ → ℕ) (low high : ℕ) → Halved 0 sum low high (ahead sum low high)
+halved_start sum low high = (omega, omega)
+
+-- ---- The whole tree
+
+one_more : (d part whole : ℕ) → 2 ^ d ≤ 2 * part + 1 → 2 * part ≤ whole → 1 ≤ whole → 2 ^ (1 + d) ≤ 2 * whole + 1
+one_more zero part whole small half some_whole = omega some_whole
+one_more (suc d) part whole small half some_whole =
+  let inner : 2 * 2 ^ d ≤ 2 * part + 1 = omega small in
+  let outer : 2 ^ (1 + suc d) ≡ 2 * (2 * 2 ^ d) = let next : 1 + suc d ≡ suc (suc d) = omega in ap (λ it. 2 ^ it) next ∙ omega in
+  omega (inner, outer, half)
+
+deeper : (one two first second whole : ℕ) → 2 ^ one ≤ 2 * first + 1 → 2 ^ two ≤ 2 * second + 1
+  → 2 * first ≤ whole → 2 * second ≤ whole → 1 ≤ whole → 2 ^ (1 + max one two) ≤ 2 * whole + 1
+deeper one two first second whole small_one small_two half_one half_two some_whole =
+  let cases : (one ≤ two) ⊎ (two ≤ one) = omega in elim cases [
+    | inl less ↦ subst (λ it. 2 ^ (1 + it) ≤ 2 * whole + 1) (sym (max-eq_right less)) (one_more two second whole small_two half_two some_whole)
+    | inr more ↦ subst (λ it. 2 ^ (1 + it) ≤ 2 * whole + 1) (sym (max-eq_left more)) (one_more one first whole small_one half_one some_whole)
+  ]
+
+node : (sum : ℕ → ℕ) (low middle high one two : ℕ) → Climbs sum high → CutAt sum low high middle
+  → 2 ^ one ≤ 2 * ahead sum low middle + 1 → 2 ^ two ≤ 2 * ahead sum middle high + 1
+  → 2 ^ (1 + max one two) ≤ 2 * ahead sum low high + 1
+node sum low middle high one two up cut small_one small_two =
+  deeper one two (ahead sum low middle) (ahead sum middle high) (ahead sum low high) small_one small_two
+    (first_shrinks sum low middle high up cut) (second_shrinks sum low middle high up cut)
+    (some_measure (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1) (omega (cut.0, cut.1)))
+
+tree_depth : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {rects : List Rect} → Climbs sum high
+  → (laid : Laid sum low high area rects) → 2 ^ depth_in laid ≤ 2 * ahead sum low high + 1
+tree_depth up (Laid.one low area) = omega
+tree_depth {sum} up (Laid.beside low middle high area left right cut wide first second) =
+  node sum low middle high (depth_in first) (depth_in second) up cut
+    (tree_depth (λ i j order small. up i j order (omega (small, cut.1))) first) (tree_depth up second)
+tree_depth {sum} up (Laid.stacked low middle high area top bottom cut tall first second) =
+  node sum low middle high (depth_in first) (depth_in second) up cut
+    (tree_depth (λ i j order small. up i j order (omega (small, cut.1))) first) (tree_depth up second)
+
+pub ahead_deepest : (sum : ℕ → ℕ) (low high : ℕ) → low < high → Climbs sum high
+  → 2 * ahead sum low high + 1 ≤ deepest (sum high - sum low) (high - low)
+ahead_deepest sum low high some_items up =
+  under_deepest (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1) (high - low)
+    (omega (up (high - 1) high omega omega)) (omega some_items)
+
+pub laid_depth : (sum : ℕ → ℕ) (low high : ℕ) (area : Rect) (rects : List Rect) → low < high → Climbs sum high
+  → (laid : Laid sum low high area rects) → 2 ^ depth_in laid ≤ deepest (sum high - sum low) (high - low)
+laid_depth sum low high area rects some_items up laid = omega (tree_depth up laid, ahead_deepest sum low high some_items up)

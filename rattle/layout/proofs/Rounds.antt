@@ -1,0 +1,262 @@
+-- Each round of the loop that makes the rectangles keeps its promise.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, take_written
+from Rattle.layout.crate.proofs.Depth use Climbs, ahead_deepest, first_shrinks, second_shrinks, some_measure
+from Rattle.layout.crate.proofs.Geometry use added, append-assoc
+from Rattle.layout.specs use Added, CutAt, Enough, Kept, Laid, Placing, Queue, Rests, ahead, bottom_of, deepest, left_of, right_of, share_of,
+  top_of
+from Rattle.layout.types use Rect, Waiting
+from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, set, take
+from native.Nat use mul-le-mul
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+same_some : {A : Type 0} (a b : A) → some a ≡ some b → a ≡ b
+same_some a b is = grind only is
+
+one_less : (top : ℕ) → suc top - 1 ≡ top
+one_less top = omega
+
+-- ---- The waiting halves
+
+pub queue_count : (sum : ℕ → ℕ) (whole top : ℕ) (waiting : List Waiting) (low end : ℕ)
+  → Queue sum whole top waiting low end → low + top ≤ end
+queue_count sum whole zero waiting low end queue = omega queue
+queue_count sum whole (suc top) waiting low end (half, at_half, above, _, _, _, others) =
+  omega (above, queue_count sum whole top waiting half.high end others)
+
+other_place : (top place : ℕ) → top < place → top ≢ place
+other_place top place below same = omega (below, same)
+
+queue_set : (sum : ℕ → ℕ) (whole top : ℕ) (waiting : List Waiting) (place : ℕ) (new : Waiting) (low end : ℕ) → top ≤ place
+  → Queue sum whole top waiting low end → Queue sum whole top (set waiting place new) low end
+queue_set sum whole zero waiting place new low end below queue = queue
+queue_set sum whole (suc top) waiting place new low end below (half, at_half, above, fits_x, fits_y, small, others) =
+  (half, at_set_other waiting place top new (other_place top place below) ∙ at_half, above, fits_x, fits_y, small,
+   queue_set sum whole top waiting place new half.high end (omega below) others)
+
+rests_set : (sum : ℕ → ℕ) (top : ℕ) (waiting : List Waiting) (place : ℕ) (new : Waiting) (low : ℕ) (tail : List Rect) → top ≤ place
+  → Rests sum top (set waiting place new) low tail → Rests sum top waiting low tail
+rests_set sum zero waiting place new low tail below rests = rests
+rests_set sum (suc top) waiting place new low tail below (half, at_half, first, others, is_tail, laid, rests) =
+  (half, sym (at_set_other waiting place top new (other_place top place below)) ∙ at_half, first, others, is_tail, laid,
+   rests_set sum top waiting place new half.high others (omega below) rests)
+
+-- ---- The rounds
+
+nothing_after : (rects tail : List Rect) → tail ≡ [] → rects ++ tail ≡ rects
+nothing_after rects tail is = ap (λ it. rects ++ it) is ∙ ends rects
+  where
+    ends : (rects : List Rect) → rects ++ [] ≡ rects
+    ends [] = refl
+    ends (r ∷ rects) = ap (λ it. r ∷ it) (ends rects)
+
+pub placing_start : (sum : ℕ → ℕ) (start end : ℕ) (window : Rect) (old : List Rect) (waiting : List Waiting) → start < end
+  → window.x + window.width < 2 ^ 32 → window.y + window.height < 2 ^ 32
+  → Placing sum start end window old waiting 0 start end window old
+placing_start sum start end window old waiting some_items fits_x fits_y = (
+    omega,
+    some_items,
+    refl,
+    fits_x,
+    fits_y,
+    omega,
+    (λ rects tail laid none. (rects, ap (λ it. take start old ++ it) (nothing_after rects tail none), laid)),
+    (refl, refl)
+  )
+
+power_next : (top : ℕ) → 2 ^ suc top ≡ 2 * 2 ^ top
+power_next top = omega
+
+twice_in : (power now next whole : ℕ) → 2 * next ≤ now → power * now ≤ whole → ((2 * power) * next ≤ whole) × (power * next ≤ whole)
+twice_in power now next whole half small =
+  let same : power ≤ power = omega in
+  let one : power * (2 * next) ≤ power * now = mul-le-mul same half in
+  let two : power * next ≤ power * now = mul-le-mul same (let less : next ≤ now = omega half in less) in
+  (grind (one, small), omega (two, small))
+
+-- The range is cut in two. `first` is the next one, and `second` waits.
+pub placing_cut : (sum : ℕ → ℕ) (start end : ℕ) (window : Rect) (old : List Rect) (waiting : List Waiting)
+    (top low middle high : ℕ) (area first second : Rect) (out : List Rect)
+  → Climbs sum end → CutAt sum low high middle → top < length waiting
+  → first.x + first.width < 2 ^ 32 → first.y + first.height < 2 ^ 32
+  → second.x + second.width < 2 ^ 32 → second.y + second.height < 2 ^ 32
+  → ((front back : List Rect) → Laid sum low middle first front → Laid sum middle high second back → Laid sum low high area (front ++ back))
+  → Placing sum start end window old waiting top low high area out
+  → Placing sum start end window old (set waiting top (record { high = high; area = second })) (suc top) low middle first out
+placing_cut sum start end window old waiting top low middle high area first second out up cut place fits_x fits_y fits_x' fits_y'
+    joins (from_start, _, queue, _, _, small, finish, kept) =
+  let half : Waiting = record { high = high; area = second } in
+  let inside : high ≤ end = omega (queue_count sum _ top waiting high end queue) in
+  let climbs : Climbs sum high = λ i j order below. up i j order (omega (below, inside)) in
+  let one = twice_in (2 ^ top) (ahead sum low high) (ahead sum low middle) _ (first_shrinks sum low middle high climbs cut) small in
+  let two = twice_in (2 ^ top) (ahead sum low high) (ahead sum middle high) _ (second_shrinks sum low middle high climbs cut) small in (
+    from_start,
+    cut.0,
+    (half, at_set_same waiting top half place, cut.1, fits_x', fits_y', two.1,
+     queue_set sum _ top waiting top half high end omega queue),
+    fits_x,
+    fits_y,
+    subst (λ it. it * ahead sum low middle ≤ ahead sum start end) (sym (power_next top)) one.0,
+    (λ rects tail laid (found, at_found, back, others, is_tail, laid_back, rests).
+      let same : found ≡ half = same_some found half (sym at_found ∙ at_set_same waiting top half place) in
+      let is_back : Laid sum middle high second back = subst (λ it. Laid sum middle it.high it.area back) same laid_back in
+      let is_rests : Rests sum top (set waiting top half) high others =
+        subst (λ it. Rests sum top (set waiting top half) it.high others) same rests in
+      let (made, is_made, whole) = finish (rects ++ back) others (joins rects back laid is_back)
+        (rests_set sum top waiting top half high others omega is_rests) in (
+          made,
+          ap (λ it. take low out ++ it) (ap (λ it. rects ++ it) is_tail ∙ sym (append-assoc rects back others)) ∙ is_made,
+          whole
+        )),
+    kept
+  )
+
+written_one : (out : List Rect) (low high : ℕ) (area : Rect) → high ≡ suc low → low < length out
+  → take high (set out low area) ≡ take low out ++ [ area ]
+written_one out low high area next room = ap (λ it. take it (set out low area)) next ∙ take_written out low area room
+
+alone : (sum : ℕ → ℕ) (low high : ℕ) (area : Rect) → high ≡ suc low → Laid sum low high area [ area ]
+alone sum low high area next = subst (λ it. Laid sum low it area [ area ]) (sym next) (Laid.one low area)
+
+kept_set : (end low : ℕ) (area : Rect) (old out : List Rect) → low < end → Kept end old out → Kept end old (set out low area)
+kept_set end low area old out before kept =
+  (length-set out low area ∙ kept.0, drop-set_of_lt end out low area before ∙ kept.1)
+
+pub joins_beside : (sum : ℕ → ℕ) (low middle high one : ℕ) (area : Rect) → one ≡ share_of area.width (sum middle - sum low) (sum high - sum middle)
+  → CutAt sum low high middle → area.height ≤ area.width
+  → (front back : List Rect) → Laid sum low middle (left_of area one) front → Laid sum middle high (right_of area one) back
+  → Laid sum low high area (front ++ back)
+joins_beside sum low middle high one area is_one cut way front back first second =
+  Laid.beside low middle high area front back cut way
+    (subst (λ it. Laid sum low middle (left_of area it) front) is_one first)
+    (subst (λ it. Laid sum middle high (right_of area it) back) is_one second)
+
+pub joins_stacked : (sum : ℕ → ℕ) (low middle high one : ℕ) (area : Rect) → one ≡ share_of area.height (sum middle - sum low) (sum high - sum middle)
+  → CutAt sum low high middle → area.width < area.height
+  → (front back : List Rect) → Laid sum low middle (top_of area one) front → Laid sum middle high (bottom_of area one) back
+  → Laid sum low high area (front ++ back)
+joins_stacked sum low middle high one area is_one cut way front back first second =
+  Laid.stacked low middle high area front back cut way
+    (subst (λ it. Laid sum low middle (top_of area it) front) is_one first)
+    (subst (λ it. Laid sum middle high (bottom_of area it) back) is_one second)
+
+-- One item is done, and the last of the waiting halves is next.
+pub placing_next : (sum : ℕ → ℕ) (start end : ℕ) (window : Rect) (old : List Rect) (waiting : List Waiting)
+    (top low high : ℕ) (area : Rect) (out : List Rect) (half : Waiting)
+  → high ≡ suc low → high < end → end ≤ length old → get_elem? waiting (top - 1) ≡ some half
+  → Placing sum start end window old waiting top low high area out
+  → Placing sum start end window old waiting (top - 1) high half.high half.area (set out low area)
+placing_next sum start end window old waiting zero low high area out half next more room at_half (_, _, queue, _, _, _, _, _) = absurd (omega (queue, more))
+placing_next sum start end window old waiting (suc top) low high area out half next more room at_half
+    (from_start, _, (found, at_found, above, fits_x, fits_y, small, others), _, _, _, finish, kept) =
+  let same : found ≡ half = same_some found half (sym at_found ∙ ap (get_elem? waiting) (sym (one_less top)) ∙ at_half) in
+  subst (λ it. Placing sum start end window old waiting it high half.high half.area (set out low area)) (sym (one_less top))
+    (subst (λ it. Placing sum start end window old waiting top high it.high it.area (set out low area)) same (
+    omega (from_start, next),
+    above,
+    others,
+    fits_x,
+    fits_y,
+    small,
+    (λ rects tail laid rests.
+      let (made, is_made, whole) = finish [ area ] (rects ++ tail) (alone sum low high area next)
+        (found, at_found, rects, tail, refl, laid, rests) in (
+          made,
+          ap (λ it. it ++ (rects ++ tail)) (written_one out low high area next (omega (next, more, room, kept.0)))
+            ∙ append-assoc (take low out) [ area ] (rects ++ tail) ∙ is_made,
+          whole
+        )),
+    kept_set end low area old out (omega (next, more)) kept
+  ))
+
+-- The last item is done.
+pub placing_end : (sum : ℕ → ℕ) (start end : ℕ) (window : Rect) (old : List Rect) (waiting : List Waiting)
+    (top low high : ℕ) (area : Rect) (out : List Rect)
+  → high ≡ suc low → end ≤ high → end ≤ length old → start < end → Climbs sum end
+  → Placing sum start end window old waiting top low high area out
+  → Added sum start end window (take start old) (take end (set out low area)) × Kept end old (set out low area)
+placing_end sum start end window old waiting (suc top) low high area out next last room some_items up (_, _, queue, _, _, _, _, _) =
+  absurd (omega (queue_count sum _ (suc top) waiting high end queue, last))
+placing_end sum start end window old waiting zero low high area out next last room some_items up
+    (_, _, queue, _, _, _, finish, kept) =
+  let (made, is_made, whole) = finish [ area ] [] (alone sum low high area next) refl in
+  let is_end : end ≡ suc low = omega (queue, next) in (
+    added sum start end window (take start old) (take end (set out low area)) made
+      (written_one out low end area is_end (omega (is_end, room, kept.0)) ∙ is_made) whole,
+    kept_set end low area old out (omega is_end) kept
+  )
+
+-- ---- The number of waiting halves
+
+grows : (more : ℕ) → 2 ^ 323 ≤ 2 ^ (more + 323)
+grows zero = omega
+grows (suc more) =
+  let next : suc more + 323 ≡ suc (more + 323) = omega in
+  subst (λ it. 2 ^ 323 ≤ 2 ^ it) (sym next) (omega (grows more))
+
+below : (top : ℕ) → 2 ^ top ≤ 2 ^ 322 → top < 323
+below top small =
+  let cases : (top < 323) ⊎ (323 ≤ top) = omega in elim cases [
+    | inl less ↦ less
+    | inr more ↦
+      let is : (top - 323) + 323 ≡ top = omega more in
+      let large : 2 ^ 323 ≤ 2 ^ top = subst (λ it. 2 ^ 323 ≤ 2 ^ it) is (grows (top - 323)) in absurd (omega (large, small))
+  ]
+
+most : (weight items : ℕ) → weight < 2 ^ 128 → items ≤ 2 ^ 64 → deepest weight items ≤ 2 ^ 65 * (2 ^ 129 * 2 ^ 129)
+most weight items light few =
+  let one : 2 * weight + 1 ≤ 2 ^ 129 = omega light in
+  let two : 2 * items ≤ 2 ^ 65 = omega few in
+  mul-le-mul two (mul-le-mul one one)
+
+-- There is always a place for one more: each cut halves the measure, so there are few cuts above any range.
+pub place_left : (sum : ℕ → ℕ) (start end : ℕ) (window : Rect) (old : List Rect) (waiting : List Waiting)
+    (top low high : ℕ) (area : Rect) (out : List Rect)
+  → start < end → low + 1 < high → sum end < 2 ^ 128 → end ≤ 2 ^ 64 → Climbs sum end → Enough (end - start) (length waiting)
+  → Placing sum start end window old waiting top low high area out → top < length waiting
+place_left sum start end window old waiting top low high area out some_items long light few up enough
+    (from_start, above, queue, _, _, small, _, _) = elim enough [
+    | inl items ↦ omega (items, queue_count sum _ top waiting high end queue, from_start, above)
+    | inr places ↦
+      let some_ahead : 1 ≤ ahead sum low high = some_measure (sum high - sum low) (sum (high - 1) - sum low) (high - low - 1) (omega long) in
+      let one : 2 ^ top * 1 ≤ 2 ^ top * ahead sum low high = mul-le-mul (let same : 2 ^ top ≤ 2 ^ top = omega in same) some_ahead in
+      let two = ahead_deepest sum start end some_items up in
+      let three = most (sum end - sum start) (end - start) (omega light) (omega few) in
+      let four : 2 ^ top ≤ 2 ^ 322 = omega (one, small, two, three) in
+      omega (below top four, places)
+  ]
+
+-- As long as items follow, a half waits.
+pub one_waits : (sum : ℕ → ℕ) (whole top : ℕ) (waiting : List Waiting) (high end : ℕ) → high < end
+  → Queue sum whole top waiting high end → (top - 1 < length waiting) × (0 < top)
+one_waits sum whole zero waiting high end more queue = absurd (omega (queue, more))
+one_waits sum whole (suc top) waiting high end more (_, at_half, _, _, _, _, _) = (omega (at_bound waiting top at_half), omega)
+
+pub before_next : (sum : ℕ → ℕ) (whole top : ℕ) (waiting : List Waiting) (high end : ℕ) (half : Waiting) → high < end
+  → get_elem? waiting (top - 1) ≡ some half → Queue sum whole top waiting high end → half.high + (top - 1) ≤ end
+before_next sum whole zero waiting high end half more at_half queue = absurd (omega (queue, more))
+before_next sum whole (suc top) waiting high end half more at_half (found, at_found, _, _, _, _, others) =
+  let same : found ≡ half = same_some found half (sym at_found ∙ ap (get_elem? waiting) (sym (one_less top)) ∙ at_half) in
+  let is_high = ap (λ it. it.high) same in
+  omega (queue_count sum whole top waiting found.high end others, is_high, one_less top)
+
+-- The same state, with each part in its other form.
+pub carried : (P : List Waiting → (top low high : ℕ) → Rect → List Rect → Type 0)
+    {waiting waiting' : List Waiting} {top top' low low' high high' x x' y y' width width' height height' : ℕ} {out out' : List Rect}
+  → waiting ≡ waiting' → top ≡ top' → low ≡ low' → high ≡ high' → x ≡ x' → y ≡ y' → width ≡ width' → height ≡ height' → out ≡ out'
+  → P waiting' top' low' high' (record { x = x'; y = y'; width = width'; height = height' }) out'
+  → P waiting top low high (record { x = x; y = y; width = width; height = height }) out
+carried P {waiting} {waiting'} {top} {top'} {low} {low'} {high} {high'} {x} {x'} {y} {y'} {width} {width'} {height} {height'} {out} {out'}
+    a b c d e f g h i is =
+  subst (λ it. P it top low high (record { x = x; y = y; width = width; height = height }) out) (sym a)
+    (subst (λ it. P waiting' it low high (record { x = x; y = y; width = width; height = height }) out) (sym b)
+      (subst (λ it. P waiting' top' it high (record { x = x; y = y; width = width; height = height }) out) (sym c)
+        (subst (λ it. P waiting' top' low' it (record { x = x; y = y; width = width; height = height }) out) (sym d)
+          (subst (λ it. P waiting' top' low' high' (record { x = it; y = y; width = width; height = height }) out) (sym e)
+            (subst (λ it. P waiting' top' low' high' (record { x = x'; y = it; width = width; height = height }) out) (sym f)
+              (subst (λ it. P waiting' top' low' high' (record { x = x'; y = y'; width = it; height = height }) out) (sym g)
+                (subst (λ it. P waiting' top' low' high' (record { x = x'; y = y'; width = width'; height = it }) out) (sym h)
+                  (subst (λ it. P waiting' top' low' high' (record { x = x'; y = y'; width = width'; height = height' }) it) (sym i) is))))))))

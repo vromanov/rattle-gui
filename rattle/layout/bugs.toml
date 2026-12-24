@@ -52,11 +52,11 @@ new = "let bottom = Rect { x: area.x, y: area.y + height, width: area.width, hei
 name = "halves_swapped"
 meaning = "the rectangles come in another order than the sizes"
 old = '''
-        place(sums, low, middle, left, out);
-        place(sums, middle, high, right, out);'''
+                waiting[top] = Waiting { high, area: right };
+                area = Rect { x: area.x, y: area.y, width, height: area.height };'''
 new = '''
-        place(sums, middle, high, right, out);
-        place(sums, low, middle, left, out);'''
+                waiting[top] = Waiting { high, area: Rect { x: area.x, y: area.y, width, height: area.height } };
+                area = right;'''
 
 [[bug]]
 name = "find_edge"
@@ -91,8 +91,8 @@ new = "    sums[0] = sum;\n    if sizes.len() + 1 < sums.len() {\n        sums[s
 [[bug]]
 name = "out_written_past_the_end"
 meaning = "the first place after the rectangles gets one too"
-old = "        out[low] = area;"
-new = "        out[low] = area;\n        if high < out.len() {\n            out[high] = area;\n        }"
+old = "\n    out[low] = area;\n}"
+new = "\n    out[low] = area;\n    if end < out.len() {\n        out[end] = area;\n    }\n}"
 
 [[bug]]
 name = "empty_items_cut_one_by_one"
@@ -127,5 +127,29 @@ new = "        cuts += 2;"
 [[bug]]
 name = "down_allocates"
 meaning = "each move of the mouse copies the sums to the heap"
-old = "    let mut area = window;"
-new = "    let _copy = sums.to_vec();\n    let mut area = window;"
+old = "    let mut area = window;\n    let mut cuts = 0;"
+new = "    let _copy = sums.to_vec();\n    let mut area = window;\n    let mut cuts = 0;"
+
+[[bug]]
+name = "half_rounded_down"
+meaning = "sizes of 0 before a single 1 split off one at a time, so the recursion is as deep as there are items"
+old = "let goal = sums[low] + (weight - weight / 2);"
+new = "let goal = sums[low] + weight / 2;"
+
+[[bug]]
+name = "half_one_too_high"
+meaning = "the first part can weigh half even without its last item, so it does not halve"
+old = "let goal = sums[low] + (weight - weight / 2);"
+new = "let goal = sums[low] + (weight / 2 + 1);"
+
+[[bug]]
+name = "waiting_too_few"
+meaning = "the longest list is too short for sizes that are cut 166 deep"
+old = "const MOST_WAITING: usize = 323;"
+new = "const MOST_WAITING: usize = 128;"
+
+[[bug]]
+name = "waiting_short_for_many"
+meaning = "up to 128 items get a list of 64"
+old = "} else if high - low <= 64 {"
+new = "} else if high - low <= 128 {"

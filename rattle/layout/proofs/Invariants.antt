@@ -2,10 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.layout.crate.given use cut-given, descend-given, find-given, tile_with_sums-given
-from Rattle.layout.specs use Down, Has, Kept, sum_to
+from Rattle.layout.crate.given use cut-given, descend-given, find-given, place_with-given, tile_with_sums-given
+from Rattle.layout.specs use Down, Has, Kept, Placing, at, sum_to
 from Rattle.layout.types use Rect
-from RattleOwnership.References use MutValue, RefValue
+from RattleOwnership.References use RefValue
 from native.List use get_elem?, length
 from std.List use List
 from std.Option use some
@@ -22,9 +22,16 @@ cut = record {
   loop-first-measure = λ now. now.last - now.first;
 }
 
--- Each half has fewer items than the whole.
-abbrev pub place-size : RefValue (List ℕ) → ℕ → ℕ → Rect → MutValue (List Rect) → ℕ
-place-size _ low high _ _ = high - low
+-- Each round cuts once, or finishes an item. The measure is what is left of both.
+abbrev pub place_with {𝓁} : place_with-given {𝓁, _}
+place_with = record {
+  loop-high = λ now.
+    Placing (at now.sums.now) now.start now.end now.window now.args.out.old now.waiting.old now.top now.low now.high now.area
+      now.out.old
+    × (length now.waiting.old ≡ length now.args.waiting.old)
+    × (now.high + now.top ≤ now.end);
+  loop-high-measure = λ now. 2 * (now.end - now.low) - now.top;
+}
 
 -- `sums` has the sum of each beginning of the sizes up to the first `i`, and what comes after its needed room is untouched.
 abbrev pub tile_with_sums {𝓁} : tile_with_sums-given {𝓁, _}
