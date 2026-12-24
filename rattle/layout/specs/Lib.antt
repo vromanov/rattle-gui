@@ -38,6 +38,3 @@ Added count area old new = (made : List Rect) × (new ≡ old ++ made) × (lengt
 
 abbrev pub Ascending : List ℕ → Type 0
 Ascending xs = (i j x y : ℕ) → i ≤ j → get_elem? xs i ≡ some x → get_elem? xs j ≡ some y → x ≤ y
-
-abbrev pub Below : ℕ → List ℕ → Type 0
-Below limit xs = (i x : ℕ) → get_elem? xs i ≡ some x → x < limit

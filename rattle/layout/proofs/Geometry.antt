@@ -1,20 +1,28 @@
 -- Two halves that are cut up make a whole that is cut up.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
-from Rattle.layout.specs use AllApart, Apart, Cuts, Within, areas
+from Rattle.layout.specs use Added, AllApart, Apart, Cuts, Within, areas
 from Rattle.layout.types use Rect
 from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some
-from std.Path use sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub areas-append : (front back : List Rect) → areas (front ++ back) ≡ areas front + areas back
 areas-append [] back = omega
 areas-append (r ∷ front) back = omega (areas-append front back)
 
+append-assoc : {A : Type 0} (one two three : List A) → (one ++ two) ++ three ≡ one ++ (two ++ three)
+append-assoc [] _ _ = refl
+append-assoc (x ∷ one) two three = ap (λ it. x ∷ it) (append-assoc one two three)
+
+pub length-append : {A : Type 0} (front back : List A) → length (front ++ back) ≡ length front + length back
+length-append [] back = omega
+length-append (_ ∷ front) back = omega (length-append front back)
+
 -- An item of a joined list is in the front, or in the back at an index that is lower by the front's length.
-pub from_either : (front back : List Rect) (i : ℕ) (r : Rect) → get_elem? (front ++ back) i ≡ some r
+pub from_either : {A : Type 0} (front back : List A) (i : ℕ) (r : A) → get_elem? (front ++ back) i ≡ some r
   → ((i < length front) × (get_elem? front i ≡ some r))
     ⊎ ((length front ≤ i) × (get_elem? back (i - length front) ≡ some r))
 from_either front back i r found =
@@ -58,3 +66,46 @@ joined whole one two front back one_in two_in split same_area first second = (
             r_high.1 s_high.1
       ]
     ]
+
+-- Two steps that each add one part's rectangles add those of the whole.
+both : (whole one two : Rect) (m n count : ℕ) (old mid new : List Rect) → Within whole one → Within whole two
+  → ((r s : Rect) → Within one r → Within two s → Apart r s)
+  → one.width * one.height + two.width * two.height ≡ whole.width * whole.height
+  → m + n ≡ count → Added m one old mid → Added n two mid new → Added count whole old new
+both whole one two m n count old mid new one_in two_in split same_area sum
+    (front, is_front, front_count, front_cuts) (back, is_back, back_count, back_cuts) = (
+    front ++ back,
+    is_back ∙ ap (λ it. it ++ back) is_front ∙ append-assoc old front back,
+    omega (length-append front back, front_count, back_count, sum),
+    joined whole one two front back one_in two_in split same_area front_cuts back_cuts
+  )
+
+distribute : (a b c : ℕ) → a * c + b * c ≡ (a + b) * c
+distribute a b c = grind
+
+distribute-left : (a b c : ℕ) → c * a + c * b ≡ c * (a + b)
+distribute-left a b c = grind
+
+-- A width that is cut in two: the left part is `one` wide.
+pub beside : (area : Rect) (one m n count : ℕ) (old mid new : List Rect) → one ≤ area.width → m + n ≡ count
+  → Added m (record { x = area.x; y = area.y; width = one; height = area.height }) old mid
+  → Added n (record { x = area.x + one; y = area.y; width = area.width - one; height = area.height }) mid new
+  → Added count area old new
+beside area one m n count old mid new fits sum = both area _ _ m n count old mid new
+    (omega, omega, omega, omega) (omega, omega, omega, omega)
+    (λ r s in_left in_right. inl (omega (in_left.1, in_right.0)))
+    (distribute one (area.width - one) area.height
+      ∙ ap (λ it. it * area.height) (let whole : one + (area.width - one) ≡ area.width = omega in whole))
+    sum
+
+-- A height that is cut in two: the top part is `one` high.
+pub stacked : (area : Rect) (one m n count : ℕ) (old mid new : List Rect) → one ≤ area.height → m + n ≡ count
+  → Added m (record { x = area.x; y = area.y; width = area.width; height = one }) old mid
+  → Added n (record { x = area.x; y = area.y + one; width = area.width; height = area.height - one }) mid new
+  → Added count area old new
+stacked area one m n count old mid new fits sum = both area _ _ m n count old mid new
+    (omega, omega, omega, omega) (omega, omega, omega, omega)
+    (λ r s in_top in_bottom. inr (inr (inl (omega (in_top.3, in_bottom.2)))))
+    (distribute-left one (area.height - one) area.width
+      ∙ ap (λ it. area.width * it) (let whole : one + (area.height - one) ≡ area.height = omega in whole))
+    sum

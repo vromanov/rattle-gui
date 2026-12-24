@@ -1,0 +1,44 @@
+-- A list of running sums stays in order when the next sum is put at its end.
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirstRef
+from Rattle.layout.crate.proofs.Geometry use from_either
+from Rattle.layout.specs use Ascending
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- What one step of a loop over a slice takes, and that a loop which ends has nothing left.
+pub took {ℓ} : (before after : List ℕ) (it : Option (RefValue ℕ)) (x : RefValue ℕ)
+  → Lifted {ℓ} YieldsFirstRef before it after → it ≡ some x → before ≡ x.now ∷ after
+took before after it x step is = let gives = step.lower in grind auto
+
+pub ended {ℓ} : (before after : List ℕ) (it : Option (RefValue ℕ))
+  → Lifted {ℓ} YieldsFirstRef before it after → it ≡ none → length before ≡ 0
+ended before after it step is = let gives = step.lower in grind auto
+
+the_one : (y i x : ℕ) → get_elem? [ y ] i ≡ some x → x ≡ y
+the_one y zero x found = grind only found
+the_one y (suc i) x found = absurd (grind only found)
+
+pub pushed_most : (front : List ℕ) (sum next : ℕ) → sum ≤ next
+  → ((i x : ℕ) → get_elem? front i ≡ some x → x ≤ sum)
+  → (i x : ℕ) → get_elem? (front ++ [ next ]) i ≡ some x → x ≤ next
+pushed_most front sum next grows most i x found = elim (from_either front [ next ] i x found) [
+    | inl low ↦ omega (most i x low.1, grows)
+    | inr last ↦ omega (the_one next (i - length front) x last.1)
+  ]
+
+pub pushed_ascends : (front : List ℕ) (sum next : ℕ) → sum ≤ next
+  → ((i x : ℕ) → get_elem? front i ≡ some x → x ≤ sum) → Ascending front → Ascending (front ++ [ next ])
+pushed_ascends front sum next grows most ascends i j x y order at_i at_j = elim (from_either front [ next ] j y at_j) [
+    | inl j_low ↦ elim (from_either front [ next ] i x at_i) [
+      | inl i_low ↦ ascends i j x y order i_low.1 j_low.1
+      | inr i_last ↦ absurd (omega (order, i_last.0, j_low.0))
+    ]
+    | inr j_last ↦
+      omega (pushed_most front sum next grows most i x at_i, the_one next (j - length front) y j_last.1)
+  ]

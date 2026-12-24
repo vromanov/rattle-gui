@@ -15,7 +15,7 @@ pub struct Rect {
 /// The part of `length` that `part` out of `part + rest` gets.
 #[total]
 fn share(length: u32, part: u128, rest: u128) -> u32
-    requires { part + rest < 2 ^ 125 }
+    requires { part + rest < 2 ^ 128 }
     ensures { result ≤ length }
     ensures exact { 0 < part + rest → part + rest < 2 ^ 96 → result ≡ length * part / (part + rest) }
 {
@@ -56,7 +56,7 @@ fn cut(sums: &[u128], low: usize, high: usize) -> usize
 
 #[total]
 fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>)
-    requires { low < high × high < length sums.now × specs.Ascending sums.now × specs.Below (2 ^ 125) sums.now }
+    requires { low < high × high < length sums.now × specs.Ascending sums.now }
     requires fits { area.x + area.width < 2 ^ 32 × area.y + area.height < 2 ^ 32 }
     ensures { specs.Added (high - low) area out.old out.new }
 {

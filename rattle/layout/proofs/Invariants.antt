@@ -5,7 +5,9 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌�
 from Rattle.layout.crate.given use cut-given, find-given, tile-given
 from Rattle.layout.specs use Ascending, Has
 from Rattle.layout.types use Rect
+from RattleOwnership.References use MutValue, RefValue
 from native.List use get_elem?, length
+from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -15,6 +17,10 @@ cut = record {
   loop-first = λ now. (now.low < now.first) × (now.first ≤ now.last) × (now.last < now.high);
   loop-first-measure = λ now. now.last - now.first;
 }
+
+-- Each half has fewer items than the whole.
+abbrev pub place-size : RefValue (List ℕ) → ℕ → ℕ → Rect → MutValue (List Rect) → ℕ
+place-size _ low high _ _ = high - low
 
 -- `sums` has the sum of each beginning of the sizes read so far, and none is larger than the last.
 abbrev pub tile {𝓁} : tile-given {𝓁, _}

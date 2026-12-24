@@ -2,5 +2,63 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Geometry
+pub mod Sums
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.layout.crate.needs use find-returns-clause-miss-goal, place-returns-goal,
+  tile-loop-size-preserved-goal, tile-place-requires-clause-unnamed-1-goal
+from Rattle.layout.crate.proofs.Geometry use beside, length-append, stacked
+from Rattle.layout.crate.proofs.Sums use ended, pushed_ascends, pushed_most, took
+from Rattle.layout.specs use Ascending
+from native.List use get_elem?, length
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- The two halves are side by side, or one on top of the other.
+pub place-returns {𝓁} : place-returns-goal {𝓁}
+place-returns known = elim known.if-width-height.branch [
+    | inl way ↦ beside known.args.area way.share-width.result (known.cut-middle.result - known.args.low)
+      (known.args.high - known.cut-middle.result) (known.args.high - known.args.low) _ _ _
+      way.share-width.ensures.value (omega known.cut-middle.ensures.value) way.place.ensures.value
+      way.place-then-width-height.ensures.value
+    | inr way ↦ stacked known.args.area way.share-height.result (known.cut-middle.result - known.args.low)
+      (known.args.high - known.cut-middle.result) (known.args.high - known.args.low) _ _ _
+      way.share-height.ensures.value (omega known.cut-middle.ensures.value)
+      way.place-else-width-height.ensures.value way.place-else-width-height-2.ensures.value
+  ]
+
+-- The next sum is at least as large as each one before it.
+pub tile-loop-size-preserved {𝓁} : tile-loop-size-preserved-goal {𝓁}
+tile-loop-size-preserved known =
+  let so_far = known.loop-size.invariant in
+  let pushed = known.push-2.ensures.value in
+  let step = took _ _ _ _ known.next.ensures.value known.in-Some.is in
+  let shorter : length known.loop-size.size-iterator ≡ length known.borrow-next.new + 1 = ap length step ∙ omega in
+  let grows : known.loop-size.sum ≤ known.sum.result = omega known.sum.is in (
+    omega (so_far.0, shorter, ap length pushed, length-append known.loop-size.sums [ known.sum.result ]),
+    subst Ascending (sym pushed) (pushed_ascends known.loop-size.sums _ _ grows so_far.2 so_far.1),
+    subst (λ it. (i x : _) → get_elem? it i ≡ some x → x ≤ known.sum.result) (sym pushed)
+      (pushed_most known.loop-size.sums _ _ grows so_far.2),
+    omega (so_far.3, shorter, known.sum.is, known.ranges-size.size)
+  )
+
+-- The loop has read every size, so there is one more sum than sizes.
+pub tile-place-requires-clause-unnamed-1 {𝓁} : tile-place-requires-clause-unnamed-1-goal {𝓁}
+tile-place-requires-clause-unnamed-1 known =
+  let so_far = known.loop-size.invariant in
+  let nothing = ended _ _ _ known.next.ensures.value known.in-None.is in (
+    omega (known.if-len-eq0.is, known.len.ensures.value, known.len-2.ensures.value),
+    omega (so_far.0, nothing, known.len-2.ensures.value, ap length known.deref.ensures.value),
+    subst Ascending (sym known.deref.ensures.value) so_far.1
+  )
+
+-- The loop ended, so it has looked at every rectangle.
+pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
+find-returns-clause-miss known j r _ at_j has =
+  known.loop-i.invariant j r
+    (omega (at_bound known.args.rects.now j at_j, known.len.ensures.value, known.loop-i-test.is)) at_j has
