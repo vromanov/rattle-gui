@@ -1,1 +1,73 @@
-# Deliberate bugs are added with the layout functions.
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "overflow_ignores_height"
+meaning = "a child that is too short gets no overflow sign"
+old = 'if rect.width < node.min_width || rect.height < node.min_height {'
+new = 'if rect.width < node.min_width {'
+
+[[bug]]
+name = "overflow_is_missing"
+meaning = "with_overflow always reports that everything fits"
+old = '    Placement { rect: placement.rect, overflow: overflow_for(node, placement.rect) }'
+new = '    Placement { rect: placement.rect, overflow: None }'
+
+[[bug]]
+name = "inner_ignores_limit"
+meaning = "a large margin is not cut to half of the container"
+old = '    let mx = if node.margin < outer.width / 2 { node.margin } else { outer.width / 2 };'
+new = '    let mx = node.margin;'
+
+[[bug]]
+name = "place_at_ignores_room"
+meaning = "a child can stick out of the remaining room"
+old = '    let actual = if size < room { size } else { room };'
+new = '    let actual = size;'
+
+[[bug]]
+name = "children_skip_one"
+meaning = "one child is not laid out"
+old = '    if children.len() == 0 {'
+new = '    if children.len() == 1 {'
+
+[[bug]]
+name = "children_lose_gap"
+meaning = "the next child starts without the gap"
+old = '        offset += allocation as u64 + parent.gap as u64;'
+new = '        offset += allocation as u64;'
+
+[[bug]]
+name = "minimum_swapped"
+meaning = "a row uses the height as its minimum width"
+old = '        Direction::Row => node.min_width,'
+new = '        Direction::Row => node.min_height,'
+
+[[bug]]
+name = "mark_loses_overflow"
+meaning = "the overflow pass leaves the old signs in place"
+old = '        out[i] = with_overflow(&node, placed);'
+new = '        out[i] = placed;'
+
+[[bug]]
+name = "root_rect_is_lost"
+meaning = "the root no longer gets the outer rectangle"
+old = '    out[0] = Placement { rect: outer, overflow: overflow_for(&root, outer) };'
+new = '    out[0] = Placement { rect: Rect { x: 0, y: 0, width: 0, height: 0 }, overflow: overflow_for(&root, outer) };'
+
+[[bug]]
+name = "inner_uses_outer"
+meaning = "the margin is not applied to the inner rectangle"
+old = '            let inner_rect = inner(&parent, parent_rect);'
+new = '            let inner_rect = parent_rect;'
+
+[[bug]]
+name = "child_loses_overflow"
+meaning = "a direct child keeps an incorrect overflow sign"
+old = '                out[j] = with_overflow(&child, placed);'
+new = '                out[j] = placed;'
+
+[[bug]]
+name = "children_allocate"
+meaning = "layout copies the children to the heap"
+old = '    let mut total_min: u64 = 0;'
+new = "    let _copy = children.to_vec();\n    let mut total_min: u64 = 0;"
