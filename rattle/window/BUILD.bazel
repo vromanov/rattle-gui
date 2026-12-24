@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "window",
+    visibility = ["//visibility:public"],
+    deps = ["//crates/scene", "@rattle//library/std"],
+)

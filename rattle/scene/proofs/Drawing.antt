@@ -1,0 +1,51 @@
+-- The list of commands grows by one for each node that one can see, and stays as it is for the others.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set, at_set_other, at_set_same
+from Rattle.scene.specs use DrawnSoFar, Draws, Seen
+from Rattle.scene.types use Command, Node
+from native.List use length, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ (nodes : List Node) (focus : Option ℕ) (i count : ℕ) (out : List Command) (so_far : DrawnSoFar nodes focus i count out) where
+
+  pub passed : (Seen nodes i → ⊥) → DrawnSoFar nodes focus (i + 1) count out
+  passed unseen = (
+      (λ k it below at_k. let (before, draws) = so_far.0 k it below at_k in (omega before, draws)),
+      so_far.1,
+      (λ j below seen. let cases : (j < i) ⊎ (j ≡ i) = omega in elim cases [
+          | inl low ↦ so_far.2 j low seen
+          | inr same ↦ absurd (unseen (subst (Seen nodes) same seen))
+        ])
+    )
+
+  pub drawn : (new : Command) → new.index ≡ i → Draws nodes focus new → count < length out
+    → DrawnSoFar nodes focus (i + 1) (count + 1) (set out count new)
+  drawn new is draws room = (
+      (λ k it below at_k. elim (at_set out count k new at_k) [
+          | inl (_, same) ↦ (omega (is, ap (λ c. c.index) same), subst (Draws nodes focus) (sym same) draws)
+          | inr (other, there) ↦
+            let (before, old) = so_far.0 k it (omega (below, other)) there in
+            (omega before, old)
+        ]),
+      (λ k l one other less below at_k at_l. elim (at_set out count l new at_l) [
+          | inl (l_last, same) ↦ elim (at_set out count k new at_k) [
+              | inl (k_last, _) ↦ absurd (omega (less, l_last, k_last))
+              | inr (_, there) ↦
+                let (before, _) = so_far.0 k one (omega (less, l_last)) there in
+                omega (before, is, ap (λ c. c.index) same)
+            ]
+          | inr (l_not_last, l_there) ↦ elim (at_set out count k new at_k) [
+              | inl (k_last, _) ↦ absurd (omega (less, below, k_last))
+              | inr (_, k_there) ↦ so_far.1 k l one other less (omega (below, l_not_last)) k_there l_there
+            ]
+        ]),
+      (λ j below seen. let cases : (j < i) ⊎ (j ≡ i) = omega in elim cases [
+          | inl low ↦
+            let (k, it, before, at_k, same) = so_far.2 j low seen in
+            (k, it, omega before, at_set_other out count k new (λ last. absurd (omega (before, last))) ∙ at_k, same)
+          | inr same ↦ (count, new, omega, at_set_same out count new room, is ∙ sym same)
+        ])
+    )

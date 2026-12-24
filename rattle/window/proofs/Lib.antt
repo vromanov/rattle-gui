@@ -1,0 +1,77 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
+from Rattle.scene.types use Node
+from Rattle.window.crate.needs use impl-Window-click-node-requires-goal,
+  impl-Window-click-returns-then-not-enabled-clause-not_lost-goal, impl-Window-set_enabled-returns-then-enabled-enabled-clause-done-goal,
+  impl-Window-set_visible-returns-then-visible-visible-clause-done-goal, impl-Window-tab-after-next-requires-goal,
+  keep_focus-returns-clause-stays-goal
+from native.List use get_elem?, set
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- An active element with the focus is itself the first active one from there on.
+pub keep_focus-returns-clause-stays {𝓁} : keep_focus-returns-clause-stays-goal {𝓁}
+keep_focus-returns-clause-stays known i is active =
+  let start = known.in-Some.field-0 in
+  let same : start ≡ i = grind only (known.in-Some.is, is) in
+  elim known.match-first_active.branch [
+    | inl way ↦
+      let found = way.in-Some-first_active.field-0 in
+      let (late, _) = known.first_active.ensures.active found way.in-Some-first_active.is in
+      let cases : (i < found) ⊎ (found ≡ i) = omega (late, same) in
+      elim cases [
+        | inl passed ↦ absurd (known.first_active.ensures.first found i way.in-Some-first_active.is (omega same) passed active)
+        | inr here ↦ grind only (way.value-is, here)
+      ]
+    | inr way ↦ absurd (known.first_active.ensures.none i way.in-None-first_active.is (omega same) active)
+  ]
+
+pub impl-Window-click-node-requires {𝓁} : impl-Window-click-node-requires-goal {𝓁}
+impl-Window-click-node-requires known =
+  let (seen, _) = known.top_at-i.ensures.there known.in-Some.field-0 known.in-Some.is in
+  at_bound known.args.self.old.elements.nodes known.in-Some.field-0 seen.1
+
+-- The disabled element on top took the click.
+pub impl-Window-click-returns-then-not-enabled-clause-not_lost {𝓁} :
+  impl-Window-click-returns-then-not-enabled-clause-not_lost-goal {𝓁}
+impl-Window-click-returns-then-not-enabled-clause-not_lost known i _ active at_point =
+  let top = known.in-Some.field-0 in
+  let (seen, top_at_point) = known.top_at-i.ensures.there top known.in-Some.is in
+  let (_, (node, at_i, enabled)) = active in
+  let cases : (i < top) ⊎ ((i ≡ top) ⊎ (top < i)) = omega in
+  elim cases [
+    | inl beneath ↦ (top, beneath, seen, top_at_point)
+    | inr (inl same) ↦ absurd (grind only (known.node.ensures.value, at_i, same, enabled, known.if-not-enabled.is))
+    | inr (inr above) ↦ absurd (known.top_at-i.ensures.topmost top i known.in-Some.is above active.0 at_point)
+  ]
+
+pub impl-Window-tab-after-next-requires {𝓁} : impl-Window-tab-after-next-requires-goal {𝓁}
+impl-Window-tab-after-next-requires known =
+  let active = known.ranges.self-invariant.focused known.in-Some.field-0 known.in-Some.is in
+  at_bound known.args.self.old.elements.nodes known.in-Some.field-0 active.0.1
+
+unchanged : (nodes : List Node) (i : ℕ) (old now : Node) → get_elem? nodes i ≡ some old → now ≡ old → nodes ≡ set nodes i now
+unchanged nodes i old now at_i same = sym (ap (set nodes i) same ∙ set_same nodes i at_i)
+
+-- It was so already.
+pub impl-Window-set_visible-returns-then-visible-visible-clause-done {𝓁} :
+  impl-Window-set_visible-returns-then-visible-visible-clause-done-goal {𝓁}
+impl-Window-set_visible-returns-then-visible-visible-clause-done known node at_i =
+  ap (λ window. window.elements.nodes) known.end-self
+    ∙ unchanged known.args.self.old.elements.nodes known.args.i node _ at_i
+      (grind only (known.node.ensures.value, at_i, known.if-visible-visible.is))
+
+pub impl-Window-set_enabled-returns-then-enabled-enabled-clause-done {𝓁} :
+  impl-Window-set_enabled-returns-then-enabled-enabled-clause-done-goal {𝓁}
+impl-Window-set_enabled-returns-then-enabled-enabled-clause-done known node at_i =
+  ap (λ window. window.elements.nodes) known.end-self
+    ∙ unchanged known.args.self.old.elements.nodes known.args.i node _ at_i
+      (grind only (known.node.ensures.value, at_i, known.if-enabled-enabled.is))

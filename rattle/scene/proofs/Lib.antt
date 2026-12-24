@@ -1,16 +1,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Drawing
 pub mod Focus
 
-from Prim.Native.Nat use ◌+◌, ◌-◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.scene.crate.needs use impl-Scene-add-invariant_of-self-goal, impl-Scene-first_active-returns-clause-none-goal,
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other
+from Rattle.scene.crate.needs use impl-Scene-add-invariant_of-self-goal, impl-Scene-draw-loop-i-preserved-goal,
+  impl-Scene-draw-returns-clause-none_missing-goal, impl-Scene-first_active-returns-clause-none-goal,
   impl-Scene-set_enabled-invariant_of-self-goal, impl-Scene-set_visible-invariant_of-self-goal,
   impl-Scene-top_at-loop-i-preserved-goal, impl-Scene-top_at-returns-clause-none-goal,
   impl-Scene-top_at-returns-clause-topmost-goal
+use Rattle.scene.crate.proofs.Drawing as drawing
 use Rattle.scene.crate.proofs.Focus as focus
-from Rattle.scene.specs use Holds, Nested, Remembers, Seen, TopSoFar
+from Rattle.scene.specs use DrawnSoFar, Holds, Nested, Remembers, Seen, TopSoFar
 from native.List use get_elem?, length
 from std.Bool use false, not, true
 from std.List use [], ◌++◌, ◌∷◌
@@ -107,3 +110,62 @@ impl-Scene-set_enabled-invariant_of-self known = record {
       (focus.changed known.deref_mut.result.old known.args.i known.element-value.value _
         (subst Nested (sym known.deref_mut.ensures.before) known.ranges.self-invariant.nested) known.element-value.is refl);
   }
+
+pub impl-Scene-draw-returns-clause-none_missing {𝓁} : impl-Scene-draw-returns-clause-none_missing-goal {𝓁}
+impl-Scene-draw-returns-clause-none_missing known j seen =
+  let (k, it, before, at_k, same) = known.loop-i.invariant.2.2 j
+    (omega (at_bound known.args.self.now.nodes j seen.1, known.len.ensures.value, known.loop-i-test.is)) seen in
+  (k, it, before, ap (λ list. get_elem? list k) known.end-out ∙ at_k, same)
+
+pub impl-Scene-draw-loop-i-preserved {𝓁} : impl-Scene-draw-loop-i-preserved-goal {𝓁}
+impl-Scene-draw-loop-i-preserved known =
+  let nodes = known.args.self.now.nodes in
+  let focus = known.args.focus in
+  let i = known.loop-i.i in
+  let count = known.loop-i.count in
+  let out = known.loop-i.out in
+  let now = known.if-step in
+  let same_list = known.deref.ensures.value in
+  let (_, _, so_far, few, long, rest) = known.loop-i.invariant in
+  let more : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let room : count < length out = omega (few, more, long, known.requires) in
+  ( omega (known.i.is, more)
+  , subst (λ n. Remembers nodes n known.borrow-step.new.is_hidden known.borrow-step.new.hidden) (sym known.i.is)
+      (subst (λ list. Remembers list (i + 1) known.borrow-step.new.is_hidden known.borrow-step.new.hidden) same_list
+        known.step.ensures.remembers)
+  , subst (λ n. DrawnSoFar nodes focus n now.count now.out) (sym known.i.is) (elim now.branch [
+      | inl way ↦
+        let at_i = ap (λ list. get_elem? list i) (sym way.deref-then-step.ensures.value) ∙ way.element-value.is in
+        let has_focus : (way.match-focus.has_focus ≡ true → focus ≡ some i) × (focus ≡ some i → way.match-focus.has_focus ≡ true) =
+          elim way.match-focus.branch [
+            | inl some_focus ↦
+              ( (λ on. grind (default_tactic, on, some_focus.has_focus-is, some_focus.has_focus.is, some_focus.in-Some.is))
+              , (λ here. grind (default_tactic, here, some_focus.has_focus-is, some_focus.has_focus.is, some_focus.in-Some.is))
+              )
+            | inr no_focus ↦
+              ( (λ on. absurd (grind only (on, no_focus.has_focus-is)))
+              , (λ here. absurd (grind only (here, no_focus.in-None.is)))
+              )
+          ] in
+        subst (λ n. DrawnSoFar nodes focus (i + 1) n now.out) (sym (way.count-is ∙ way.count.is))
+          (subst (DrawnSoFar nodes focus (i + 1) (count + 1)) (sym way.out-is)
+            (drawing.drawn nodes focus i count out so_far _ refl
+              (subst (λ list. Seen list i) same_list (known.step.ensures.seen way.if-step.is), at_i, has_focus.0, has_focus.1) room))
+      | inr way ↦
+        subst (λ n. DrawnSoFar nodes focus (i + 1) n now.out) (sym way.count-is)
+          (subst (DrawnSoFar nodes focus (i + 1) count) (sym way.out-is)
+            (drawing.passed nodes focus i count out so_far
+              (λ seen. known.step.ensures.unseen way.if-step.is (subst (λ list. Seen list i) (sym same_list) seen))))
+    ])
+  , elim now.branch [
+      | inl way ↦ omega (way.count-is, way.count.is, known.i.is, few)
+      | inr way ↦ omega (way.count-is, known.i.is, few)
+    ]
+  , omega (now.out-keeps_length, long)
+  , (λ k above. elim now.branch [
+      | inl way ↦ ap (λ list. get_elem? list k) way.out-is
+          ∙ at_set_other out count k _ (λ same. absurd (omega (above, way.count-is, way.count.is, same)))
+          ∙ rest k (omega (above, way.count-is, way.count.is))
+      | inr way ↦ ap (λ list. get_elem? list k) way.out-is ∙ rest k (omega (above, way.count-is))
+    ])
+  )

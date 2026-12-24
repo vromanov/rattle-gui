@@ -34,6 +34,14 @@ pub struct Node {
     pub enabled: bool,
 }
 
+/// Draws one node. The renderer decides how, from what the node is.
+#[derive(Clone, Copy)]
+pub struct Command {
+    pub index: usize,
+    pub node: Node,
+    pub has_focus: bool,
+}
+
 /// The list. Each node is at most one deeper than the one before it, so it always has its parent.
 #[derive(Drop)]
 pub struct Scene {
@@ -136,6 +144,43 @@ impl Scene {
             i += 1;
         }
         top
+    }
+
+    /// Writes what is to be drawn into `out`, in this order, and says how many commands that are.
+    /// Whatever comes after them stays as it was.
+    /// Steps: one for each node.
+    pub fn draw(&self, focus: Option<usize>, out: &mut [Command]) -> usize
+        requires { length self.now.nodes ≤ length out.old }
+        ensures only_seen {
+            (k : ℕ) (it : types.Command) → k < result → item_at out.new k ≡ Some it → specs.Draws self.now.nodes focus it
+        }
+        ensures in_order {
+            (k l : ℕ) (one other : types.Command) → k < l → l < result → item_at out.new k ≡ Some one
+            → item_at out.new l ≡ Some other → one.index < other.index
+        }
+        ensures none_missing {
+            (j : ℕ) → specs.Seen self.now.nodes j
+            → (k : ℕ) × (it : types.Command) × (k < result) × (item_at out.new k ≡ Some it) × (it.index ≡ j)
+        }
+        ensures rest { (k : ℕ) → result ≤ k → item_at out.new k ≡ item_at out.old k }
+        ensures fits { (result ≤ length self.now.nodes) × (length out.new ≡ length out.old) }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let mut pass = Pass { is_hidden: false, hidden: 0 };
+        let mut count = 0;
+        let mut i = 0;
+        while i < self.nodes.len() {
+            if pass.step(&self.nodes, i) {
+                let has_focus = match focus {
+                    Some(at) => at == i,
+                    None => false,
+                };
+                out[count] = Command { index: i, node: self.nodes[i], has_focus };
+                count += 1;
+            }
+            i += 1;
+        }
+        count
     }
 
     pub fn len(&self) -> usize

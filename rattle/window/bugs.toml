@@ -1,0 +1,79 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "presses_disabled"
+meaning = "a click on a disabled button presses it"
+old = "if !self.elements.node(i).enabled {"
+new = "if false {"
+
+[[bug]]
+name = "click_keeps_focus"
+meaning = "a click presses an element, but the focus stays on the old one"
+old = "        self.focus = Some(i);\n        Answer"
+new = "        Answer"
+
+[[bug]]
+name = "click_lost"
+meaning = "a click on a button that already has the focus does nothing"
+old = "        let redraw = !is_same(self.focus, Some(i));"
+new = "        if is_same(self.focus, Some(i)) {\n            return Answer { pressed: None, redraw: false };\n        }\n        let redraw = true;"
+
+[[bug]]
+name = "always_redraws"
+meaning = "each click draws the whole window again, also when nothing changed"
+old = "        let redraw = !is_same(self.focus, Some(i));"
+new = "        let redraw = true;"
+
+[[bug]]
+name = "never_redraws"
+meaning = "Tab moves the focus and one doesn't see it"
+old = "        Answer { pressed: None, redraw }"
+new = "        Answer { pressed: None, redraw: false }"
+
+[[bug]]
+name = "tab_starts_again"
+meaning = "Tab always goes to the first element"
+old = "Some(at) => self.elements.after(at),"
+new = "Some(at) => self.elements.first_active(0),"
+
+[[bug]]
+name = "press_forgets"
+meaning = "Enter does nothing"
+old = "Event::Press => Answer { pressed: self.focus, redraw: false },"
+new = "Event::Press => Answer { pressed: None, redraw: false },"
+
+[[bug]]
+name = "press_first"
+meaning = "Enter presses the first element, whatever has the focus"
+old = "Event::Press => Answer { pressed: self.focus, redraw: false },"
+new = "Event::Press => Answer { pressed: self.elements.first_active(0), redraw: false },"
+
+[[bug]]
+name = "focus_on_hidden"
+meaning = "an element is hidden and keeps the focus, so Enter presses what one can't see"
+old = "        self.elements.set_visible(i, visible);\n        self.focus = keep_focus(&self.elements, self.focus);"
+new = "        self.elements.set_visible(i, visible);"
+
+[[bug]]
+name = "focus_jumps"
+meaning = "hiding another element moves the focus"
+old = "    match elements.first_active(at) {"
+new = "    match elements.first_active(0) {"
+
+[[bug]]
+name = "focus_gets_lost"
+meaning = "the last button is disabled and nothing has the focus, though others could"
+old = "        None => elements.first_active(0),\n    }\n}"
+new = "        None => None,\n    }\n}"
+
+[[bug]]
+name = "change_not_drawn"
+meaning = "an element is disabled and still looks enabled"
+old = "        self.elements.set_enabled(i, enabled);\n        self.focus = keep_focus(&self.elements, self.focus);\n        true"
+new = "        self.elements.set_enabled(i, enabled);\n        self.focus = keep_focus(&self.elements, self.focus);\n        false"
+
+[[bug]]
+name = "click_is_tab"
+meaning = "a click moves the focus on and presses nothing"
+old = "Event::Click { x, y } => self.click(x, y),"
+new = "Event::Click { .. } => self.tab(),"

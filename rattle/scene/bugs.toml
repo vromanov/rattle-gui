@@ -89,3 +89,27 @@ name = "hide_disables"
 meaning = "a node that was hidden and shown again is disabled"
 old = "        self.nodes[i].visible = visible;"
 new = "        self.nodes[i].visible = visible;\n        self.nodes[i].enabled = visible;"
+
+[[bug]]
+name = "draws_hidden"
+meaning = "an element that is hidden, or in a hidden panel, is drawn"
+old = "            if pass.step(&self.nodes, i) {"
+new = "            if pass.step(&self.nodes, i) || i == 7 {"
+
+[[bug]]
+name = "leaves_one_out"
+meaning = "a visible element is missing in the picture"
+old = "            if pass.step(&self.nodes, i) {"
+new = "            if pass.step(&self.nodes, i) && self.nodes[i].id != 7 {"
+
+[[bug]]
+name = "focus_drawn_beside"
+meaning = "the focus is shown on the next element"
+old = "Some(at) => at == i,"
+new = "Some(at) => i > 0 && at == i - 1,"
+
+[[bug]]
+name = "draws_beyond"
+meaning = "an old command after the last new one is cleared"
+old = "        count\n    }"
+new = "        if count < out.len() && count > 0 {\n            out[count] = out[0];\n        }\n        count\n    }"

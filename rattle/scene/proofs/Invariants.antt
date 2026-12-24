@@ -2,9 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.scene.crate.given use impl-Scene-first_active-given, impl-Scene-top_at-given
-from Rattle.scene.specs use Active, Remembers, TopSoFar
-from native.List use length
+from Rattle.scene.crate.given use impl-Scene-draw-given, impl-Scene-first_active-given, impl-Scene-top_at-given
+from Rattle.scene.specs use Active, DrawnSoFar, Remembers, TopSoFar
+from native.List use get_elem?, length
+from std.Path use ◌≡◌
 
 -- No active node was passed.
 abbrev pub impl-Scene-first_active {𝓁} : impl-Scene-first_active-given {𝓁, _}
@@ -25,5 +26,19 @@ impl-Scene-top_at = record {
     (now.i ≤ length nodes)
     × Remembers nodes now.i now.pass.is_hidden now.pass.hidden
     × TopSoFar nodes now.x now.y now.i now.top;
+  loop-i-measure = λ now. length now.self.nodes - now.i;
+}
+
+-- The commands so far draw the nodes so far, and the rest of the buffer is as it was.
+abbrev pub impl-Scene-draw {𝓁} : impl-Scene-draw-given {𝓁, _}
+impl-Scene-draw = record {
+  loop-i = λ now.
+    let nodes = now.self.now.nodes in
+    (now.i ≤ length nodes)
+    × Remembers nodes now.i now.pass.is_hidden now.pass.hidden
+    × DrawnSoFar nodes now.focus now.i now.count now.out.old
+    × (now.count ≤ now.i)
+    × (length now.out.old ≡ length now.args.out.old)
+    × ((k : ℕ) → now.count ≤ k → get_elem? now.out.old k ≡ get_elem? now.args.out.old k);
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }

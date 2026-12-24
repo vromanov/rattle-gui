@@ -1,0 +1,28 @@
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.scene.specs use Active, IsAt, Seen
+from Rattle.window.types use Click, Event, Press, Tab, Window
+from RattleIntegers.Integer use ℤ
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- A click presses the active element on top at the point and gives it the focus. Only what covers an element takes its click.
+abbrev pub Clicked : ℤ → ℤ → Window → Window → Option ℕ → Type 0
+Clicked x y old new pressed = let nodes = old.elements.nodes in
+  ((i : ℕ) → pressed ≡ some i → Active nodes i × IsAt nodes i x y × (new.focus ≡ some i)
+    × ((j : ℕ) → i < j → Seen nodes j → IsAt nodes j x y → ⊥))
+  × ((i : ℕ) → pressed ≡ none → Active nodes i → IsAt nodes i x y → (j : ℕ) × (i < j) × Seen nodes j × IsAt nodes j x y)
+
+-- Tab presses nothing. The focus goes to the nearest active element after it, and after the last one to the first.
+abbrev pub Tabbed : Window → Window → Option ℕ → Type 0
+Tabbed old new pressed = let nodes = old.elements.nodes in
+  (pressed ≡ none)
+  × ((i j : ℕ) → old.focus ≡ none → new.focus ≡ some i → Active nodes j → i ≤ j)
+  × ((at i j : ℕ) → old.focus ≡ some at → new.focus ≡ some i → at < j → Active nodes j → (at < i) × (i ≤ j))
+  × ((at i j : ℕ) → old.focus ≡ some at → new.focus ≡ some i → i ≤ at → Active nodes j → i ≤ j)
+  × ((j : ℕ) → new.focus ≡ none → Active nodes j → ⊥)
+
+-- What each event does.
+abbrev pub Does : Event → Window → Window → Option ℕ → Type 0
+Does (Click x y) old new pressed = Clicked x y old new pressed
+Does Tab old new pressed = Tabbed old new pressed
+Does Press old new pressed = (pressed ≡ old.focus) × (new ≡ old)

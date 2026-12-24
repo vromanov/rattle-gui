@@ -1,5 +1,5 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.scene.types use Area, Node
+from Rattle.scene.types use Area, Command, Node
 from RattleIntegers.Integer use ℤ, ◌<ℤ◌, ◌≤ℤ◌
 from native.List use get_elem?
 from std.Bool use Bool, false, true
@@ -67,3 +67,16 @@ TopSoFar nodes x y i top =
   ((t : ℕ) → top ≡ some t → (t < i) × Seen nodes t × IsAt nodes t x y)
   × ((t j : ℕ) → top ≡ some t → t < j → j < i → Seen nodes j → IsAt nodes j x y → ⊥)
   × ((j : ℕ) → top ≡ none → j < i → Seen nodes j → IsAt nodes j x y → ⊥)
+
+-- The command draws a node that one can see, as it is now, and shows the focus only where it is.
+abbrev pub Draws : List Node → Option ℕ → Command → Type 0
+Draws nodes focus it = Seen nodes it.index × (get_elem? nodes it.index ≡ some it.node)
+  × (it.has_focus ≡ true → focus ≡ some it.index) × (focus ≡ some it.index → it.has_focus ≡ true)
+
+-- The first `count` commands draw what one sees of the nodes before `i`, each once and in their order.
+abbrev pub DrawnSoFar : List Node → Option ℕ → ℕ → ℕ → List Command → Type 0
+DrawnSoFar nodes focus i count out =
+  ((k : ℕ) (it : Command) → k < count → get_elem? out k ≡ some it → (it.index < i) × Draws nodes focus it)
+  × ((k l : ℕ) (one other : Command) → k < l → l < count → get_elem? out k ≡ some one → get_elem? out l ≡ some other
+     → one.index < other.index)
+  × ((j : ℕ) → j < i → Seen nodes j → (k : ℕ) × (it : Command) × (k < count) × (get_elem? out k ≡ some it) × (it.index ≡ j))
