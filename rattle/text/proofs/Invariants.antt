@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
-from Rattle.text.crate.given use encode-given
-from Rattle.text.specs use Utf16
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.text.crate.given use encode-given, wrap-given
+from Rattle.text.specs use Utf16, WrapFuel
 from native.List use drop, length
 from std.List use List, [], ◌++◌
 from std.Path use ◌≡◌
@@ -14,4 +14,15 @@ encode = record {
   loop-character = λ now.
     (now.out ++ Utf16 now.character-iterator ≡ Utf16 now.text.now)
     × (now.character-iterator ≡ drop (length now.text.now - length now.character-iterator) now.text.now);
+}
+
+-- The lines made so far and the lines of the remaining suffix make the whole wrap.
+abbrev pub wrap {𝓁} : wrap-given {𝓁, _}
+wrap = record {
+  loop-start = λ now.
+    (now.start ≤ length now.text.now)
+    × (length now.lines ≤ now.start)
+    × (now.lines ++ WrapFuel now.start (drop now.start now.text.now) now.capacity
+        (length now.text.now - length now.lines) ≡ WrapFuel 0 now.text.now now.capacity (length now.text.now));
+  loop-start-measure = λ now. length now.text - now.start;
 }

@@ -1,9 +1,11 @@
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, min
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, min, max
 from RattleGenerated.Prelude use cond, ltb, ⊤, Bool
 from native.List use drop, get_elem?, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ◌≡◌
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.text.types use Key, Line, Left, Right, Home, End
 
 -- Every input scalar is in the Unicode range.
 abbrev pub Unicode : List ℕ → Type 0
@@ -33,3 +35,29 @@ FitText text place char_width =
 
 abbrev pub FitTruncated : List ℕ → ℕ → ℕ → Bool
 FitTruncated text place char_width = ltb (FitCapacity place char_width) (length text)
+
+-- Lines are contiguous ranges of the original scalar sequence. Fuel counts the remaining lines.
+abbrev pub WrapFuel : ℕ → List ℕ → ℕ → ℕ → List Line
+WrapFuel start text capacity zero = []
+WrapFuel start [] capacity (suc fuel) = []
+WrapFuel start (c ∷ rest) capacity (suc fuel) =
+  let count = min capacity (length (c ∷ rest)) in
+  record { start = start; len = count } ∷
+    WrapFuel (start + count) (drop count (c ∷ rest)) capacity fuel
+
+abbrev pub Wrap : List ℕ → ℕ → ℕ → List Line
+Wrap text place char_width = WrapFuel 0 text (FitCapacity place char_width) (length text)
+
+-- The caret produced by one selection key.
+abbrev pub KeyCaret : Key → ℕ → ℕ → ℕ
+KeyCaret Left caret _ = caret - 1
+KeyCaret Right caret len = min (caret + 1) len
+KeyCaret Home _ _ = 0
+KeyCaret End _ len = len
+
+abbrev pub KeyAnchor : Key → ℕ → ℕ → ℕ → Bool → ℕ
+KeyAnchor key anchor caret len extend = cond extend anchor (KeyCaret key caret len)
+
+-- The selected range, with the smaller endpoint first.
+abbrev pub SelectedText : List ℕ → ℕ → ℕ → List ℕ
+SelectedText text first second = between text (min first second) (max first second)

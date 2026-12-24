@@ -10,6 +10,29 @@ pub struct Fit {
     pub truncated: bool,
 }
 
+/// One line as a range of the original text.
+#[derive(Clone, Copy)]
+pub struct Line {
+    pub start: usize,
+    pub len: usize,
+}
+
+/// Keys that move a text selection.
+#[derive(Clone, Copy)]
+pub enum Key {
+    Left,
+    Right,
+    Home,
+    End,
+}
+
+/// The anchor and caret of a selection, as character positions.
+#[derive(Clone, Copy)]
+pub struct Selection {
+    pub anchor: usize,
+    pub caret: usize,
+}
+
 /// How many UTF-16 units one Unicode scalar needs.
 /// Steps: constant. Memory: none.
 pub fn utf16_len(character: u32) -> usize
@@ -65,4 +88,71 @@ pub fn fit(text: &[u32], place: usize, char_width: usize) -> Fit
     let mut out = text[..capacity - 1].to_vec();
     out.push(0x2026);
     Fit { text: out, truncated: true }
+}
+
+/// Splits text into lines of at most `place / char_width` characters.
+/// Every input character occurs in exactly one line, in its original order.
+/// Steps: one for each line. Memory: one `Line` for each line.
+pub fn wrap(text: &[u32], place: usize, char_width: usize) -> Vec<Line>
+    requires { 0 < char_width × char_width ≤ place }
+    ensures { result ≡ specs.Wrap text.now place char_width }
+{
+    let capacity = place / char_width;
+    let mut lines = Vec::new();
+    let mut start = 0;
+    while start < text.len() {
+        let remaining = text.len() - start;
+        let count = if remaining < capacity { remaining } else { capacity };
+        lines.push(Line { start, len: count });
+        start += count;
+    }
+    lines
+}
+
+/// Starts a selection at a mouse offset. The edge supplies `char_width`.
+/// Steps: constant. Memory: none.
+pub fn select_at(text_len: usize, offset: usize, char_width: usize) -> Selection
+    requires { 0 < char_width }
+    ensures placed { (result.anchor ≡ min (offset / char_width) text_len) × (result.caret ≡ min (offset / char_width) text_len) }
+    ensures valid { (result.anchor ≤ text_len) × (result.caret ≤ text_len) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let position = offset / char_width;
+    let at = if position < text_len { position } else { text_len };
+    Selection { anchor: at, caret: at }
+}
+
+/// Moves a selection with one key. `extend` keeps the anchor for Shift selection.
+/// Steps: constant. Memory: none.
+pub fn select_key(selection: Selection, key: Key, text_len: usize, extend: bool) -> Selection
+    requires { (selection.anchor ≤ text_len) × (selection.caret ≤ text_len) }
+    ensures caret { result.caret ≡ specs.KeyCaret key selection.caret text_len }
+    ensures anchor { result.anchor ≡ specs.KeyAnchor key selection.anchor selection.caret text_len extend }
+    ensures valid { (result.anchor ≤ text_len) × (result.caret ≤ text_len) }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let right = if selection.caret < text_len {
+        selection.caret + 1
+    } else {
+        text_len
+    };
+    let caret = match key {
+        Key::Left => selection.caret.saturating_sub(1),
+        Key::Right => right,
+        Key::Home => 0,
+        Key::End => text_len,
+    };
+    let anchor = if extend { selection.anchor } else { caret };
+    Selection { anchor, caret }
+}
+
+/// Copies the selected range into a new clipboard value.
+/// Steps: one for each selected character. Memory: one copy of the selection.
+pub fn clipboard(text: &[u32], selection: Selection) -> Vec<u32>
+    requires { (selection.anchor ≤ length text.now) × (selection.caret ≤ length text.now) }
+    ensures { result ≡ specs.SelectedText text.now selection.anchor selection.caret }
+{
+    let low = if selection.anchor < selection.caret { selection.anchor } else { selection.caret };
+    let high = if selection.anchor < selection.caret { selection.caret } else { selection.anchor };
+    text[low..high].to_vec()
 }
