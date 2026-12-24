@@ -1,0 +1,76 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.text.crate.needs use encode-cast-rest-goal, encode-loop-character-preserved-goal, encode-returns-goal
+from Rattle.text.specs use Utf16
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next
+from native.List use drop, get_elem?, length, length-drop
+from std.List use [], ◌++◌, ◌∷◌, append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub encode-cast-rest {𝓁} : encode-cast-rest-goal {𝓁}
+encode-cast-rest known =
+  let character = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let at = length known.args.text.now - length known.loop-character.character-iterator in
+  let is_next : known.loop-character.character-iterator ≡ (character ∷ rest) =
+    grind (known.next.ensures.value, known.in-Some.is) in
+  let dropped : drop at known.args.text.now ≡ (character ∷ rest) =
+    (sym known.loop-character.invariant.1) ∙ is_next in
+  let at_character : get_elem? known.args.text.now at ≡ some character =
+    (sym (at_drop known.args.text.now at)) ∙ (ap (λ list. get_elem? list 0) dropped) ∙ grind in
+  let bounded : character ≤ 0x10FFFF = known.requires at character at_character in
+  omega (known.if-character-gt65535.is, known.rest.is, known.ranges-character.character, bounded)
+
+pub encode-loop-character-preserved {𝓁} : encode-loop-character-preserved-goal {𝓁}
+unfolding Utf16
+encode-loop-character-preserved known =
+  let character = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let at = length known.args.text.now - length known.loop-character.character-iterator in
+  let is_next : known.loop-character.character-iterator ≡ (character ∷ rest) =
+    grind (known.next.ensures.value, known.in-Some.is) in
+  let dropped : drop at known.args.text.now ≡ (character ∷ rest) =
+    (sym known.loop-character.invariant.1) ∙ is_next in
+  let at_character : get_elem? known.args.text.now at ≡ some character =
+    (sym (at_drop known.args.text.now at)) ∙ (ap (λ list. get_elem? list 0) dropped) ∙ grind in
+  let next_drop : drop at known.args.text.now ≡ (character ∷ drop (at + 1) known.args.text.now) =
+    drop_next known.args.text.now at at_character in
+  let rest_drop : rest ≡ drop (at + 1) known.args.text.now = grind (is_next, next_drop) in
+  let current_length : length known.loop-character.character-iterator ≡ length rest + 1 =
+    ap length is_next ∙ grind in
+  let dropped_length : length (drop at known.args.text.now) ≡ length known.args.text.now - at =
+    length-drop at known.args.text.now in
+  let current_drop_length : length known.loop-character.character-iterator ≡
+      length known.args.text.now - at =
+    (ap length known.loop-character.invariant.1) ∙ dropped_length in
+  let rest_index : at + 1 ≡ length known.args.text.now - length rest =
+    omega (current_length, current_drop_length) in
+  let iterator_new : rest ≡ drop (length known.args.text.now - length rest) known.args.text.now =
+    rest_drop ∙ ap (λ n. drop n known.args.text.now) rest_index in
+  elim known.if-character-gt65535.branch [
+    | inl way ↦ grind (default_tactic, known.loop-character.invariant.0, known.loop-character.invariant.1,
+        way.out-is, way.push.ensures.value, way.push-then-character-gt65535.ensures.value,
+        known.next.ensures.value, known.in-Some.is, known.into_iter.ensures.value, append_assoc, drop_next, iterator_new)
+    | inr way ↦ grind (default_tactic, known.loop-character.invariant.0, known.loop-character.invariant.1,
+        way.out-is, way.push-else-character-gt65535.ensures.value,
+        known.next.ensures.value, known.in-Some.is, known.into_iter.ensures.value, append_assoc, drop_next, iterator_new)
+  ]
+
+pub encode-returns {𝓁} : encode-returns-goal {𝓁}
+unfolding Utf16
+encode-returns known =
+  let empty : known.loop-character.character-iterator ≡ [] =
+    grind (known.next.ensures.value, known.in-None.is) in
+  let nil : Utf16 known.loop-character.character-iterator ≡ [] = ap Utf16 empty in
+  let encoded : known.loop-character.out ++ Utf16 known.loop-character.character-iterator ≡
+      Utf16 known.args.text.now = known.loop-character.invariant.0 in
+  let without_nil : known.loop-character.out ≡ Utf16 known.args.text.now =
+    (sym (append-nil known.loop-character.out)) ∙
+      ((sym (ap (λ list. known.loop-character.out ++ list) nil)) ∙ encoded) in
+  without_nil

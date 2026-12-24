@@ -1,0 +1,68 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Text as Unicode scalars, with pure width arguments and UTF-16 encoding at the edge.
+
+/// The text shown after fitting, and whether it was shortened.
+#[derive(Drop)]
+pub struct Fit {
+    pub text: Vec<u32>,
+    pub truncated: bool,
+}
+
+/// How many UTF-16 units one Unicode scalar needs.
+/// Steps: constant. Memory: none.
+pub fn utf16_len(character: u32) -> usize
+    ensures { result ≡ specs.Utf16Len character }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if character > 0xFFFF {
+        2
+    } else {
+        1
+    }
+}
+
+/// Encodes Unicode scalars as UTF-16 units. A scalar above `0xFFFF` becomes a surrogate pair.
+/// Steps: one for each input scalar. Memory: one or two units for each scalar.
+pub fn encode(text: &[u32]) -> Vec<u16>
+    requires { specs.Unicode text.now }
+    ensures { result ≡ specs.Utf16 text.now }
+{
+    let mut out = Vec::new();
+    for &character in text {
+        if character > 0xFFFF {
+            let rest = character - 0x10000;
+            out.push((0xD800 + rest / 1024) as u16);
+            out.push((0xDC00 + rest % 1024) as u16);
+        } else {
+            out.push(character as u16);
+        }
+    }
+    out
+}
+
+/// Gives the whole text back on demand.
+/// Steps: one for each character. Memory: one copy of the text.
+pub fn whole(text: &[u32]) -> Vec<u32>
+    ensures { result ≡ text.now }
+{
+    text.to_vec()
+}
+
+/// Fits text into a place whose width and character width come from the edge.
+/// A shortened text ends with one ellipsis. The whole text remains available through `whole`.
+/// Steps: one for each returned character. Memory: one copy of the returned text.
+pub fn fit(text: &[u32], place: usize, char_width: usize) -> Fit
+    requires { 0 < char_width × char_width ≤ place }
+    ensures text { result.text ≡ specs.FitText text.now place char_width }
+    ensures truncated { result.truncated ≡ specs.FitTruncated text.now place char_width }
+{
+    let capacity = place / char_width;
+    if text.len() <= capacity {
+        return Fit { text: text.to_vec(), truncated: false };
+    }
+    let mut out = text[..capacity - 1].to_vec();
+    out.push(0x2026);
+    Fit { text: out, truncated: true }
+}

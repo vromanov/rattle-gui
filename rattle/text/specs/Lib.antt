@@ -1,0 +1,35 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, min
+from RattleGenerated.Prelude use cond, ltb, ⊤, Bool
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Every input scalar is in the Unicode range.
+abbrev pub Unicode : List ℕ → Type 0
+Unicode text = (i c : ℕ) → get_elem? text i ≡ some c → c ≤ 0x10FFFF
+
+-- One Unicode scalar takes one or two UTF-16 units.
+abbrev pub Utf16Len : ℕ → ℕ
+Utf16Len c = cond (ltb c 0x10000) 1 2
+
+-- The UTF-16 units of a sequence of Unicode scalars.
+abbrev pub Utf16 : List ℕ → List ℕ
+Utf16 [] = []
+Utf16 (c ∷ rest) =
+  cond (ltb c 0x10000) [ c ]
+    [ 0xD800 + (c - 0x10000) / 1024, 0xDC00 + (c - 0x10000) % 1024 ] ++ Utf16 rest
+
+-- How many characters fit in the place, when the edge supplies `char_width`.
+abbrev pub FitCapacity : ℕ → ℕ → ℕ
+FitCapacity place char_width = place / char_width
+
+-- The whole text, or a prefix and one ellipsis.
+abbrev pub FitText : List ℕ → ℕ → ℕ → List ℕ
+FitText text place char_width =
+  cond (ltb (length text) (FitCapacity place char_width + 1))
+    text
+    (take (FitCapacity place char_width - 1) text ++ [ 0x2026 ])
+
+abbrev pub FitTruncated : List ℕ → ℕ → ℕ → Bool
+FitTruncated text place char_width = ltb (FitCapacity place char_width) (length text)
