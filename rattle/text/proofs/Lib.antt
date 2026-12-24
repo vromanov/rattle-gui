@@ -3,10 +3,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, min, max
 from Rattle.text.crate.needs use encode-cast-rest-goal, encode-loop-character-preserved-goal, encode-returns-goal,
-  wrap-loop-start-preserved-goal, wrap-returns-goal, clipboard-returns-goal
-from Rattle.text.specs use Utf16, Wrap, WrapFuel, FitCapacity, SelectedText
+  wrap-loop-start-preserved-goal, wrap-returns-goal, clipboard-returns-goal, ime_insert-returns-clause-utf16-goal
+from Rattle.text.specs use Utf16, Wrap, WrapFuel, FitCapacity, SelectedText, ImeUtf16
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next
-from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_appends
 from Rattle.core.specs.Sequences.Slice use between
 from native.Nat use min-eq_left, min-eq_right, max-eq_left, max-eq_right
 from native.List use drop, drop-drop, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop, take
@@ -94,6 +94,11 @@ pub wrap_fuel_empty : (start capacity fuel : ℕ) → WrapFuel start [] capacity
 wrap_fuel_empty start capacity zero = grind
 wrap_fuel_empty start capacity (suc fuel) = grind
 
+pub utf16_append : (front back : List ℕ) → Utf16 (front ++ back) ≡ Utf16 front ++ Utf16 back
+unfolding Utf16
+utf16_append [] back = grind
+utf16_append (c ∷ front) back = grind (utf16_append front back)
+
 pub wrap-loop-start-preserved {𝓁} : wrap-loop-start-preserved-goal {𝓁}
 unfolding WrapFuel
 wrap-loop-start-preserved known =
@@ -134,3 +139,10 @@ clipboard-returns known =
           known.index.ensures.value, known.to_vec.ensures.value, known.requires)
     ]
   ]
+
+pub ime_insert-returns-clause-utf16 {𝓁} : ime_insert-returns-clause-utf16-goal {𝓁}
+unfolding ImeUtf16
+ime_insert-returns-clause-utf16 known = grind (default_tactic, utf16_append, equal_clones, equal_appends,
+  known.index.ensures.value, known.to_vec-out.ensures.value,
+  known.extend_from_slice.ensures.value, known.index-2.ensures.value,
+  known.extend_from_slice-2.ensures.value)

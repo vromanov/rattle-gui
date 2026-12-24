@@ -61,3 +61,12 @@ KeyAnchor key anchor caret len extend = cond extend anchor (KeyCaret key caret l
 -- The selected range, with the smaller endpoint first.
 abbrev pub SelectedText : List ℕ → ℕ → ℕ → List ℕ
 SelectedText text first second = between text (min first second) (max first second)
+
+-- IME commits scalars at the caret, without changing the text around them.
+abbrev pub ImeInsert : List ℕ → List ℕ → ℕ → List ℕ
+ImeInsert text committed caret = between text 0 caret ++ committed ++ drop caret text
+
+-- UTF-16 keeps the encoding of each part together, so no surrogate pair is cut.
+abbrev pub ImeUtf16 : List ℕ → List ℕ → ℕ → List ℕ → Type 0
+ImeUtf16 text committed caret result =
+  Utf16 result ≡ (Utf16 (between text 0 caret) ++ Utf16 committed) ++ Utf16 (drop caret text)

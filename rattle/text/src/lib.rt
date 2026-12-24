@@ -156,3 +156,16 @@ pub fn clipboard(text: &[u32], selection: Selection) -> Vec<u32>
     let high = if selection.anchor < selection.caret { selection.caret } else { selection.anchor };
     text[low..high].to_vec()
 }
+
+/// Inserts the scalars committed by an IME at the caret.
+/// Steps: one for each copied character. Memory: one copy of the resulting text.
+pub fn ime_insert(text: &[u32], caret: usize, committed: &[u32]) -> Vec<u32>
+    requires { (caret ≤ length text.now) × (specs.Unicode text.now) × (specs.Unicode committed.now) }
+    ensures { result ≡ specs.ImeInsert text.now committed.now caret }
+    ensures utf16 { specs.ImeUtf16 text.now committed.now caret result }
+{
+    let mut out = text[0..caret].to_vec();
+    out.extend_from_slice(committed);
+    out.extend_from_slice(&text[caret..]);
+    out
+}
