@@ -1,0 +1,310 @@
+#![targets("x86_64-windows")]
+
+//! Every function of Windows that the disk map calls. Nothing here decides anything, and nothing has a proof.
+//!
+//! What Windows lends has a type without `Drop`: `Search`, `Font`, `Paint` and `Canvas`. A program that forgets to give one back,
+//! or returns before it does, is refused by the compiler.
+
+use windows::{Function, Library, next_event, wide, window_procedure};
+
+pub use windows::Event;
+
+/// WIN32_FIND_DATAW.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Found {
+    pub attributes: u32,
+    times: [u32; 6],
+    pub size_high: u32,
+    pub size_low: u32,
+    reserved: [u32; 2],
+    pub name: [u16; 260],
+    short_name: [u16; 14],
+}
+
+impl Found {
+    pub fn new() -> Found {
+        Found {
+            attributes: 0,
+            times: [0; 6],
+            size_high: 0,
+            size_low: 0,
+            reserved: [0; 2],
+            name: [0; 260],
+            short_name: [0; 14],
+        }
+    }
+}
+
+/// A folder that is being listed.
+pub struct Search {
+    handle: usize,
+}
+
+/// Windows' functions for listing a folder. None of them writes to the disk.
+#[derive(Clone, Copy)]
+pub struct Files {
+    find_first: Function,
+    find_next: Function,
+    find_close: Function,
+    full_path: Function,
+}
+
+impl Files {
+    pub fn open() -> Files {
+        let kernel = Library::load("kernel32.dll").unwrap();
+        Files {
+            find_first: kernel.get("FindFirstFileExW"),
+            find_next: kernel.get("FindNextFileW"),
+            find_close: kernel.get("FindClose"),
+            full_path: kernel.get("GetFullPathNameW"),
+        }
+    }
+
+    /// Writes the whole path of `path`, which ends with a zero, and gives its length. A number of `out.len()` or more: it has no room.
+    pub fn full_path(&self, path: &[u16], out: &mut [u16]) -> usize {
+        unsafe { self.full_path.call(&[path.as_ptr() as usize, out.len(), out.as_mut_ptr() as usize, 0]) as u32 as usize }
+    }
+
+    /// Starts to list what fits `pattern`, which ends with a zero. Without short names, and with a large buffer.
+    pub fn first(&self, pattern: &[u16], found: &mut Found) -> Option<Search> {
+        let at = found as *mut Found as usize;
+        let handle = unsafe { self.find_first.call(&[pattern.as_ptr() as usize, 1, at, 0, 0, 2]) };
+        if handle == 0xffff_ffff_ffff_ffff { None } else { Some(Search { handle }) }
+    }
+
+    /// `false` if there is nothing more.
+    pub fn next(&self, search: &Search, found: &mut Found) -> bool {
+        let at = found as *mut Found as usize;
+        unsafe { self.find_next.call(&[search.handle, at]) as u32 != 0 }
+    }
+
+    pub fn close(&self, search: Search) {
+        let Search { handle } = search;
+        unsafe { self.find_close.call(&[handle]) };
+    }
+}
+
+pub struct Font {
+    handle: usize,
+}
+
+/// The right to paint the window, which Windows gives after `WM_PAINT`.
+pub struct Paint {
+    /// PAINTSTRUCT.
+    data: [usize; 9],
+    dc: usize,
+}
+
+/// A picture beside the screen. All is drawn there first, so nothing flickers.
+pub struct Canvas {
+    dc: usize,
+    bitmap: usize,
+    old_bitmap: usize,
+    old_font: usize,
+}
+
+/// The window, and Windows' functions for it.
+#[derive(Clone, Copy)]
+pub struct Screen {
+    get_message: Function,
+    translate_message: Function,
+    dispatch_message: Function,
+    begin_paint: Function,
+    end_paint: Function,
+    invalidate: Function,
+    client_rect: Function,
+    fill_rect: Function,
+    draw_text: Function,
+    set_timer: Function,
+    kill_timer: Function,
+    create_font: Function,
+    create_dc: Function,
+    create_bitmap: Function,
+    select: Function,
+    delete_object: Function,
+    delete_dc: Function,
+    copy: Function,
+    brush_colour: Function,
+    text_colour: Function,
+    back_mode: Function,
+    /// DC_BRUSH, whose colour is the drawing's. It belongs to Windows.
+    brush: usize,
+    window: usize,
+    pub dpi: u32,
+}
+
+impl Screen {
+    /// Opens a window with a dark title bar. `None` if Windows opens none.
+    pub fn open(title: &str) -> Option<Screen> {
+        let user = Library::load("user32.dll").unwrap();
+        let gdi = Library::load("gdi32.dll").unwrap();
+        let kernel = Library::load("kernel32.dll").unwrap();
+        let (class, title) = (wide("DiskMap"), wide(title));
+        unsafe {
+            if let Some(aware) = user.function("SetProcessDpiAwarenessContext") {
+                aware.call(&[0xffff_ffff_ffff_fffc]);
+            }
+            let instance = kernel.get("GetModuleHandleW").call(&[0]);
+            let cursor = user.get("LoadCursorW").call(&[0, 32512]);
+            // WNDCLASSW: style, procedure, extra bytes, instance, icon, cursor, background, menu, class name.
+            let class_data: [usize; 9] = [3, window_procedure(), 0, instance, 0, cursor, 0, 0, class.as_ptr() as usize];
+            user.get("RegisterClassW").call(&[class_data.as_ptr() as usize]);
+            let default = 0x80000000;
+            let window = user.get("CreateWindowExW").call(&[
+                0, class.as_ptr() as usize, title.as_ptr() as usize, 0x00cf0000,
+                default, default, 1280, 800, 0, 0, instance, 0,
+            ]);
+            if window == 0 {
+                return None;
+            }
+            // Older versions of Windows refuse this, and then the title bar stays light.
+            if let Some(dwm) = Library::load("dwmapi.dll") {
+                let dark: [u32; 1] = [1];
+                dwm.get("DwmSetWindowAttribute").call(&[window, 20, dark.as_ptr() as usize, 4]);
+            }
+            let dpi = match user.function("GetDpiForWindow") {
+                Some(function) => function.call(&[window]) as u32,
+                None => 96,
+            };
+            user.get("ShowWindow").call(&[window, 5]);
+            Some(Screen {
+                get_message: user.get("GetMessageW"),
+                translate_message: user.get("TranslateMessage"),
+                dispatch_message: user.get("DispatchMessageW"),
+                begin_paint: user.get("BeginPaint"),
+                end_paint: user.get("EndPaint"),
+                invalidate: user.get("InvalidateRect"),
+                client_rect: user.get("GetClientRect"),
+                fill_rect: user.get("FillRect"),
+                draw_text: user.get("DrawTextW"),
+                set_timer: user.get("SetTimer"),
+                kill_timer: user.get("KillTimer"),
+                create_font: gdi.get("CreateFontW"),
+                create_dc: gdi.get("CreateCompatibleDC"),
+                create_bitmap: gdi.get("CreateCompatibleBitmap"),
+                select: gdi.get("SelectObject"),
+                delete_object: gdi.get("DeleteObject"),
+                delete_dc: gdi.get("DeleteDC"),
+                copy: gdi.get("BitBlt"),
+                brush_colour: gdi.get("SetDCBrushColor"),
+                text_colour: gdi.get("SetTextColor"),
+                back_mode: gdi.get("SetBkMode"),
+                brush: gdi.get("GetStockObject").call(&[18]),
+                window,
+                dpi,
+            })
+        }
+    }
+
+    /// Segoe UI, whose letters are `pixels` high.
+    pub fn font(&self, pixels: u32) -> Font {
+        let face = wide("Segoe UI");
+        let height = 0 - pixels as i64;
+        Font {
+            handle: unsafe {
+                self.create_font.call(&[height as usize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr() as usize])
+            },
+        }
+    }
+
+    pub fn give_back_font(&self, font: Font) {
+        let Font { handle } = font;
+        unsafe { self.delete_object.call(&[handle]) };
+    }
+
+    /// The width and the height of the inside of the window.
+    pub fn size(&self) -> (u32, u32) {
+        let mut rect: [u32; 4] = [0; 4];
+        unsafe { self.client_rect.call(&[self.window, rect.as_mut_ptr() as usize]) };
+        (rect[2], rect[3])
+    }
+
+    /// Waits for a message and lets Windows handle it. `false` when the window is gone.
+    pub fn wait(&self) -> bool {
+        let mut message: [usize; 6] = [0; 6];
+        let at = message.as_mut_ptr() as usize;
+        let got = unsafe { self.get_message.call(&[at, 0, 0, 0]) as u32 };
+        if got == 0 || got == 0xffff_ffff {
+            return false;
+        }
+        unsafe {
+            self.translate_message.call(&[at]);
+            self.dispatch_message.call(&[at]);
+        }
+        true
+    }
+
+    /// The oldest event that a message caused.
+    pub fn event(&self) -> Option<Event> {
+        next_event()
+    }
+
+    /// `WM_TIMER` comes each `milliseconds`.
+    pub fn start_timer(&self, milliseconds: u32) {
+        unsafe { self.set_timer.call(&[self.window, 1, milliseconds as usize, 0]) };
+    }
+
+    pub fn stop_timer(&self) {
+        unsafe { self.kill_timer.call(&[self.window, 1]) };
+    }
+
+    /// Asks for `WM_PAINT`.
+    pub fn repaint(&self) {
+        unsafe { self.invalidate.call(&[self.window, 0, 0]) };
+    }
+
+    pub fn begin(&self) -> Paint {
+        let mut data: [usize; 9] = [0; 9];
+        let dc = unsafe { self.begin_paint.call(&[self.window, data.as_mut_ptr() as usize]) };
+        Paint { data, dc }
+    }
+
+    pub fn end(&self, paint: Paint) {
+        let Paint { data, dc: _ } = paint;
+        unsafe { self.end_paint.call(&[self.window, data.as_ptr() as usize]) };
+    }
+
+    pub fn canvas(&self, paint: &Paint, width: u32, height: u32, font: &Font) -> Canvas {
+        unsafe {
+            let dc = self.create_dc.call(&[paint.dc]);
+            let bitmap = self.create_bitmap.call(&[paint.dc, width as usize, height as usize]);
+            let old_bitmap = self.select.call(&[dc, bitmap]);
+            let old_font = self.select.call(&[dc, font.handle]);
+            self.back_mode.call(&[dc, 1]);
+            Canvas { dc, bitmap, old_bitmap, old_font }
+        }
+    }
+
+    /// Shows the canvas in the window.
+    pub fn show(&self, paint: &Paint, canvas: &Canvas, width: u32, height: u32) {
+        unsafe { self.copy.call(&[paint.dc, 0, 0, width as usize, height as usize, canvas.dc, 0, 0, 0x00cc0020]) };
+    }
+
+    pub fn give_back_canvas(&self, canvas: Canvas) {
+        let Canvas { dc, bitmap, old_bitmap, old_font } = canvas;
+        unsafe {
+            self.select.call(&[dc, old_font]);
+            self.select.call(&[dc, old_bitmap]);
+            self.delete_object.call(&[bitmap]);
+            self.delete_dc.call(&[dc]);
+        }
+    }
+
+    /// Fills `[left, top, right, bottom]`.
+    pub fn fill(&self, canvas: &Canvas, area: &[u32; 4], colour: u32) {
+        unsafe {
+            self.brush_colour.call(&[canvas.dc, colour as usize]);
+            self.fill_rect.call(&[canvas.dc, area.as_ptr() as usize, self.brush]);
+        }
+    }
+
+    /// Writes one line. `place` has the flags of `DrawTextW`.
+    pub fn write(&self, canvas: &Canvas, area: &[u32; 4], text: &[u16], font: &Font, colour: u32, place: u32) {
+        unsafe {
+            self.select.call(&[canvas.dc, font.handle]);
+            self.text_colour.call(&[canvas.dc, colour as usize]);
+            self.draw_text.call(&[canvas.dc, text.as_ptr() as usize, text.len(), area.as_ptr() as usize, place as usize]);
+        }
+    }
+}
