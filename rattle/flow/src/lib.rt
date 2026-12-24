@@ -4,7 +4,7 @@
 //! General layout: rows and columns, margins, gaps, minimum sizes and weighted shares.
 //! Nodes stand before their children. The first node is the root.
 
-use layout::Rect;
+use layout::{share, Rect};
 
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.layout.types use Rect as LayoutRect };
@@ -74,5 +74,65 @@ fn inner(node: &Node, outer: Rect) -> Rect
         y: outer.y + my,
         width: outer.width - 2 * mx,
         height: outer.height - 2 * my,
+    }
+}
+
+/// The smallest size on the main axis.
+fn min_main(direction: Direction, node: &Node) -> u32
+    ensures { result ≡ specs.MinMain direction node.now }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match direction {
+        Direction::Row => node.min_width,
+        Direction::Column => node.min_height,
+    }
+}
+
+/// The length of the main axis.
+fn main_size(direction: Direction, rect: Rect) -> u32
+    ensures { result ≡ specs.Main direction rect }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match direction {
+        Direction::Row => rect.width,
+        Direction::Column => rect.height,
+    }
+}
+
+/// The part of `extra` that one weight gets. Zero total weight gives nothing.
+fn weighted_share(extra: u32, weight: u64, total: u64) -> u32
+    requires { weight ≤ total }
+    ensures { result ≤ extra }
+    ensures exact { result ≡ specs.weighted extra weight total }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if total == 0 {
+        return 0;
+    }
+    share(extra, weight as u128, (total - weight) as u128)
+}
+
+/// Puts a rectangle at `offset` on the main axis of `inner`.
+fn place_at(direction: Direction, inner: Rect, offset: u64, size: u64) -> Rect
+    requires {
+        specs.Fits inner × offset + size ≤ specs.Main direction inner
+        × offset < 2 ^ 32 × size < 2 ^ 32
+    }
+    ensures { specs.AtResult direction inner offset size result }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    match direction {
+        Direction::Row => Rect {
+            x: (inner.x as u64 + offset) as u32,
+            y: inner.y,
+            width: size as u32,
+            height: inner.height,
+        },
+        Direction::Column => Rect {
+            x: inner.x,
+            y: (inner.y as u64 + offset) as u32,
+            width: inner.width,
+            height: size as u32,
+        },
     }
 }

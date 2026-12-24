@@ -1,8 +1,10 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
+from RattleGenerated.Prelude use cond, ltb, ⊤
+from Rattle.layout.specs use AllApart, Kept, Within, share_of
 from Rattle.layout.types use Rect
-from Rattle.flow.types use Direction, Node, Overflow, Placement
-from native.List use get_elem?, length
-from std.List use List
+from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -27,3 +29,91 @@ Inner node outer inner =
   × inner.y ≡ outer.y + min node.margin (outer.height / 2)
   × inner.width ≡ outer.width - 2 * min node.margin (outer.width / 2)
   × inner.height ≡ outer.height - 2 * min node.margin (outer.height / 2)
+
+-- The main axis of a direction.
+abbrev pub Main : Direction → Rect → ℕ
+Main Row r = r.width
+Main Column r = r.height
+
+abbrev pub MinMain : Direction → Node → ℕ
+MinMain Row node = node.min_width
+MinMain Column node = node.min_height
+
+abbrev pub sum_min : Direction → List Node → ℕ
+sum_min _ [] = 0
+sum_min dir (node ∷ rest) = MinMain dir node + sum_min dir rest
+
+abbrev pub sum_weight : List Node → ℕ
+sum_weight [] = 0
+sum_weight (node ∷ rest) = node.weight + sum_weight rest
+
+abbrev pub gaps : ℕ → ℕ → ℕ
+gaps gap count = gap * (count - 1)
+
+-- A zero total weight gives no extra space. Otherwise this is the proved layout share.
+abbrev pub weighted : ℕ → ℕ → ℕ → ℕ
+weighted _ _ zero = 0
+weighted extra weight (suc total) = share_of extra weight (suc total - weight)
+
+abbrev pub minimum_shares : Direction → List Node → ℕ → ℕ → List ℕ
+minimum_shares _ [] _ _ = []
+minimum_shares dir (node ∷ rest) extra total =
+  (MinMain dir node + weighted extra node.weight total) ∷
+    minimum_shares dir rest extra (total - node.weight)
+
+abbrev pub short_sizes : Direction → List Node → ℕ → List ℕ
+short_sizes _ [] _ = []
+short_sizes dir (node ∷ rest) available =
+  min (MinMain dir node) available ∷
+    short_sizes dir rest (available - min (MinMain dir node) available)
+
+-- The sizes before layout. If the minimums fit, the rest is shared by weight.
+abbrev pub ExpectedSizes : Direction → List Node → ℕ → ℕ → ℕ → List ℕ
+ExpectedSizes dir children usable total_min total_weight =
+  cond (ltb usable total_min)
+    (short_sizes dir children usable)
+    (minimum_shares dir children (usable - total_min) total_weight)
+
+-- Where one child stands inside its group.
+abbrev pub At : Direction → Rect → ℕ → ℕ → Rect
+At Row inner offset size = record { x = inner.x + offset; y = inner.y; width = size; height = inner.height }
+At Column inner offset size = record { x = inner.x; y = inner.y + offset; width = inner.width; height = size }
+
+abbrev pub AtResult : Direction → Rect → ℕ → ℕ → Rect → Type 0
+AtResult dir inner offset size result = result ≡ At dir inner offset size
+
+-- One size and one placement for each child, in order.
+abbrev pub Laid : Node → Rect → List ℕ → List Placement → ℕ → Type 0
+Laid _ _ [] [] _ = ⊤
+Laid parent inner (size ∷ sizes) (placement ∷ rest) offset =
+  placement.rect ≡ At parent.direction inner offset size
+  × Laid parent inner sizes rest (offset + size + parent.gap)
+Laid _ _ _ _ _ = ⊥
+
+abbrev pub Rects : List Placement → List Rect
+Rects [] = []
+Rects (placement ∷ rest) = placement.rect ∷ Rects rest
+
+abbrev pub InsideList : List Node → Rect → List Placement → Type 0
+InsideList [] _ _ = ⊤
+InsideList (_ ∷ children) inner (placement ∷ rest) =
+  Within inner placement.rect × InsideList children inner rest
+InsideList _ _ _ = ⊥
+
+-- The whole direct-children layout: exact shares, no overlap, and nothing outside.
+abbrev pub ChildrenLayout : Node → List Node → Rect → List Placement → Type 0
+ChildrenLayout parent children inner out =
+  (sizes : List ℕ) →
+    ExpectedSizes parent.direction children
+      (Main parent.direction inner - gaps parent.gap (length children))
+      (sum_min parent.direction children) (sum_weight children) ≡ sizes
+    × Laid parent inner sizes out 0
+    × AllApart (Rects out)
+    × InsideList children inner out
+
+-- The direct children and their places in a flat tree.
+abbrev pub ChildrenOf : List Node → Node → List Node
+ChildrenOf nodes parent = take parent.child_count (drop parent.first_child nodes)
+
+abbrev pub PlacementsOf : List Placement → Node → List Placement
+PlacementsOf out parent = take parent.child_count (drop parent.first_child out)
