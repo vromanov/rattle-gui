@@ -1,9 +1,9 @@
 -- Two halves that are cut up make a whole that is cut up.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
-from Rattle.layout.specs use Added, AllApart, Apart, Cuts, Fair, Tiled, Within, areas
+from Rattle.layout.specs use Added, AllApart, Apart, Cuts, Fair, Kept, Tiled, Within, areas
 from Rattle.layout.types use Rect
-from native.List use get_elem?, length
+from native.List use drop, drop-drop, get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -160,3 +160,15 @@ retiled f g same (Tiled.stacked low middle high area height top bottom above bel
   Tiled.stacked low middle high area height top bottom above below
     (fair_same area.height height (omega (at_low, at_middle)) (omega (at_middle, at_high)) fair)
     (retiled f g (λ i small. same i omega) first) (retiled f g same second)
+
+-- What is kept after the first `n` items is also kept after more of them.
+pub kept_more : {A : Type 0} (n m : ℕ) (old new : List A) → n ≤ m → Kept n old new → Kept m old new
+kept_more n m old new order kept =
+  let there : n + (m - n) ≡ m = omega in (
+    kept.0,
+    ap (λ it. drop it new) (sym there) ∙ sym (drop-drop (m - n) n new) ∙ ap (drop (m - n)) kept.1
+      ∙ drop-drop (m - n) n old ∙ ap (λ it. drop it old) there
+  )
+
+pub kept_twice : {A : Type 0} (n : ℕ) (old mid new : List A) → Kept n old mid → Kept n mid new → Kept n old new
+kept_twice n old mid new first second = (second.0 ∙ first.0, second.1 ∙ first.1)

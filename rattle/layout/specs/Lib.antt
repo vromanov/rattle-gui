@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.types use Rect
-from native.List use get_elem?, get_or, length
+from native.List use drop, get_elem?, get_or, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -78,6 +78,14 @@ Added sum low high area old new =
   × (length made ≡ high - low)
   × (Cuts area made)
   × Tiled sum low high area made
+
+-- The part of the buffer `out` that has the rectangles of `sizes`.
+abbrev pub used : List ℕ → List Rect → List Rect
+used sizes out = take (length sizes) out
+
+-- The buffer has the same length, and all after its first `n` items stayed as it was.
+abbrev pub Kept : {A : Type 0} → ℕ → List A → List A → Type 0
+Kept n old new = (length new ≡ length old) × (drop n new ≡ drop n old)
 
 abbrev pub Ascending : List ℕ → Type 0
 Ascending xs = (i j x y : ℕ) → i ≤ j → get_elem? xs i ≡ some x → get_elem? xs j ≡ some y → x ≤ y

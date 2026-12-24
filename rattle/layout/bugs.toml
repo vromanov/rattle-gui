@@ -67,5 +67,29 @@ new = "x - rect.x <= rect.width"
 [[bug]]
 name = "find_allocates"
 meaning = "each click copies the whole list"
-old = "    let mut i = 0;"
-new = "    let _copy = rects.to_vec();\n    let mut i = 0;"
+old = "    let mut i = 0;\n    while i < rects.len() {"
+new = "    let _copy = rects.to_vec();\n    let mut i = 0;\n    while i < rects.len() {"
+
+[[bug]]
+name = "tile_into_allocates"
+meaning = "each layout copies the sizes to the heap"
+old = "    let mut sum: u128 = 0;"
+new = "    let _copy = sizes.to_vec();\n    let mut sum: u128 = 0;"
+
+[[bug]]
+name = "cut_is_linear"
+meaning = "the search gives the same answer, but looks at one sum after the other"
+old = "let middle = first + (last - first) / 2;"
+new = "let middle = first;"
+
+[[bug]]
+name = "sums_written_past_the_end"
+meaning = "the first item after the needed sums is cleared"
+old = "    sums[0] = sum;"
+new = "    sums[0] = sum;\n    if sizes.len() + 1 < sums.len() {\n        sums[sizes.len() + 1] = 0;\n    }"
+
+[[bug]]
+name = "out_written_past_the_end"
+meaning = "the first place after the rectangles gets one too"
+old = "        out[low] = area;"
+new = "        out[low] = area;\n        if high < out.len() {\n            out[high] = area;\n        }"
