@@ -86,6 +86,21 @@ impl Field {
         self.caret = if position < end { position } else { end };
     }
 
+    /// Puts the caret where a click `offset` from the start of the field falls, when each character takes
+    /// `char_width` of the place. The edge gives the width, so the core stays pure.
+    /// A position behind the text means its end.
+    /// Steps: constant.
+    /// Memory: none.
+    pub fn place(&mut self, offset: usize, char_width: usize)
+        requires { 0 < char_width }
+        ensures placed { self.new.caret ≡ min (offset / char_width) (length self.old.text) }
+        ensures same_text { self.new.text ≡ self.old.text }
+        ensures same_kind { (self.new.password ≡ self.old.password) × (self.new.limit ≡ self.old.limit) }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.move_to(offset / char_width);
+    }
+
     /// Where the caret stands, from 0 to the length.
     /// Steps: constant.
     /// Memory: none.

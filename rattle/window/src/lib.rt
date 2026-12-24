@@ -3,7 +3,7 @@
 
 //! A whole window: what it shows, where the focus is, and what an event does. The renderer and Windows stay outside.
 
-use scene::{Command, Scene};
+use scene::{Command, Node, Scene};
 
 ghost { from Rattle.scene.specs use Active, Draws, IsAt, Seen };
 ghost { from Rattle.scene.types use Command as Drawn, Node as Item };
@@ -146,6 +146,31 @@ impl Window {
         let redraw = !is_same(self.focus, next);
         self.focus = next;
         Answer { pressed: None, redraw }
+    }
+
+    /// The element with the focus, or nothing.
+    pub fn focus(&self) -> Option<usize>
+        ensures { result ≡ self.now.focus }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.focus
+    }
+
+    /// How many elements the window has. The number never changes after `new`.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.elements.nodes }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.elements.len()
+    }
+
+    /// The element at `i`, as it is now.
+    pub fn node(&self, i: usize) -> Node
+        requires { i < length self.now.elements.nodes }
+        ensures { item_at self.now.elements.nodes i ≡ Some result }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.elements.node(i)
     }
 
     /// Shows or hides an element, and with it everything inside it. It says whether something changed.
