@@ -14,7 +14,7 @@ pub struct Rect {
 }
 
 /// The part of `length` that `part` out of `part + rest` gets.
-fn share(length: u32, part: u128, rest: u128) -> u32
+pub fn share(length: u32, part: u128, rest: u128) -> u32
     requires { part + rest < 2 ^ 128 }
     ensures { result ≤ length }
     ensures is { result ≡ specs.share_of length part rest }
