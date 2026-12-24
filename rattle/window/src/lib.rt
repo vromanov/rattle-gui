@@ -105,6 +105,7 @@ impl Window {
         ensures gets_focus { (i : ℕ) → result.pressed ≡ Some i → self.new.focus ≡ Some i }
         ensures same_elements { self.new.elements ≡ self.old.elements }
         ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures none_unchanged { result.pressed ≡ None → self.new ≡ self.old }
         ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
