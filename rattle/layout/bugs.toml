@@ -33,20 +33,20 @@ new = "            last = middle;"
 [[bug]]
 name = "right_overlaps"
 meaning = "the right half lies on the left one"
-old = "x: area.x + width, y: area.y, width: area.width - width,"
-new = "x: area.x, y: area.y, width: area.width - width,"
+old = "let right = Rect { x: area.x + width,"
+new = "let right = Rect { x: area.x,"
 
 [[bug]]
 name = "right_sticks_out"
 meaning = "the right half leaves the window"
-old = "width: area.width - width, height: area.height }"
-new = "width: area.width, height: area.height }"
+old = "let right = Rect { x: area.x + width, y: area.y, width: area.width - width,"
+new = "let right = Rect { x: area.x + width, y: area.y, width: area.width,"
 
 [[bug]]
 name = "gap_of_a_pixel"
 meaning = "one row of pixels belongs to nothing"
-old = "height: area.height - height }"
-new = "height: (area.height - height).saturating_sub(1) }"
+old = "let bottom = Rect { x: area.x, y: area.y + height, width: area.width, height: area.height - height }"
+new = "let bottom = Rect { x: area.x, y: area.y + height, width: area.width, height: (area.height - height).saturating_sub(1) }"
 
 [[bug]]
 name = "halves_swapped"
@@ -93,3 +93,39 @@ name = "out_written_past_the_end"
 meaning = "the first place after the rectangles gets one too"
 old = "        out[low] = area;"
 new = "        out[low] = area;\n        if high < out.len() {\n            out[high] = area;\n        }"
+
+[[bug]]
+name = "empty_items_cut_one_by_one"
+meaning = "items of size 0 lose one at a time instead of half, so the tree is as deep as there are items"
+old = "at: low + (high - low) / 2, looks: 0"
+new = "at: low + 1, looks: 0"
+
+[[bug]]
+name = "down_edge"
+meaning = "a point on the first pixel of the right half goes to the left one"
+old = "if x - area.x < width {"
+new = "if x - area.x <= width {"
+
+[[bug]]
+name = "down_finds_nothing"
+meaning = "the lazy answer: no item is ever under the mouse"
+old = "    Some(descend(&sums[..count + 1], Rect { x: 0, y: 0, width, height }, x, y).item)"
+new = "    None"
+
+[[bug]]
+name = "down_cuts_elsewhere"
+meaning = "the search halves the number of items, where the layout halves their weight"
+old = "let middle = cut(sums, low, high).at;\n        let part"
+new = "let middle = low + (high - low) / 2;\n        let part"
+
+[[bug]]
+name = "down_takes_two_steps"
+meaning = "each cut costs two steps"
+old = "        cuts += 1;"
+new = "        cuts += 2;"
+
+[[bug]]
+name = "down_allocates"
+meaning = "each move of the mouse copies the sums to the heap"
+old = "    let mut area = window;"
+new = "    let _copy = sums.to_vec();\n    let mut area = window;"

@@ -2,8 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.layout.crate.given use cut-given, find-given, tile_into-given
-from Rattle.layout.specs use Has, Kept, sum_to
+from Rattle.layout.crate.given use cut-given, descend-given, find-given, tile_with_sums-given
+from Rattle.layout.specs use Down, Has, Kept, sum_to
 from Rattle.layout.types use Rect
 from RattleOwnership.References use MutValue, RefValue
 from native.List use get_elem?, length
@@ -27,8 +27,8 @@ abbrev pub place-size : RefValue (List ℕ) → ℕ → ℕ → Rect → MutValu
 place-size _ low high _ _ = high - low
 
 -- `sums` has the sum of each beginning of the sizes up to the first `i`, and what comes after its needed room is untouched.
-abbrev pub tile_into {𝓁} : tile_into-given {𝓁, _}
-tile_into = record {
+abbrev pub tile_with_sums {𝓁} : tile_with_sums-given {𝓁, _}
+tile_with_sums = record {
   loop-i = λ now.
     (now.i ≤ length now.sizes.now)
     × (now.sum ≡ sum_to now.sizes.now now.i)
@@ -43,4 +43,11 @@ abbrev pub find {𝓁} : find-given {𝓁, _}
 find = record {
   loop-i = λ now. (j : ℕ) (r : Rect) → j < now.i → get_elem? now.rects.now j ≡ some r → Has r now.x now.y → ⊥;
   loop-i-measure = λ now. length now.rects - now.i;
+}
+
+-- The point stays in the area of the items from `low` to `high`, and that is where these items are in any such list.
+abbrev pub descend {𝓁} : descend-given {𝓁, _}
+descend = record {
+  loop-high = λ now. Down now.sums.now now.window now.x now.y now.cuts now.low now.high now.area;
+  loop-high-measure = λ now. now.high - now.low;
 }

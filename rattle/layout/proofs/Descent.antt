@@ -1,0 +1,475 @@
+-- Going down the tree of cuts comes to the item whose rectangle has the point, after few cuts.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.layout.crate.proofs.Geometry use laid_count, laid_cuts
+from Rattle.layout.crate.proofs.Sums use at_is, found_at
+from Rattle.layout.specs use AllApart, CutAt, Down, Halved, Has, Inside, Laid, LaidOut, Rising, Within, at, bottom_of, left_of, right_of, share_of, top_of, total,
+  window
+from Rattle.layout.types use Rect
+from native.List use get_elem?, length, length-take_of_le, take
+from native.Nat use mul-le-mul
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+not_before : (sum : ℕ → ℕ) (low high one two : ℕ) → CutAt sum low high one → CutAt sum low high two → one < two → ⊥
+not_before sum low high one two first second less =
+  let cases : (sum low < sum high) ⊎ (sum high ≤ sum low) = omega in elim cases [
+    | inl weighs ↦ absurd (omega (second.3 weighs one first.0 less, first.4 weighs (omega (less, second.1))))
+    | inr nothing ↦ absurd (omega (first.2 nothing, second.2 nothing, less))
+  ]
+
+-- There is only one place to cut.
+pub cut_unique : (sum : ℕ → ℕ) (low high one two : ℕ) → CutAt sum low high one → CutAt sum low high two → one ≡ two
+cut_unique sum low high one two first second =
+  let cases : (one ≡ two) ⊎ ((one < two) ⊎ (two < one)) = omega in elim cases [
+    | inl same ↦ same
+    | inr (inl less) ↦ absurd (not_before sum low high one two first second less)
+    | inr (inr more) ↦ absurd (not_before sum low high two one second first more)
+  ]
+
+cut_same : (f g : ℕ → ℕ) (low high middle : ℕ) → ((i : ℕ) → i ≤ high → f i ≡ g i)
+  → CutAt f low high middle → CutAt g low high middle
+cut_same f g low high middle same cut =
+  let at_low = same low (omega (cut.0, cut.1)) in
+  let at_high = same high omega in
+  let at_middle = same middle (omega cut.1) in (
+    cut.0,
+    cut.1,
+    (λ nothing. cut.2 (omega (nothing, at_low, at_high))),
+    (λ weighs i above below. omega (cut.3 (omega (weighs, at_low, at_high)) i above below, same i (omega (below, cut.1)), at_low, at_high)),
+    (λ weighs short. omega (cut.4 (omega (weighs, at_low, at_high)) short, at_middle, at_low, at_high))
+  )
+
+share_same : (whole : ℕ) {front front' back back' : ℕ} → front ≡ front' → back ≡ back'
+  → share_of whole front back ≡ share_of whole front' back'
+share_same whole {front} {front'} {back} {back'} is_front is_back =
+  ap (λ it. share_of whole it back) is_front ∙ ap (λ it. share_of whole front' it) is_back
+
+-- Sums that agree up to the last item cut an area up in the same way.
+pub relaid : (f g : ℕ → ℕ) {low high : ℕ} {area : Rect} {rects : List Rect}
+  → ((i : ℕ) → i ≤ high → f i ≡ g i) → Laid f low high area rects → Laid g low high area rects
+relaid f g same (Laid.one low area) = Laid.one low area
+relaid f g same (Laid.beside low middle high area left right cut wide first second) =
+  let at_low = same low (omega (cut.0, cut.1)) in
+  let at_middle = same middle (omega cut.1) in
+  let at_high = same high omega in
+  let share : share_of area.width (f middle - f low) (f high - f middle)
+      ≡ share_of area.width (g middle - g low) (g high - g middle) =
+    let front : f middle - f low ≡ g middle - g low = omega (at_low, at_middle) in
+    let back : f high - f middle ≡ g high - g middle = omega (at_middle, at_high) in
+    share_same area.width front back in
+  Laid.beside low middle high area left right (cut_same f g low high middle same cut) wide
+    (subst (λ it. Laid g low middle (left_of area it) left) share
+      (relaid f g (λ i small. same i (omega (small, cut.1))) first))
+    (subst (λ it. Laid g middle high (right_of area it) right) share (relaid f g same second))
+relaid f g same (Laid.stacked low middle high area top bottom cut tall first second) =
+  let at_low = same low (omega (cut.0, cut.1)) in
+  let at_middle = same middle (omega cut.1) in
+  let at_high = same high omega in
+  let share : share_of area.height (f middle - f low) (f high - f middle)
+      ≡ share_of area.height (g middle - g low) (g high - g middle) =
+    let front : f middle - f low ≡ g middle - g low = omega (at_low, at_middle) in
+    let back : f high - f middle ≡ g high - g middle = omega (at_middle, at_high) in
+    share_same area.height front back in
+  Laid.stacked low middle high area top bottom (cut_same f g low high middle same cut) tall
+    (subst (λ it. Laid g low middle (top_of area it) top) share
+      (relaid f g (λ i small. same i (omega (small, cut.1))) first))
+    (subst (λ it. Laid g middle high (bottom_of area it) bottom) share (relaid f g same second))
+
+-- What a list has that is cut at `middle`: the rectangles of the first items, and then those of the others.
+abbrev Split : (ℕ → ℕ) → (low middle high : ℕ) → Rect → Rect → List Rect → Type 0
+Split sum low middle high one two part =
+  (front back : List Rect) × (Laid sum low middle one front) × (Laid sum middle high two back) × (part ≡ front ++ back)
+
+abbrev share_at : (ℕ → ℕ) → (whole low middle high : ℕ) → ℕ
+share_at sum whole low middle high = share_of whole (sum middle - sum low) (sum high - sum middle)
+
+split_beside : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {part : List Rect} (middle : ℕ) → Laid sum low high area part
+  → CutAt sum low high middle → area.height ≤ area.width
+  → Split sum low middle high (left_of area (share_at sum area.width low middle high))
+      (right_of area (share_at sum area.width low middle high)) part
+split_beside middle (Laid.one low area) cut wide = absurd (omega (cut.0, cut.1))
+split_beside {sum} middle (Laid.beside low other high area left right cut' _ first second) cut wide =
+  subst (λ it. Split sum low it high (left_of area (share_at sum area.width low it high))
+      (right_of area (share_at sum area.width low it high)) (left ++ right))
+    (cut_unique sum low high other middle cut' cut) (left, right, first, second, refl)
+split_beside middle (Laid.stacked low other high area top bottom cut' tall first second) cut wide = absurd (omega (tall, wide))
+
+split_stacked : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {part : List Rect} (middle : ℕ) → Laid sum low high area part
+  → CutAt sum low high middle → area.width < area.height
+  → Split sum low middle high (top_of area (share_at sum area.height low middle high))
+      (bottom_of area (share_at sum area.height low middle high)) part
+split_stacked middle (Laid.one low area) cut tall = absurd (omega (cut.0, cut.1))
+split_stacked middle (Laid.beside low other high area left right cut' wide first second) cut tall = absurd (omega (tall, wide))
+split_stacked {sum} middle (Laid.stacked low other high area top bottom cut' _ first second) cut tall =
+  subst (λ it. Split sum low it high (top_of area (share_at sum area.height low it high))
+      (bottom_of area (share_at sum area.height low it high)) (top ++ bottom))
+    (cut_unique sum low high other middle cut' cut) (top, bottom, first, second, refl)
+
+in_front : (sum : ℕ → ℕ) (low middle high : ℕ) (one two : Rect) (part rects : List Rect)
+  → Split sum low middle high one two part
+  → ((i : ℕ) (r : Rect) → get_elem? part i ≡ some r → get_elem? rects (low + i) ≡ some r) → Inside sum low middle one rects
+in_front sum low middle high one two part rects (front, back, first, second, is_part) there = (
+    front,
+    first,
+    (λ i r found. there i r
+      (ap (λ it. get_elem? it i) is_part ∙ at_front front back i (at_bound front i found) ∙ found))
+  )
+
+in_back : (sum : ℕ → ℕ) (low middle high : ℕ) (one two : Rect) (part rects : List Rect) → low < middle
+  → Split sum low middle high one two part
+  → ((i : ℕ) (r : Rect) → get_elem? part i ≡ some r → get_elem? rects (low + i) ≡ some r) → Inside sum middle high two rects
+in_back sum low middle high one two part rects above (front, back, first, second, is_part) there = (
+    back,
+    second,
+    (λ i r found.
+      let sits : middle + i ≡ low + (length front + i) = omega (laid_count first, above) in
+      ap (get_elem? rects) sits ∙ there (length front + i) r
+        (ap (λ it. get_elem? it (length front + i)) is_part ∙ at_back front back (length front + i) i omega ∙ found))
+  )
+
+-- One step down, to each of the four parts.
+pub to_left : (sum : ℕ → ℕ) (low middle high one : ℕ) (area : Rect) (rects : List Rect) → CutAt sum low high middle
+  → area.height ≤ area.width → one ≡ share_of area.width (sum middle - sum low) (sum high - sum middle)
+  → Inside sum low high area rects → Inside sum low middle (left_of area one) rects
+to_left sum low middle high one area rects cut wide is_one (part, laid, there) =
+  subst (λ it. Inside sum low middle (left_of area it) rects) (sym is_one)
+    (in_front sum low middle high _ _ part rects (split_beside middle laid cut wide) there)
+
+pub to_right : (sum : ℕ → ℕ) (low middle high one : ℕ) (area : Rect) (rects : List Rect) → CutAt sum low high middle
+  → area.height ≤ area.width → one ≡ share_of area.width (sum middle - sum low) (sum high - sum middle)
+  → Inside sum low high area rects → Inside sum middle high (right_of area one) rects
+to_right sum low middle high one area rects cut wide is_one (part, laid, there) =
+  subst (λ it. Inside sum middle high (right_of area it) rects) (sym is_one)
+    (in_back sum low middle high _ _ part rects cut.0 (split_beside middle laid cut wide) there)
+
+pub to_top : (sum : ℕ → ℕ) (low middle high one : ℕ) (area : Rect) (rects : List Rect) → CutAt sum low high middle
+  → area.width < area.height → one ≡ share_of area.height (sum middle - sum low) (sum high - sum middle)
+  → Inside sum low high area rects → Inside sum low middle (top_of area one) rects
+to_top sum low middle high one area rects cut tall is_one (part, laid, there) =
+  subst (λ it. Inside sum low middle (top_of area it) rects) (sym is_one)
+    (in_front sum low middle high _ _ part rects (split_stacked middle laid cut tall) there)
+
+pub to_bottom : (sum : ℕ → ℕ) (low middle high one : ℕ) (area : Rect) (rects : List Rect) → CutAt sum low high middle
+  → area.width < area.height → one ≡ share_of area.height (sum middle - sum low) (sum high - sum middle)
+  → Inside sum low high area rects → Inside sum middle high (bottom_of area one) rects
+to_bottom sum low middle high one area rects cut tall is_one (part, laid, there) =
+  subst (λ it. Inside sum middle high (bottom_of area it) rects) (sym is_one)
+    (in_back sum low middle high _ _ part rects cut.0 (split_stacked middle laid cut tall) there)
+
+-- One item is left, and the whole area is its rectangle.
+pub arrived : (sum : ℕ → ℕ) (low high : ℕ) (area : Rect) (rects : List Rect) → high ≡ suc low
+  → Inside sum low high area rects → get_elem? rects low ≡ some area
+arrived sum low high area rects next (part, laid, there) = only_one laid next there
+  where
+    only_one : {low high : ℕ} {area : Rect} {part : List Rect} → Laid sum low high area part → high ≡ suc low
+      → ((i : ℕ) (r : Rect) → get_elem? part i ≡ some r → get_elem? rects (low + i) ≡ some r)
+      → get_elem? rects low ≡ some area
+    only_one (Laid.one low area) next there =
+      let here : low ≡ low + 0 = omega in ap (get_elem? rects) here ∙ there 0 area refl
+    only_one (Laid.beside low middle high area left right cut wide first second) next there = absurd (omega (cut.0, cut.1, next))
+    only_one (Laid.stacked low middle high area top bottom cut tall first second) next there = absurd (omega (cut.0, cut.1, next))
+
+-- ---- The number of cuts, where no item weighs nothing
+
+pub rises : (sums : List ℕ) → Rising sums → (i j : ℕ) → i < j → j < length sums → at sums i < at sums j
+rises sums rising i zero less inside = absurd omega
+rises sums rising i (suc j) less inside =
+  let step : at sums j < at sums (suc j) =
+    let next : j + 1 ≡ suc j = omega in subst (λ it. at sums j < at sums it) next (rising j (omega inside)) in
+  let cases : (i ≡ j) ⊎ (i < j) = omega in elim cases [
+    | inl same ↦ subst (λ it. at sums it < at sums (suc j)) (sym same) step
+    | inr before ↦ omega (rises sums rising i j before (omega inside), step)
+  ]
+
+swap_two : (a b : ℕ) → 2 * (a * b) ≡ a * (2 * b)
+swap_two a b = grind
+
+-- The first part weighs no more than the range without its last item, and without its own last item under half.
+less_left : (low high last middle before : ℕ) → low < last → last < high → middle ≤ last → low ≤ before
+  → (before ≡ low) ⊎ (before < low + (high - low) / 2)
+  → 2 * ((middle - low) * (before - low)) ≤ (high - low) * (last - low)
+less_left low high last middle before a b c d e =
+  let half : 2 * (before - low) ≤ high - low = elim e [ | inl same ↦ omega (same, a, b) | inr under ↦ omega (under, a, b) ] in
+  let fewer : middle - low ≤ last - low = omega in
+  let both : (middle - low) * (2 * (before - low)) ≤ (last - low) * (high - low) = mul-le-mul fewer half in
+  grind (both, swap_two (middle - low) (before - low))
+
+odd : (half rest more : ℕ) → rest + more ≡ half → 2 * ((half + 1) * rest) ≤ (2 * half + 1) * (rest + half)
+odd half rest more is = subst (λ it. 2 * ((it + 1) * rest) ≤ (2 * it + 1) * (rest + it)) is (expand rest more)
+  where
+    expand : (r m : ℕ) → 2 * (((r + m) + 1) * r) ≤ (2 * (r + m) + 1) * (r + (r + m))
+    expand r m = grind
+
+-- The second part weighs at most half, rounded up.
+less_right : (low high last middle : ℕ) → low < middle → middle < last → last < high
+  → low + (high - low) / 2 ≤ middle → 2 * ((high - middle) * (last - middle)) ≤ (high - low) * (last - low)
+less_right low high last middle a b c half =
+  let cases : (2 * (high - middle) ≤ high - low) ⊎ (high - low ≡ 2 * (middle - low) + 1) = omega in elim cases [
+    | inl under ↦
+      let fewer : last - middle ≤ last - low = omega in
+      grind (mul-le-mul under fewer)
+    | inr just ↦
+      let one : high - middle ≡ (middle - low) + 1 = omega in
+      let two : last - low ≡ (last - middle) + (middle - low) = omega in
+      let all = odd (middle - low) (last - middle) ((middle - low) - (last - middle)) omega in
+      subst (λ it. 2 * (it * (last - middle)) ≤ (high - low) * (last - low)) (sym one)
+        (subst (λ it. 2 * (((middle - low) + 1) * (last - middle)) ≤ it * (last - low)) (sym just)
+          (subst (λ it. 2 * (((middle - low) + 1) * (last - middle)) ≤ (2 * (middle - low) + 1) * it) (sym two) all))
+  ]
+
+-- If a product halves at each step, there are few steps.
+halve : (power now next whole : ℕ) → 2 ≤ now → 2 * next ≤ now → power * now ≤ whole
+  → (2 * power ≤ whole) × ((2 * power) * next ≤ whole)
+halve power now next whole two halved small =
+  let one : power * 2 ≤ power * now = mul-le-mul (let same : power ≤ power = omega in same) two in
+  let other : power * (2 * next) ≤ power * now = mul-le-mul (let same : power ≤ power = omega in same) halved in
+  (omega (one, small), grind (other, small))
+
+two_parts : (a b : ℕ) → 2 ≤ a → 1 ≤ b → 2 ≤ a * b
+two_parts a b two one = let all : 2 * 1 ≤ a * b = mul-le-mul two one in omega all
+
+next_power : (k : ℕ) → 2 ^ (k + 1) ≡ 2 * 2 ^ k
+next_power k = let next : k + 1 ≡ suc k = omega in ap (λ it. 2 ^ it) next ∙ omega
+
+halved_next : (sums : List ℕ) (k low high low' high' whole : ℕ) → 2 ≤ at sums high - at sums low
+  → 1 ≤ at sums (high - 1) - at sums low
+  → 2 * ((at sums high' - at sums low') * (at sums (high' - 1) - at sums low'))
+      ≤ (at sums high - at sums low) * (at sums (high - 1) - at sums low)
+  → Halved k (at sums) low high whole → Halved (k + 1) (at sums) low' high' whole
+halved_next sums k low high low' high' whole two one half so_far =
+  let both = halve (2 ^ k) _ _ (whole * whole) (two_parts _ _ two one) half so_far.1 in (
+    omega (next_power k, both.0),
+    subst (λ it. it * ((at sums high' - at sums low') * (at sums (high' - 1) - at sums low')) ≤ whole * whole)
+      (sym (next_power k)) both.1
+  )
+
+pub halved_first : (sums : List ℕ) (k low middle high whole : ℕ) → high < length sums → Rising sums
+  → CutAt (at sums) low high middle → Halved k (at sums) low high whole → Halved (k + 1) (at sums) low middle whole
+halved_first sums k low middle high whole inside rising cut so_far =
+  let up = rises sums rising in
+  let one = up low (high - 1) (omega (cut.0, cut.1)) (omega inside) in
+  let two = up (high - 1) high (omega cut.1) inside in
+  let most : at sums middle ≤ at sums (high - 1) =
+    let cases : (middle ≡ high - 1) ⊎ (middle < high - 1) = omega cut.1 in elim cases [
+      | inl same ↦ let is = ap (at sums) same in omega is
+      | inr less ↦ omega (up middle (high - 1) less (omega inside))
+    ] in
+  let cases : (middle - 1 ≡ low) ⊎ (low < middle - 1) = omega cut.0 in
+  let before : (at sums low ≤ at sums (middle - 1))
+      × ((at sums (middle - 1) ≡ at sums low) ⊎ (at sums (middle - 1) < at sums low + (at sums high - at sums low) / 2)) =
+    elim cases [
+      | inl same ↦ let is = ap (at sums) same in (omega is, inl is)
+      | inr later ↦ (omega (up low (middle - 1) later (omega (inside, cut.1))),
+        inr (cut.3 (omega (one, two)) (middle - 1) later (omega cut.0)))
+    ] in
+  halved_next sums k low high low middle whole (omega (one, two)) (omega one)
+    (less_left (at sums low) (at sums high) (at sums (high - 1)) (at sums middle) (at sums (middle - 1)) one two most before.0 before.1)
+    so_far
+
+pub halved_second : (sums : List ℕ) (k low middle high whole : ℕ) → high < length sums → Rising sums
+  → CutAt (at sums) low high middle → Halved k (at sums) low high whole → Halved (k + 1) (at sums) middle high whole
+halved_second sums k low middle high whole inside rising cut so_far =
+  let up = rises sums rising in
+  let one = up low (high - 1) (omega (cut.0, cut.1)) (omega inside) in
+  let two = up (high - 1) high (omega cut.1) inside in
+  let cases : (middle ≡ high - 1) ⊎ (middle < high - 1) = omega cut.1 in
+  let half : 2 * ((at sums high - at sums middle) * (at sums (high - 1) - at sums middle))
+      ≤ (at sums high - at sums low) * (at sums (high - 1) - at sums low) =
+    elim cases [
+      | inl same ↦
+        let none_left : at sums (high - 1) - at sums middle ≡ 0 = let is = ap (at sums) same in omega is in
+        subst (λ it. 2 * ((at sums high - at sums middle) * it) ≤ (at sums high - at sums low) * (at sums (high - 1) - at sums low))
+          (sym none_left) (grind)
+      | inr less ↦ less_right (at sums low) (at sums high) (at sums (high - 1)) (at sums middle)
+        (up low middle cut.0 (omega (cut.1, inside))) (up middle (high - 1) less (omega inside)) two
+        (cut.4 (omega (one, two)) (omega less))
+    ] in
+  halved_next sums k low high middle high whole (omega (one, two)) (omega one) half so_far
+
+pub halved_start : (sums : List ℕ) → 1 < length sums → Rising sums → Halved 0 (at sums) 0 (length sums - 1) (total sums)
+halved_start sums long rising =
+  let some_all : 1 ≤ total sums = omega (rises sums rising 0 (length sums - 1) (omega long) (omega long)) in
+  let less : at sums (length sums - 1 - 1) - at sums 0 ≤ total sums =
+    let cases : (length sums - 1 - 1 ≡ 0) ⊎ (0 < length sums - 1 - 1) = omega in
+    let last = rises sums rising (length sums - 1 - 1) (length sums - 1) (omega long) (omega long) in omega last in
+  let one : 1 * 1 ≤ total sums * total sums = mul-le-mul some_all some_all in
+  let two : total sums * (at sums (length sums - 1 - 1) - at sums 0) ≤ total sums * total sums =
+    mul-le-mul (let same : total sums ≤ total sums = omega in same) less in
+  (omega one, omega two)
+
+-- ---- One step of the search
+
+pub go_left : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+  → area.height ≤ area.width → one ≤ area.width
+  → one ≡ share_of area.width (at sums middle - at sums low) (at sums high - at sums middle)
+  → x - area.x < one → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) low middle (left_of area one)
+go_left sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+    cut.0,
+    omega (cut.1, so_far.1),
+    (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
+    omega (so_far.3, fits),
+    omega (so_far.4, fits),
+    omega (so_far.5, cut.0, cut.1),
+    (λ rects laid. to_left (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
+    (λ rising. halved_first sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+  )
+
+pub go_right : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+  → area.height ≤ area.width → one ≤ area.width
+  → one ≡ share_of area.width (at sums middle - at sums low) (at sums high - at sums middle)
+  → one ≤ x - area.x → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) middle high (right_of area one)
+go_right sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+    cut.1,
+    omega (cut.1, so_far.1),
+    (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
+    omega (so_far.3, fits),
+    omega (so_far.4, fits),
+    omega (so_far.5, cut.0, cut.1),
+    (λ rects laid. to_right (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
+    (λ rising. halved_second sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+  )
+
+pub go_top : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+  → area.width < area.height → one ≤ area.height
+  → one ≡ share_of area.height (at sums middle - at sums low) (at sums high - at sums middle)
+  → y - area.y < one → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) low middle (top_of area one)
+go_top sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+    cut.0,
+    omega (cut.1, so_far.1),
+    (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
+    omega (so_far.3, fits),
+    omega (so_far.4, fits),
+    omega (so_far.5, cut.0, cut.1),
+    (λ rects laid. to_top (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
+    (λ rising. halved_first sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+  )
+
+pub go_bottom : (sums : List ℕ) (whole : Rect) (x y cuts low middle high one : ℕ) (area : Rect) → CutAt (at sums) low high middle
+  → area.width < area.height → one ≤ area.height
+  → one ≡ share_of area.height (at sums middle - at sums low) (at sums high - at sums middle)
+  → one ≤ y - area.y → Down sums whole x y cuts low high area → Down sums whole x y (cuts + 1) middle high (bottom_of area one)
+go_bottom sums whole x y cuts low middle high one area cut way fits is_one here so_far = (
+    cut.1,
+    omega (cut.1, so_far.1),
+    (omega (so_far.2.0, here), omega (so_far.2.1, here), omega (so_far.2.2, here), omega (so_far.2.3, here)),
+    omega (so_far.3, fits),
+    omega (so_far.4, fits),
+    omega (so_far.5, cut.0, cut.1),
+    (λ rects laid. to_bottom (at sums) low middle high one area rects cut way is_one (so_far.6 rects laid)),
+    (λ rising. halved_second sums cuts low middle high (total sums) so_far.1 rising cut (so_far.7 rising))
+  )
+
+pub down_start : (sums : List ℕ) (whole : Rect) (x y high : ℕ) → 1 < length sums → high ≡ length sums - 1 → Has whole x y
+  → whole.x + whole.width < 2 ^ 32 → whole.y + whole.height < 2 ^ 32 → Down sums whole x y 0 0 high whole
+down_start sums whole x y high long is_high has fits_x fits_y =
+  subst (λ it. Down sums whole x y 0 0 it whole) (sym is_high) (
+    omega long,
+    omega long,
+    has,
+    fits_x,
+    fits_y,
+    omega long,
+    (λ rects laid. (rects, laid, λ i r found. let same : 0 + i ≡ i = omega in ap (get_elem? rects) same ∙ found)),
+    halved_start sums long
+  )
+
+-- The same state, with each number in its other form.
+pub moved : (P : (cuts low high : ℕ) → Rect → Type 0) {cuts cuts' low low' high high' x x' y y' width width' height height' : ℕ}
+  → cuts ≡ cuts' → low ≡ low' → high ≡ high' → x ≡ x' → y ≡ y' → width ≡ width' → height ≡ height'
+  → P cuts' low' high' (record { x = x'; y = y'; width = width'; height = height' })
+  → P cuts low high (record { x = x; y = y; width = width; height = height })
+moved P {cuts} {cuts'} {low} {low'} {high} {high'} {x} {x'} {y} {y'} {width} {width'} {height} {height'} a b c d e f g is =
+  subst (λ it. P it low high (record { x = x; y = y; width = width; height = height })) (sym a)
+    (subst (λ it. P cuts' it high (record { x = x; y = y; width = width; height = height })) (sym b)
+      (subst (λ it. P cuts' low' it (record { x = x; y = y; width = width; height = height })) (sym c)
+        (subst (λ it. P cuts' low' high' (record { x = it; y = y; width = width; height = height })) (sym d)
+          (subst (λ it. P cuts' low' high' (record { x = x'; y = it; width = width; height = height })) (sym e)
+            (subst (λ it. P cuts' low' high' (record { x = x'; y = y'; width = it; height = height })) (sym f)
+              (subst (λ it. P cuts' low' high' (record { x = x'; y = y'; width = width'; height = it })) (sym g) is))))))
+
+-- ---- What `cut` finds
+
+pub middle_cut : (sum : ℕ → ℕ) (low high : ℕ) → low + 1 < high → sum high ≤ sum low → CutAt sum low high (low + (high - low) / 2)
+middle_cut sum low high long nothing =
+  (omega long, omega long, (λ _. refl), (λ weighs. absurd (omega (weighs, nothing))), (λ weighs. absurd (omega (weighs, nothing))))
+
+pub weighed_cut : (sums : List ℕ) (low high first goal : ℕ) → low < first → first < high → high < length sums
+  → at sums low < at sums high → goal ≡ at sums low + (at sums high - at sums low) / 2
+  → ((i x : ℕ) → low < i → i < first → get_elem? sums i ≡ some x → x < goal)
+  → ((i x : ℕ) → first ≤ i → i + 1 < high → get_elem? sums i ≡ some x → goal ≤ x) → CutAt (at sums) low high first
+weighed_cut sums low high first goal above below inside weighs is_goal before after = (
+    above,
+    below,
+    (λ nothing. absurd (omega (nothing, weighs))),
+    (λ _ i over under. omega (before i (at sums i) over under (found_at sums i (omega (under, below, inside))), is_goal)),
+    (λ _ short. let same : first ≤ first = omega in
+      omega (after first (at sums first) same short (found_at sums first (omega (below, inside))), is_goal))
+  )
+
+-- ---- The first items of a longer list
+
+pub at_first : (sums : List ℕ) (n i : ℕ) → i < n → at (take n sums) i ≡ at sums i
+at_first sums zero i less = absurd omega
+at_first [] (suc n) i less = refl
+at_first (y ∷ sums) (suc n) zero less = refl
+at_first (y ∷ sums) (suc n) (suc i) less = at_first sums n i omega
+
+-- `find_down` hands on only the sums that it needs.
+pub laid_first : (sums needed : List ℕ) (count : ℕ) (area : Rect) (rects : List Rect) → needed ≡ take (count + 1) sums
+  → count < length sums → Laid (at sums) 0 count area rects → Laid (at needed) 0 (length needed - 1) area rects
+laid_first sums needed count area rects is_needed long laid =
+  let same : count ≡ length needed - 1 = omega (ap length is_needed, length-take_of_le (count + 1) sums (omega long)) in
+  subst (λ it. Laid (at needed) 0 it area rects) same
+    (relaid (at sums) (at needed)
+      (λ i small. sym (ap (λ it. at it i) is_needed ∙ at_first sums (count + 1) i (omega small))) laid)
+
+-- ---- The two ways to find an item
+
+apart_point : (r s : Rect) (x y : ℕ) → (r.x + r.width ≤ s.x) ⊎ (s.x + s.width ≤ r.x) ⊎ (r.y + r.height ≤ s.y) ⊎ (s.y + s.height ≤ r.y)
+  → Has r x y → Has s x y → ⊥
+apart_point r s x y (inl a) in_r in_s = absurd (omega (a, in_r.1, in_s.0))
+apart_point r s x y (inr (inl a)) in_r in_s = absurd (omega (a, in_s.1, in_r.0))
+apart_point r s x y (inr (inr (inl a))) in_r in_s = absurd (omega (a, in_r.3, in_s.2))
+apart_point r s x y (inr (inr (inr a))) in_r in_s = absurd (omega (a, in_s.3, in_r.2))
+
+pub only_here : (rects : List Rect) (x y i j : ℕ) (r s : Rect) → AllApart rects
+  → get_elem? rects i ≡ some r → Has r x y → get_elem? rects j ≡ some s → Has s x y → i ≡ j
+only_here rects x y i j r s apart at_i in_r at_j in_s =
+  let cases : (i ≡ j) ⊎ ((i < j) ⊎ (j < i)) = omega in elim cases [
+    | inl same ↦ same
+    | inr (inl less) ↦ absurd (apart_point r s x y (apart i j r s (λ same. omega (same, less)) at_i at_j) in_r in_s)
+    | inr (inr more) ↦ absurd (apart_point r s x y (apart i j r s (λ same. omega (same, more)) at_i at_j) in_r in_s)
+  ]
+
+pub nowhere : (sum : ℕ → ℕ) (count width height x y j : ℕ) (r : Rect) (rects : List Rect)
+  → (count ≡ 0) ⊎ ((width ≤ x) ⊎ (height ≤ y)) → LaidOut sum count (window width height) rects
+  → get_elem? rects j ≡ some r → Has r x y → ⊥
+nowhere sum count width height x y j r rects why laid at_j has =
+  let cases : (count ≡ 0) ⊎ (0 < count) = omega in elim cases [
+    | inl none_there ↦ absurd (grind only (sym (ap (λ it. get_elem? it j) (laid.0 none_there)) ∙ at_j))
+    | inr there ↦
+      let inside = (laid_cuts (laid.1 there)).0 j r at_j in elim why [
+        | inl none_there ↦ absurd (omega (none_there, there))
+        | inr (inl wide) ↦ absurd (omega (inside.1, has.1, wide))
+        | inr (inr tall) ↦ absurd (omega (inside.3, has.3, tall))
+      ]
+  ]
+
+-- `find` looks at the rectangles, and `find_down` at the sums. By their promises, both give the same.
+pub same_item : (rects : List Rect) (x y : ℕ) (looked down : Option ℕ)
+  → ((i : ℕ) → looked ≡ some i → (r : Rect) × (get_elem? rects i ≡ some r) × Has r x y)
+  → ((j : ℕ) (r : Rect) → looked ≡ none → get_elem? rects j ≡ some r → Has r x y → ⊥)
+  → ((i : ℕ) → down ≡ some i → (r : Rect) × (get_elem? rects i ≡ some r) × Has r x y)
+  → ((i j : ℕ) (r : Rect) → down ≡ some i → get_elem? rects j ≡ some r → Has r x y → i ≡ j)
+  → ((j : ℕ) (r : Rect) → down ≡ none → get_elem? rects j ≡ some r → Has r x y → ⊥)
+  → looked ≡ down
+same_item rects x y none none hit miss hit' only miss' = refl
+same_item rects x y none (some j) hit miss hit' only miss' =
+  let (r, at_j, has) = hit' j refl in absurd (miss j r refl at_j has)
+same_item rects x y (some i) none hit miss hit' only miss' =
+  let (r, at_i, has) = hit i refl in absurd (miss' i r refl at_i has)
+same_item rects x y (some i) (some j) hit miss hit' only miss' =
+  let (r, at_i, has) = hit i refl in ap some (sym (only j i r refl at_i has))

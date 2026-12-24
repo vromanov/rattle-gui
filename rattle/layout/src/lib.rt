@@ -17,6 +17,7 @@ pub struct Rect {
 fn share(length: u32, part: u128, rest: u128) -> u32
     requires { part + rest < 2 ^ 128 }
     ensures { result ≤ length }
+    ensures is { result ≡ specs.share_of length part rest }
     ensures exact { 0 < part + rest → part + rest < 2 ^ 96 → result ≡ length * part / (part + rest) }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
@@ -43,6 +44,7 @@ struct Cut {
 fn cut(sums: &[u128], low: usize, high: usize) -> Cut
     requires { low + 1 < high × high < length sums.now × specs.Ascending sums.now }
     ensures { low < result.at × result.at < high }
+    ensures exact { specs.CutAt (specs.at sums.now) low high result.at }
     ensures fast { 2 ^ result.looks ≤ 2 * (high - low) }
     ensures before {
         (i x a b : ℕ) → item_at sums.now low ≡ Some a → item_at sums.now high ≡ Some b → a < b
@@ -75,7 +77,7 @@ fn cut(sums: &[u128], low: usize, high: usize) -> Cut
 }
 
 /// Writes the rectangles of the items from `low` to `high`, which cut `area` up, into the same places of `out`.
-/// Steps: one cut fewer than there are items. Not proved yet.
+/// Steps: one cut fewer than there are items. `Added` proves it of the tree of cuts, and nothing counts them at run time.
 fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut [Rect])
     requires { low < high × high < length sums.now × specs.Ascending sums.now }
     requires room { high ≤ length out.old }
@@ -106,10 +108,47 @@ fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut [Rect])
     }
 }
 
+/// Does what `tile_into` does, and promises more: how the window is cut, and that `sums` is ready for `find_down`.
+/// Steps: one for each size, and those of `place`.
+pub fn tile_with_sums(sizes: &[u64], width: u32, height: u32, sums: &mut [u128], out: &mut [Rect])
+    requires sums_room { length sizes.now < length sums.old }
+    requires out_room { length sizes.now ≤ length out.old }
+    ensures one_each { length (specs.used sizes.now out.new) ≡ length sizes.now }
+    ensures inside {
+        (i : ℕ) (r : types.Rect) → item_at (specs.used sizes.now out.new) i ≡ Some r
+        → r.x + r.width ≤ width × r.y + r.height ≤ height
+    }
+    ensures apart { specs.AllApart (specs.used sizes.now out.new) }
+    ensures no_gaps { 0 < length sizes.now → specs.areas (specs.used sizes.now out.new) ≡ width * height }
+    ensures by_weight {
+        0 < length sizes.now
+        → specs.Tiled (specs.sum_to sizes.now) 0 (length sizes.now) (specs.window width height)
+            (specs.used sizes.now out.new)
+    }
+    ensures laid { specs.LaidOut (specs.at sums.new) (length sizes.now) (specs.window width height) (specs.used sizes.now out.new) }
+    ensures ascending { specs.Ascending (take (length sizes.now + 1) sums.new) }
+    ensures sums_rest { specs.Kept (length sizes.now + 1) sums.old sums.new }
+    ensures out_rest { specs.Kept (length sizes.now) out.old out.new }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if sizes.len() == 0 {
+        return;
+    }
+    let mut sum: u128 = 0;
+    sums[0] = sum;
+    let mut i = 0;
+    while i < sizes.len() {
+        sum += sizes[i] as u128;
+        i += 1;
+        sums[i] = sum;
+    }
+    place(&sums[..sizes.len() + 1], 0, sizes.len(), Rect { x: 0, y: 0, width, height }, out);
+}
+
 /// Cuts a window of `width` by `height` into one rectangle for each size, in the same order, and takes no memory.
 /// `sums` has room for one more item than `sizes`, and `out` for as many as `sizes`.
 /// The rectangles are the first items of `out`. Whatever comes after the needed room of a buffer stays as it was.
-/// Steps: one for each size, and those of `place`. Not proved yet.
+/// Steps: those of `tile_with_sums`.
 pub fn tile_into(sizes: &[u64], width: u32, height: u32, sums: &mut [u128], out: &mut [Rect])
     requires sums_room { length sizes.now < length sums.old }
     requires out_room { length sizes.now ≤ length out.old }
@@ -129,18 +168,7 @@ pub fn tile_into(sizes: &[u64], width: u32, height: u32, sums: &mut [u128], out:
     ensures out_rest { specs.Kept (length sizes.now) out.old out.new }
     spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
 {
-    if sizes.len() == 0 {
-        return;
-    }
-    let mut sum: u128 = 0;
-    sums[0] = sum;
-    let mut i = 0;
-    while i < sizes.len() {
-        sum += sizes[i] as u128;
-        i += 1;
-        sums[i] = sum;
-    }
-    place(&sums[..sizes.len() + 1], 0, sizes.len(), Rect { x: 0, y: 0, width, height }, out);
+    tile_with_sums(sizes, width, height, sums, out);
 }
 
 /// Cuts a window of `width` by `height` into one rectangle for each size, in the same order.
@@ -179,4 +207,87 @@ pub fn find(rects: &[Rect], x: u32, y: u32) -> Option<usize>
         i += 1;
     }
     None
+}
+
+/// The item that a search went down to, and how many cuts it passed.
+#[derive(Clone, Copy)]
+struct Found {
+    item: usize,
+    cuts: usize,
+}
+
+/// Goes down to the item whose part of `window` has the point (x, y), by the cuts that `place` makes.
+/// Steps: at most as many cuts as `few` and `fast` say, and each takes the looks of one `cut`.
+fn descend(sums: &[u128], window: Rect, x: u32, y: u32) -> Found
+    requires { 1 < length sums.now × specs.Ascending sums.now }
+    requires inside { specs.Has window x y }
+    requires fits { window.x + window.width < 2 ^ 32 × window.y + window.height < 2 ^ 32 }
+    ensures hit {
+        (rects : List types.Rect) → specs.Laid (specs.at sums.now) 0 (length sums.now - 1) window rects
+        → (r : types.Rect) × (item_at rects result.item ≡ Some r) × specs.Has r x y
+    }
+    ensures few { result.cuts + 1 < length sums.now }
+    ensures fast { specs.Rising sums.now → 2 ^ result.cuts ≤ specs.total sums.now * specs.total sums.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut low = 0;
+    let mut high = sums.len() - 1;
+    let mut area = window;
+    let mut cuts = 0;
+    while high - low > 1 {
+        let middle = cut(sums, low, high).at;
+        let part = sums[middle] - sums[low];
+        let rest = sums[high] - sums[middle];
+        cuts += 1;
+        if area.width >= area.height {
+            let width = share(area.width, part, rest);
+            if x - area.x < width {
+                high = middle;
+                area = Rect { x: area.x, y: area.y, width, height: area.height };
+            } else {
+                low = middle;
+                area = Rect { x: area.x + width, y: area.y, width: area.width - width, height: area.height };
+            }
+        } else {
+            let height = share(area.height, part, rest);
+            if y - area.y < height {
+                high = middle;
+                area = Rect { x: area.x, y: area.y, width: area.width, height };
+            } else {
+                low = middle;
+                area = Rect { x: area.x, y: area.y + height, width: area.width, height: area.height - height };
+            }
+        }
+    }
+    Found { item: low, cuts }
+}
+
+/// The item under the point (x, y) of a window that `tile_with_sums` cut up for `count` sizes, which left these `sums`.
+/// It is the item that `find` gives, and it needs no rectangles.
+/// Steps: the number of cuts above the item, which is under `count`. If no size is 0, it is at most twice log2 of their sum.
+/// Sizes of 0 before a single 1 are the worst: each cut splits off one of them.
+pub fn find_down(sums: &[u128], count: usize, width: u32, height: u32, x: u32, y: u32) -> Option<usize>
+    requires room { count < length sums.now }
+    requires ascending { specs.Ascending (take (count + 1) sums.now) }
+    ensures hit {
+        (i : ℕ) (rects : List types.Rect) → result ≡ Some i
+        → specs.LaidOut (specs.at sums.now) count (specs.window width height) rects
+        → (r : types.Rect) × (item_at rects i ≡ Some r) × specs.Has r x y
+    }
+    ensures only {
+        (i j : ℕ) (r : types.Rect) (rects : List types.Rect) → result ≡ Some i
+        → specs.LaidOut (specs.at sums.now) count (specs.window width height) rects
+        → item_at rects j ≡ Some r → specs.Has r x y → i ≡ j
+    }
+    ensures miss {
+        (j : ℕ) (r : types.Rect) (rects : List types.Rect) → result ≡ None
+        → specs.LaidOut (specs.at sums.now) count (specs.window width height) rects
+        → item_at rects j ≡ Some r → specs.Has r x y → ⊥
+    }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if count == 0 || x >= width || y >= height {
+        return None;
+    }
+    Some(descend(&sums[..count + 1], Rect { x: 0, y: 0, width, height }, x, y).item)
 }

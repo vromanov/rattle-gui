@@ -1,9 +1,11 @@
 -- Two halves that are cut up make a whole that is cut up.
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
-from Rattle.layout.specs use Added, AllApart, Apart, Cuts, Fair, Kept, Tiled, Within, areas
+from Rattle.layout.specs use Added, AllApart, Apart, CutAt, Cuts, Fair, Kept, Laid, Tiled, Within, areas, bottom_of, cuts_in, left_of,
+  right_of, share_of, top_of
 from Rattle.layout.types use Rect
 from native.List use drop, drop-drop, get_elem?, length
+from native.Nat use div-le_of_le-mul, mul-le-mul_left
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -67,23 +69,6 @@ joined whole one two front back one_in two_in split same_area first second = (
       ]
     ]
 
--- Two steps that each add one part's rectangles add those of the whole.
-both : (sum : ℕ → ℕ) (whole one two : Rect) (low middle high : ℕ) (old mid new : List Rect)
-  → Within whole one → Within whole two → ((r s : Rect) → Within one r → Within two s → Apart r s)
-  → one.width * one.height + two.width * two.height ≡ whole.width * whole.height
-  → low < middle → middle < high
-  → ((front back : List Rect) → Tiled sum low middle one front → Tiled sum middle high two back
-     → Tiled sum low high whole (front ++ back))
-  → Added sum low middle one old mid → Added sum middle high two mid new → Added sum low high whole old new
-both sum whole one two low middle high old mid new one_in two_in split same_area above below tiled
-    (front, is_front, front_count, front_cuts, front_tiled) (back, is_back, back_count, back_cuts, back_tiled) = (
-    front ++ back,
-    is_back ∙ ap (λ it. it ++ back) is_front ∙ append-assoc old front back,
-    omega (length-append front back, front_count, back_count, above, below),
-    joined whole one two front back one_in two_in split same_area front_cuts back_cuts,
-    tiled front back front_tiled back_tiled
-  )
-
 distribute : (a b c : ℕ) → a * c + b * c ≡ (a + b) * c
 distribute a b c = grind
 
@@ -91,43 +76,26 @@ distribute-left : (a b c : ℕ) → c * a + c * b ≡ c * (a + b)
 distribute-left a b c = grind
 
 -- A width that is cut in two: the left part is `one` wide.
-pub beside : (sum : ℕ → ℕ) (area : Rect) (one low middle high : ℕ) (old mid new : List Rect) → one ≤ area.width
-  → low < middle → middle < high → Fair area.width one (sum middle - sum low) (sum high - sum middle)
-  → Added sum low middle (record { x = area.x; y = area.y; width = one; height = area.height }) old mid
-  → Added sum middle high
-      (record { x = area.x + one; y = area.y; width = area.width - one; height = area.height }) mid new
-  → Added sum low high area old new
-beside sum area one low middle high old mid new fits above below fair = both sum area _ _ low middle high old mid new
-    (omega, omega, omega, omega) (omega, omega, omega, omega)
-    (λ r s in_left in_right. inl (omega (in_left.1, in_right.0)))
-    (distribute one (area.width - one) area.height
-      ∙ ap (λ it. it * area.height) (let whole : one + (area.width - one) ≡ area.width = omega in whole))
-    above below (λ left right. Tiled.beside low middle high area one left right above below fair)
+beside_cuts : (area : Rect) (one : ℕ) (left right : List Rect) → one ≤ area.width
+  → Cuts (left_of area one) left → Cuts (right_of area one) right → Cuts area (left ++ right)
+beside_cuts area one left right fits = joined area (left_of area one) (right_of area one) left right
+  (omega, omega, omega, omega) (omega, omega, omega, omega)
+  (λ r s in_left in_right. inl (omega (in_left.1, in_right.0)))
+  (distribute one (area.width - one) area.height
+    ∙ ap (λ it. it * area.height) (let whole : one + (area.width - one) ≡ area.width = omega in whole))
 
 -- A height that is cut in two: the top part is `one` high.
-pub stacked : (sum : ℕ → ℕ) (area : Rect) (one low middle high : ℕ) (old mid new : List Rect) → one ≤ area.height
-  → low < middle → middle < high → Fair area.height one (sum middle - sum low) (sum high - sum middle)
-  → Added sum low middle (record { x = area.x; y = area.y; width = area.width; height = one }) old mid
-  → Added sum middle high
-      (record { x = area.x; y = area.y + one; width = area.width; height = area.height - one }) mid new
-  → Added sum low high area old new
-stacked sum area one low middle high old mid new fits above below fair = both sum area _ _ low middle high old mid new
-    (omega, omega, omega, omega) (omega, omega, omega, omega)
-    (λ r s in_top in_bottom. inr (inr (inl (omega (in_top.3, in_bottom.2)))))
-    (distribute-left one (area.height - one) area.width
-      ∙ ap (λ it. area.width * it) (let whole : one + (area.height - one) ≡ area.height = omega in whole))
-    above below (λ top bottom. Tiled.stacked low middle high area one top bottom above below fair)
+stacked_cuts : (area : Rect) (one : ℕ) (top bottom : List Rect) → one ≤ area.height
+  → Cuts (top_of area one) top → Cuts (bottom_of area one) bottom → Cuts area (top ++ bottom)
+stacked_cuts area one top bottom fits = joined area (top_of area one) (bottom_of area one) top bottom
+  (omega, omega, omega, omega) (omega, omega, omega, omega)
+  (λ r s in_top in_bottom. inr (inr (inl (omega (in_top.3, in_bottom.2)))))
+  (distribute-left one (area.height - one) area.width
+    ∙ ap (λ it. area.width * it) (let whole : one + (area.height - one) ≡ area.height = omega in whole))
 
 -- One item gets the whole area.
-pub alone : (sum : ℕ → ℕ) (area : Rect) (low high : ℕ) (old new : List Rect) → high ≡ suc low
-  → new ≡ old ++ [ area ] → Added sum low high area old new
-alone sum area low high old new next pushed = (
-    [ area ],
-    pushed,
-    omega,
-    (alone_inside, alone_apart, omega),
-    subst (λ it. Tiled sum low it area [ area ]) (sym next) (Tiled.one low area)
-  )
+alone_cuts : (area : Rect) → Cuts area [ area ]
+alone_cuts area = (alone_inside, alone_apart, omega)
   where
     is_area : (i : ℕ) (r : Rect) → get_elem? [ area ] i ≡ some r → (i ≡ 0) × (area ≡ r)
     is_area zero r found = (omega, grind only found)
@@ -136,6 +104,89 @@ alone sum area low high old new next pushed = (
     alone_inside i r found = subst (Within area) (is_area i r found).1 (omega, omega, omega, omega)
     alone_apart : AllApart [ area ]
     alone_apart i j r s differ at_i at_j = absurd (differ ((is_area i r at_i).0 ∙ sym (is_area j s at_j).0))
+
+ratio : (whole front all : ℕ) → front ≤ all → 0 < all → whole * front / all ≤ whole
+ratio whole front all less some_all = div-le_of_le-mul all (grind (mul-le-mul_left whole less))
+
+-- A share is never more than the whole.
+pub share_fits : (whole front back : ℕ) → share_of whole front back ≤ whole
+share_fits whole front back = grind (ratio whole front (front + back), ratio whole (front / 2 ^ 32) ((front + back) / 2 ^ 32))
+
+pub share_fair : (whole front back : ℕ) → Fair whole (share_of whole front back) front back
+share_fair whole front back some_all small = grind (some_all, small)
+
+-- What such a list of rectangles is: it cuts the area up, by the sizes, with a rectangle for each item.
+pub laid_cuts : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {rects : List Rect}
+  → Laid sum low high area rects → Cuts area rects
+laid_cuts (Laid.one low area) = alone_cuts area
+laid_cuts {sum} (Laid.beside low middle high area left right cut wide first second) =
+  beside_cuts area _ left right (share_fits area.width (sum middle - sum low) (sum high - sum middle)) (laid_cuts first) (laid_cuts second)
+laid_cuts {sum} (Laid.stacked low middle high area top bottom cut tall first second) =
+  stacked_cuts area _ top bottom (share_fits area.height (sum middle - sum low) (sum high - sum middle)) (laid_cuts first) (laid_cuts second)
+
+pub laid_count : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {rects : List Rect}
+  → Laid sum low high area rects → length rects ≡ high - low
+laid_count (Laid.one low area) = omega
+laid_count (Laid.beside low middle high area left right cut wide first second) =
+  omega (length-append left right, laid_count first, laid_count second, cut.0, cut.1)
+laid_count (Laid.stacked low middle high area top bottom cut tall first second) =
+  omega (length-append top bottom, laid_count first, laid_count second, cut.0, cut.1)
+
+pub laid_tiled : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {rects : List Rect}
+  → Laid sum low high area rects → Tiled sum low high area rects
+laid_tiled (Laid.one low area) = Tiled.one low area
+laid_tiled {sum} (Laid.beside low middle high area left right cut wide first second) =
+  Tiled.beside low middle high area _ left right cut.0 cut.1
+    (share_fair area.width (sum middle - sum low) (sum high - sum middle)) (laid_tiled first) (laid_tiled second)
+laid_tiled {sum} (Laid.stacked low middle high area top bottom cut tall first second) =
+  Tiled.stacked low middle high area _ top bottom cut.0 cut.1
+    (share_fair area.height (sum middle - sum low) (sum high - sum middle)) (laid_tiled first) (laid_tiled second)
+
+-- Each cut makes one part more, so there is one cut fewer than there are items.
+pub laid_number : {sum : ℕ → ℕ} {low high : ℕ} {area : Rect} {rects : List Rect}
+  → (laid : Laid sum low high area rects) → cuts_in laid + 1 ≡ high - low
+laid_number (Laid.one low area) = omega
+laid_number (Laid.beside low middle high area left right cut wide first second) =
+  omega (laid_number first, laid_number second, cut.0, cut.1)
+laid_number (Laid.stacked low middle high area top bottom cut tall first second) =
+  omega (laid_number first, laid_number second, cut.0, cut.1)
+
+added : (sum : ℕ → ℕ) (low high : ℕ) (area : Rect) (old new made : List Rect) → new ≡ old ++ made
+  → Laid sum low high area made → Added sum low high area old new
+added sum low high area old new made is_new laid =
+  (made, is_new, laid_count laid, laid_cuts laid, laid_tiled laid, laid, laid_number laid)
+
+pub added_one : (sum : ℕ → ℕ) (area : Rect) (low high : ℕ) (old new : List Rect) → high ≡ suc low
+  → new ≡ old ++ [ area ] → Added sum low high area old new
+added_one sum area low high old new next pushed =
+  added sum low high area old new [ area ] pushed (subst (λ it. Laid sum low it area [ area ]) (sym next) (Laid.one low area))
+
+-- Two steps that each add one part's rectangles add those of the whole.
+pub added_beside : (sum : ℕ → ℕ) (area : Rect) (one low middle high : ℕ) (old mid new : List Rect)
+  → one ≡ share_of area.width (sum middle - sum low) (sum high - sum middle)
+  → CutAt sum low high middle → area.height ≤ area.width
+  → Added sum low middle (left_of area one) old mid → Added sum middle high (right_of area one) mid new
+  → Added sum low high area old new
+added_beside sum area one low middle high old mid new is_one cut wide
+    (left, is_left, _, _, _, first, _) (right, is_right, _, _, _, second, _) =
+  added sum low high area old new (left ++ right)
+    (is_right ∙ ap (λ it. it ++ right) is_left ∙ append-assoc old left right)
+    (Laid.beside low middle high area left right cut wide
+      (subst (λ it. Laid sum low middle (left_of area it) left) is_one first)
+      (subst (λ it. Laid sum middle high (right_of area it) right) is_one second))
+
+pub added_stacked : (sum : ℕ → ℕ) (area : Rect) (one low middle high : ℕ) (old mid new : List Rect)
+  → one ≡ share_of area.height (sum middle - sum low) (sum high - sum middle)
+  → CutAt sum low high middle → area.width < area.height
+  → Added sum low middle (top_of area one) old mid → Added sum middle high (bottom_of area one) mid new
+  → Added sum low high area old new
+added_stacked sum area one low middle high old mid new is_one cut tall
+    (top, is_top, _, _, _, first, _) (bottom, is_bottom, _, _, _, second, _) =
+  added sum low high area old new (top ++ bottom)
+    (is_bottom ∙ ap (λ it. it ++ bottom) is_top ∙ append-assoc old top bottom)
+    (Laid.stacked low middle high area top bottom cut tall
+      (subst (λ it. Laid sum low middle (top_of area it) top) is_one first)
+      (subst (λ it. Laid sum middle high (bottom_of area it) bottom) is_one second))
 
 pub fair_same : (whole part : ℕ) {front back front' back' : ℕ} → front ≡ front' → back ≡ back'
   → Fair whole part front back → Fair whole part front' back'

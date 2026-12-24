@@ -1,23 +1,30 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Descent
 pub mod Geometry
 pub mod Sums
 
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌*◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_written
-from Rattle.layout.crate.needs use cut-overflow_add-looks-goal, find-returns-clause-miss-goal, place-returns-goal,
+from Rattle.layout.crate.needs use cut-overflow_add-looks-goal, cut-returns-clause-exact-goal,
+  cut-returns-then-weight-eq0-clause-exact-goal, descend-loop-high-init-goal, descend-loop-high-preserved-goal,
+  descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal, find_down-returns-clause-only-goal,
+  find_down-returns-then-y-height-clause-miss-goal, tile_with_sums-returns-clause-ascending-goal,
+  tile_with_sums-returns-clause-laid-goal, find-returns-clause-miss-goal, place-returns-goal,
   place-returns-clause-rest-goal, place-returns-then-high-eq1-goal, place-returns-then-high-eq1-clause-rest-goal,
   tile-returns-clause-apart-goal, tile-returns-clause-by_weight-goal, tile-returns-clause-inside-goal,
-  tile-returns-clause-no_gaps-goal, tile_into-loop-i-preserved-goal, tile_into-place-requires-clause-unnamed-1-goal,
-  tile_into-returns-clause-by_weight-goal
-from Rattle.layout.crate.proofs.Geometry use alone, beside, fair_same, kept_more, kept_twice, retiled, stacked
+  tile-returns-clause-no_gaps-goal, tile_with_sums-loop-i-preserved-goal, tile_with_sums-place-requires-clause-unnamed-1-goal,
+  tile_with_sums-returns-clause-by_weight-goal
+from Rattle.layout.crate.proofs.Descent use arrived, at_first, down_start, go_bottom, go_left, go_right, go_top, laid_first,
+  middle_cut, moved, nowhere, only_here, relaid, weighed_cut
+from Rattle.layout.crate.proofs.Geometry use laid_cuts, added_beside, added_one, added_stacked, kept_more, kept_twice, retiled
 from Rattle.layout.crate.proofs.Sums use at_is, below_power, running_ascends, running_at, sum_next, written_right
-from Rattle.layout.specs use Added, AllApart, Ascending, Kept, Tiled, areas, at, sum_to, used, window
+from Rattle.layout.specs use Added, AllApart, Ascending, CutAt, Down, Has, Kept, Laid, LaidOut, Tiled, areas, at, share_of, sum_to, used, window
 from Rattle.layout.types use Rect
 from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, length-take_of_le, set, take, take_of_length-le
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
@@ -30,6 +37,31 @@ cut-overflow_add-looks known = omega (
     known.ranges.sums-length, known.requires, known.wide_words.address_space
   )
 
+-- All weigh nothing, so the items are cut in the middle.
+pub cut-returns-then-weight-eq0-clause-exact {𝓁} : cut-returns-then-weight-eq0-clause-exact-goal {𝓁}
+cut-returns-then-weight-eq0-clause-exact known =
+  let sums = known.args.sums.now in
+  middle_cut (at sums) known.args.low known.args.high (omega known.requires)
+    (omega (known.weight.is, known.if-weight-eq0.is, at_is sums _ _ known.element-sums.is, at_is sums _ _ known.element-sums-2.is))
+
+pub cut-returns-clause-exact {𝓁} : cut-returns-clause-exact-goal {𝓁}
+cut-returns-clause-exact known =
+  let sums = known.args.sums.now in
+  let so_far = known.loop-first.invariant in
+  let at_high = at_is sums _ _ known.element-sums.is in
+  let at_low = at_is sums _ _ known.element-sums-2.is in
+  let met : known.loop-first.last ≤ known.loop-first.first = known.loop-first-test.is in
+  weighed_cut sums known.args.low known.args.high known.loop-first.first known.goal.result so_far.0
+    (omega (so_far.1, so_far.2)) (omega known.requires)
+    (omega (known.weight.is, known.if-weight-eq0.is, at_low, at_high))
+    (omega (known.goal.is, known.weight.is, at_low, at_high))
+    so_far.3 (λ i x from_first short found. so_far.4 i x (omega (from_first, met)) short found)
+
+shares : (whole : ℕ) {front front' back back' : ℕ} → front ≡ front' → back ≡ back'
+  → share_of whole front back ≡ share_of whole front' back'
+shares whole {front} {front'} {back} {back'} is_front is_back =
+  ap (λ it. share_of whole it back) is_front ∙ ap (λ it. share_of whole front' it) is_back
+
 -- One item is left, and it gets the whole area.
 pub place-returns-then-high-eq1 {𝓁} : place-returns-then-high-eq1-goal {𝓁}
 place-returns-then-high-eq1 known =
@@ -39,7 +71,7 @@ place-returns-then-high-eq1 known =
   let written : take known.args.high known.args.out.new ≡ take low known.args.out.old ++ [ known.args.area ] =
     ap (λ it. take it known.args.out.new) next ∙ ap (take (suc low)) known.end-out
       ∙ take_written known.args.out.old low known.args.area room in
-  alone (at known.args.sums.now) known.args.area low known.args.high _ _ next written
+  added_one (at known.args.sums.now) known.args.area low known.args.high _ _ next written
 
 pub place-returns-then-high-eq1-clause-rest {𝓁} : place-returns-then-high-eq1-clause-rest-goal {𝓁}
 place-returns-then-high-eq1-clause-rest known =
@@ -65,15 +97,13 @@ place-returns known =
       (take known.args.high out) in
   elim known.if-width-height.branch [
     | inl way ↦ subst done (sym (known.end-out ∙ way.out-is))
-      (beside (at sums) known.args.area way.share-width.result known.args.low known.cut-middle.result.at
-        known.args.high _ _ _ way.share-width.ensures.value known.cut-middle.ensures.value.0
-        known.cut-middle.ensures.value.1 (fair_same known.args.area.width _ part rest way.share-width.ensures.exact)
-        way.place.ensures.value way.place-then-width-height.ensures.value)
+      (added_beside (at sums) known.args.area way.share-width.result known.args.low known.cut-middle.result.at known.args.high
+        _ _ _ (way.share-width.ensures.is ∙ shares known.args.area.width part rest) known.cut-middle.ensures.exact
+        way.if-width-height.is way.place.ensures.value way.place-then-width-height.ensures.value)
     | inr way ↦ subst done (sym (known.end-out ∙ way.out-is))
-      (stacked (at sums) known.args.area way.share-height.result known.args.low known.cut-middle.result.at
-        known.args.high _ _ _ way.share-height.ensures.value known.cut-middle.ensures.value.0
-        known.cut-middle.ensures.value.1 (fair_same known.args.area.height _ part rest way.share-height.ensures.exact)
-        way.place-else-width-height.ensures.value way.place-else-width-height-2.ensures.value)
+      (added_stacked (at sums) known.args.area way.share-height.result known.args.low known.cut-middle.result.at known.args.high
+        _ _ _ (way.share-height.ensures.is ∙ shares known.args.area.height part rest) known.cut-middle.ensures.exact
+        way.if-width-height.is way.place-else-width-height.ensures.value way.place-else-width-height-2.ensures.value)
   ]
 
 -- The first half keeps all from `middle` on, so also all from `high` on.
@@ -92,8 +122,8 @@ place-returns-clause-rest known =
   ]
 
 -- One more size is read, and its sum is written behind the others.
-pub tile_into-loop-i-preserved {𝓁} : tile_into-loop-i-preserved-goal {𝓁}
-tile_into-loop-i-preserved known =
+pub tile_with_sums-loop-i-preserved {𝓁} : tile_with_sums-loop-i-preserved-goal {𝓁}
+tile_with_sums-loop-i-preserved known =
   let so_far = known.loop-i.invariant in
   let sizes = known.args.sizes.now in
   let k = known.loop-i.i in
@@ -117,8 +147,8 @@ tile_into-loop-i-preserved known =
   )
 
 -- The loop has read every size, so the needed part of the buffer has all sums.
-pub tile_into-place-requires-clause-unnamed-1 {𝓁} : tile_into-place-requires-clause-unnamed-1-goal {𝓁}
-tile_into-place-requires-clause-unnamed-1 known =
+pub tile_with_sums-place-requires-clause-unnamed-1 {𝓁} : tile_with_sums-place-requires-clause-unnamed-1-goal {𝓁}
+tile_with_sums-place-requires-clause-unnamed-1 known =
   let so_far = known.loop-i.invariant in
   let sizes = known.args.sizes.now in
   let sums = known.loop-i.sums in
@@ -134,8 +164,8 @@ tile_into-place-requires-clause-unnamed-1 known =
   )
 
 -- The running sums are what the first sizes are together, so the window is cut by the sizes.
-pub tile_into-returns-clause-by_weight {𝓁} : tile_into-returns-clause-by_weight-goal {𝓁}
-tile_into-returns-clause-by_weight known _ =
+pub tile_with_sums-returns-clause-by_weight {𝓁} : tile_with_sums-returns-clause-by_weight-goal {𝓁}
+tile_with_sums-returns-clause-by_weight known _ =
   let so_far = known.loop-i.invariant in
   let sizes = known.args.sizes.now in
   let sums = known.loop-i.sums in
@@ -146,7 +176,7 @@ tile_into-returns-clause-by_weight known _ =
     known.index.ensures.value ∙ ap (λ it. take (it + 1) sums) known.len-3.ensures.value in
   let long : length sizes < length sums = omega (so_far.4.0, known.requires.sums_room) in
   let area = window known.args.width known.args.height in
-  let (made, is_made, _, _, tiled) = known.place.ensures.value in
+  let (made, is_made, _, _, tiled, _, _) = known.place.ensures.value in
   let agree : (i : ℕ) → i ≤ length sizes → at known.index.result.now i ≡ sum_to sizes i = λ i small.
     ap (λ it. at it i) part ∙ running_at sums sizes (length sizes) all long i small in
   let is_used : used sizes known.args.out.new ≡ made =
@@ -200,3 +230,130 @@ pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
 find-returns-clause-miss known j r _ at_j has =
   known.loop-i.invariant j r
     (omega (at_bound known.args.rects.now j at_j, known.len.ensures.value, known.loop-i-test.is)) at_j has
+
+-- ---- Going down to a point
+
+pub tile_with_sums-returns-clause-laid {𝓁} : tile_with_sums-returns-clause-laid-goal {𝓁}
+tile_with_sums-returns-clause-laid known =
+  let sizes = known.args.sizes.now in
+  let sums = known.loop-i.sums in
+  let part : known.index.result.now ≡ take (length sizes + 1) sums =
+    known.index.ensures.value ∙ ap (λ it. take (it + 1) sums) known.len-3.ensures.value in
+  let area = window known.args.width known.args.height in
+  let (made, is_made, _, _, _, laid, _) = known.place.ensures.value in
+  let agree : (i : ℕ) → i ≤ length sizes → at known.index.result.now i ≡ at known.args.sums.new i = λ i small.
+    ap (λ it. at it i) part ∙ at_first sums (length sizes + 1) i (omega small) ∙ ap (λ it. at it i) (sym known.end-sums) in
+  let is_used : used sizes known.args.out.new ≡ made =
+    ap (λ it. take (length sizes) it) known.end-out
+      ∙ ap (λ it. take it known.borrow-place.new) (sym known.len-4.ensures.value) ∙ is_made in (
+    (λ none_there. absurd (omega (none_there, known.if-len-eq0.is, known.len.ensures.value))),
+    (λ _. subst (Laid (at known.args.sums.new) 0 (length sizes) area) (sym is_used)
+      (relaid (at known.index.result.now) (at known.args.sums.new) agree
+        (subst (λ it. Laid (at known.index.result.now) 0 it area made) known.len-4.ensures.value laid)))
+  )
+
+pub tile_with_sums-returns-clause-ascending {𝓁} : tile_with_sums-returns-clause-ascending-goal {𝓁}
+tile_with_sums-returns-clause-ascending known =
+  let so_far = known.loop-i.invariant in
+  let sizes = known.args.sizes.now in
+  let ended : known.loop-i.i ≡ length sizes = omega (known.loop-i-test.is, known.len-2.ensures.value, so_far.0) in
+  subst (λ it. Ascending (take (length sizes + 1) it)) (sym known.end-sums)
+    (running_ascends known.loop-i.sums sizes (length sizes) (λ j x small found. so_far.3 j x (omega (small, ended)) found))
+
+pub descend-loop-high-init {𝓁} : descend-loop-high-init-goal {𝓁}
+descend-loop-high-init known =
+  down_start known.args.sums.now known.args.window known.args.x known.args.y known.high.result (omega known.requires)
+    (omega (known.high.is, known.len.ensures.value)) known.requires.inside known.requires.fits.0 known.requires.fits.1
+
+-- The search goes to the half that has the point.
+pub descend-loop-high-preserved {𝓁} : descend-loop-high-preserved-goal {𝓁}
+descend-loop-high-preserved known =
+  let sums = known.args.sums.now in
+  let at_low = at_is sums _ _ known.element-sums-2.is in
+  let at_middle = at_is sums _ _ known.element-sums.is in
+  let at_high = at_is sums _ _ known.element-sums-3.is in
+  let part : known.part.result ≡ at sums known.cut-middle.result.at - at sums known.loop-high.low =
+    omega (known.part.is, at_low, at_middle) in
+  let rest : known.rest.result ≡ at sums known.loop-high.high - at sums known.cut-middle.result.at =
+    omega (known.rest.is, at_middle, at_high) in
+  let state = Down sums known.args.window known.args.x known.args.y in
+  elim known.if-width-height.branch [
+    | inl way ↦ elim way.if-x-width.branch [
+      | inl turn ↦
+        (moved state known.cuts.is (way.low-is ∙ turn.low-is) (way.high-is ∙ turn.high-is)
+          (way.area-x-is ∙ turn.area-x-is) way.area-y-is
+          (way.area-width-is ∙ turn.area-width-is) way.area-height-is
+          (go_left sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
+            known.cut-middle.result.at known.loop-high.high way.share-width.result known.loop-high.area
+            known.cut-middle.ensures.exact way.if-width-height.is way.share-width.ensures.value
+            (way.share-width.ensures.is ∙ shares known.loop-high.area.width part rest) turn.if-x-width.is known.loop-high.invariant))
+      | inr turn ↦
+        (moved state known.cuts.is (way.low-is ∙ turn.low-is) (way.high-is ∙ turn.high-is)
+          (way.area-x-is ∙ turn.area-x-is) way.area-y-is
+          (way.area-width-is ∙ turn.area-width-is) way.area-height-is
+          (go_right sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
+            known.cut-middle.result.at known.loop-high.high way.share-width.result known.loop-high.area
+            known.cut-middle.ensures.exact way.if-width-height.is way.share-width.ensures.value
+            (way.share-width.ensures.is ∙ shares known.loop-high.area.width part rest) turn.if-x-width.is known.loop-high.invariant))
+    ]
+    | inr way ↦ elim way.if-y-height.branch [
+      | inl turn ↦
+        (moved state known.cuts.is (way.low-is ∙ turn.low-is) (way.high-is ∙ turn.high-is)
+          way.area-x-is (way.area-y-is ∙ turn.area-y-is)
+          way.area-width-is (way.area-height-is ∙ turn.area-height-is)
+          (go_top sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
+            known.cut-middle.result.at known.loop-high.high way.share-height.result known.loop-high.area
+            known.cut-middle.ensures.exact way.if-width-height.is way.share-height.ensures.value
+            (way.share-height.ensures.is ∙ shares known.loop-high.area.height part rest) turn.if-y-height.is known.loop-high.invariant))
+      | inr turn ↦
+        (moved state known.cuts.is (way.low-is ∙ turn.low-is) (way.high-is ∙ turn.high-is)
+          way.area-x-is (way.area-y-is ∙ turn.area-y-is)
+          way.area-width-is (way.area-height-is ∙ turn.area-height-is)
+          (go_bottom sums known.args.window known.args.x known.args.y known.loop-high.cuts known.loop-high.low
+            known.cut-middle.result.at known.loop-high.high way.share-height.result known.loop-high.area
+            known.cut-middle.ensures.exact way.if-width-height.is way.share-height.ensures.value
+            (way.share-height.ensures.is ∙ shares known.loop-high.area.height part rest) turn.if-y-height.is known.loop-high.invariant))
+    ]
+  ]
+
+pub descend-returns-clause-hit {𝓁} : descend-returns-clause-hit-goal {𝓁}
+descend-returns-clause-hit known rects laid =
+  let so_far = known.loop-high.invariant in (
+    known.loop-high.area,
+    arrived (at known.args.sums.now) known.loop-high.low known.loop-high.high known.loop-high.area rects
+      (omega (known.loop-high-test.is, so_far.0)) (so_far.6 rects laid),
+    so_far.2
+  )
+
+some_same : (a b : ℕ) → some a ≡ some b → a ≡ b
+some_same a b same = grind only same
+
+pub find_down-returns-clause-hit {𝓁} : find_down-returns-clause-hit-goal {𝓁}
+find_down-returns-clause-hit known i rects is laid =
+  let sums = known.args.sums.now in
+  let found = known.descend.ensures.hit rects
+    (laid_first sums known.index.result.now known.args.count _ rects known.index.ensures.value known.requires.room
+      (laid.1 (omega known.if-count-eq0.is))) in
+  subst (λ it. (r : Rect) × (get_elem? rects it ≡ some r) × Has r known.args.x known.args.y) (some_same _ _ is) found
+
+pub find_down-returns-clause-only {𝓁} : find_down-returns-clause-only-goal {𝓁}
+find_down-returns-clause-only known i j r rects is laid at_j has =
+  let sums = known.args.sums.now in
+  let whole = laid.1 (omega known.if-count-eq0.is) in
+  let (hit, at_hit, in_hit) = known.descend.ensures.hit rects
+    (laid_first sums known.index.result.now known.args.count _ rects known.index.ensures.value known.requires.room whole) in
+  sym (some_same _ _ is)
+    ∙ only_here rects known.args.x known.args.y known.descend.result.item j hit r (laid_cuts whole).1 at_hit in_hit at_j has
+
+pub find_down-returns-then-y-height-clause-miss {𝓁} : find_down-returns-then-y-height-clause-miss-goal {𝓁}
+find_down-returns-then-y-height-clause-miss known j r rects _ laid at_j has =
+  let why : (known.args.count ≡ 0) ⊎ ((known.args.width ≤ known.args.x) ⊎ (known.args.height ≤ known.args.y)) =
+    elim known.after-if-count-eq0-2.branch [
+      | inl way ↦ elim way.after-if-count-eq0-3.branch [
+        | inl none_there ↦ inl none_there.if-count-eq0.is
+        | inr wide ↦ inr (inl wide.if-x-width.is)
+      ]
+      | inr tall ↦ inr (inr tall.if-y-height.is)
+    ] in
+  nowhere (at known.args.sums.now) known.args.count known.args.width known.args.height known.args.x known.args.y j r rects
+    why laid at_j has
