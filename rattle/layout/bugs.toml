@@ -1,0 +1,71 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "share_overflows"
+meaning = "the product no longer fits in 128 bits for huge sums"
+old = "if total < 1 << 96 {"
+new = "if total > 0 {"
+
+[[bug]]
+name = "share_is_nothing"
+meaning = "the first half gets no space"
+old = "return (length as u128 * part / total) as u32;"
+new = "return 0;"
+
+[[bug]]
+name = "cut_may_be_empty"
+meaning = "a half can be empty, so the recursion never ends"
+old = "let mut first = low + 1;"
+new = "let mut first = low;"
+
+[[bug]]
+name = "cut_reaches_end"
+meaning = "the other half can be empty"
+old = "let mut last = high - 1;"
+new = "let mut last = high;"
+
+[[bug]]
+name = "cut_not_in_middle"
+meaning = "the halves have very different weights, so the rectangles are thin"
+old = "            first = middle + 1;"
+new = "            last = middle;"
+
+[[bug]]
+name = "right_overlaps"
+meaning = "the right half lies on the left one"
+old = "x: area.x + width, y: area.y, width: area.width - width,"
+new = "x: area.x, y: area.y, width: area.width - width,"
+
+[[bug]]
+name = "right_sticks_out"
+meaning = "the right half leaves the window"
+old = "width: area.width - width, height: area.height }"
+new = "width: area.width, height: area.height }"
+
+[[bug]]
+name = "gap_of_a_pixel"
+meaning = "one row of pixels belongs to nothing"
+old = "height: area.height - height }"
+new = "height: (area.height - height).saturating_sub(1) }"
+
+[[bug]]
+name = "halves_swapped"
+meaning = "the rectangles come in another order than the sizes"
+old = '''
+        place(sums, low, middle, left, out);
+        place(sums, middle, high, right, out);'''
+new = '''
+        place(sums, middle, high, right, out);
+        place(sums, low, middle, left, out);'''
+
+[[bug]]
+name = "find_edge"
+meaning = "a point just outside counts as inside"
+old = "x - rect.x < rect.width"
+new = "x - rect.x <= rect.width"
+
+[[bug]]
+name = "find_allocates"
+meaning = "each click copies the whole list"
+old = "    let mut i = 0;"
+new = "    let _copy = rects.to_vec();\n    let mut i = 0;"
