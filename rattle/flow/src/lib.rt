@@ -60,3 +60,19 @@ fn overflow_for(node: &Node, rect: Rect) -> Option<Overflow>
     }
     None
 }
+
+/// The inside of a group, with its margin cut to half of an axis when necessary.
+fn inner(node: &Node, outer: Rect) -> Rect
+    requires { specs.Fits outer }
+    ensures { specs.Inner node.now outer result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mx = if node.margin < outer.width / 2 { node.margin } else { outer.width / 2 };
+    let my = if node.margin < outer.height / 2 { node.margin } else { outer.height / 2 };
+    Rect {
+        x: outer.x + mx,
+        y: outer.y + my,
+        width: outer.width - 2 * mx,
+        height: outer.height - 2 * my,
+    }
+}
