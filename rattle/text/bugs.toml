@@ -1,1 +1,61 @@
-# Deliberate bugs are added with the text functions.
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "utf16_len_threshold"
+meaning = "a scalar on the surrogate boundary gets the wrong length"
+old = "    if character > 0xFFFF {\n        2"
+new = "    if character > 0x10000 {\n        2"
+
+[[bug]]
+name = "encode_lost_low_surrogate"
+meaning = "the second unit of a surrogate pair is wrong"
+old = '            out.push((0xDC00 + rest % 1024) as u16);'
+new = '            out.push((0xDC00 + rest % 1024 + 1) as u16);'
+
+[[bug]]
+name = "fit_wrong_ellipsis"
+meaning = "a shortened text ends with the wrong mark"
+old = '    out.push(0x2026);'
+new = '    out.push(0x2027);'
+
+[[bug]]
+name = "wrap_lost_last"
+meaning = "the last character is not put in a line"
+old = '    while start < text.len() {'
+new = '    while start + 1 < text.len() {'
+
+[[bug]]
+name = "wrap_too_wide"
+meaning = "a line can be wider than its place"
+old = '        let count = if remaining < capacity { remaining } else { capacity };'
+new = '        let count = remaining;'
+
+[[bug]]
+name = "select_at_uncapped"
+meaning = "a click behind the text puts the selection behind it"
+old = '    let at = if position < text_len { position } else { text_len };'
+new = '    let at = position;'
+
+[[bug]]
+name = "select_key_home_stays"
+meaning = "Home does not move the caret to the start"
+old = '        Key::Home => 0,'
+new = '        Key::Home => selection.caret,'
+
+[[bug]]
+name = "clipboard_empty"
+meaning = "the clipboard loses the selected range"
+old = '    text[low..high].to_vec()'
+new = '    text[low..low].to_vec()'
+
+[[bug]]
+name = "ime_drops_committed"
+meaning = "IME input disappears instead of being inserted"
+old = '    out.extend_from_slice(committed);'
+new = '    out.extend_from_slice(&text[0..0]);'
+
+[[bug]]
+name = "selection_allocates"
+meaning = "a mouse selection allocates a copy"
+old = '    let position = offset / char_width;'
+new = "    let _copy = [0u32; 1].to_vec();\n    let position = offset / char_width;"
