@@ -2,10 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.flow.crate.given use place_children-given
-from Rattle.flow.specs use Expected, Main, OffsetOf, PrefixLayout, gaps, sum, sum_min, sum_weight
-from native.List use drop, length, take
+from Rattle.flow.crate.given use arrange_into-given, mark_overflows-given, place_children-given
+from Rattle.flow.specs use Expected, Main, OffsetOf, PrefixLayout, Rects, RootPlaced, TreeGroupAt, TreeGroups, TreeGroupsBefore,
+  TreeOverflowsBefore, gaps, sum, sum_min, sum_weight
+from Rattle.flow.types use Node, Placement
+from native.List use drop, get_elem?, length, take
 from std.List use List
+from std.Option use some
 from std.Path use ◌≡◌
 
 abbrev pub place_children {𝓁} : place_children-given {𝓁, _}
@@ -38,4 +41,40 @@ place_children = record {
         (Expected now.parent now.children.now now.inner now.total_min now.total_weight)
         now.children.now now.out.old now.i;
   loop-i-2-measure = λ now. length now.children - now.i;
+}
+
+abbrev pub arrange_into {𝓁} : arrange_into-given {𝓁, _}
+arrange_into = record {
+  loop-parent = λ now.
+    (now.i ≤ length now.nodes.now)
+    × (now.i + length now.parent-iterator ≡ length now.nodes.now)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (drop (length now.nodes.now) now.out.old ≡ drop (length now.nodes.now) now.args.out.old)
+    × RootPlaced now.nodes.now now.args.outer now.out.old
+    × TreeGroupsBefore now.nodes.now now.out.old now.i
+    × (now.parent-iterator ≡ drop now.i now.nodes.now);
+  loop-child = λ now.
+    (now.j + length now.child-iterator ≡ now.parent.first_child + now.parent.child_count)
+    × (now.parent.first_child + now.parent.child_count ≤ length now.nodes.now)
+    × (now.parent.first_child + now.parent.child_count ≤ length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (drop (length now.nodes.now) now.out.old ≡ drop (length now.nodes.now) now.args.out.old)
+    × (0 < now.j)
+    × RootPlaced now.nodes.now now.args.outer now.out.old
+    × TreeGroupAt now.nodes.now now.out.old now.i now.parent now.parent_rect
+    × get_elem? (Rects now.out.old) now.i ≡ some now.parent_rect
+    × Rects now.out.old ≡ Rects now.out-initial.old;
+}
+
+abbrev pub mark_overflows {𝓁} : mark_overflows-given {𝓁, _}
+mark_overflows = record {
+  loop-node = λ now.
+    (now.i ≤ length now.nodes.now)
+    × (now.i + length now.node-iterator ≡ length now.nodes.now)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (drop (length now.nodes.now) now.out.old ≡ drop (length now.nodes.now) now.args.out.old)
+    × RootPlaced now.nodes.now now.args.outer now.out.old
+    × TreeGroups now.nodes.now now.out.old
+    × TreeOverflowsBefore now.nodes.now now.out.old now.i
+    × (now.node-iterator ≡ drop now.i now.nodes.now);
 }

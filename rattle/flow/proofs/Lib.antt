@@ -3,8 +3,13 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Flow
 
-from Rattle.flow.crate.proofs.Flow use all_apart_laid, empty_children, expected_length, inside_laid, laid_snoc,
-  minimum_at, offset_take, prefix_snoc, short_at, sum_min_all, sum_min_snoc, sum_min_take_next,
+from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_layout_fits, children_layout_same, empty_children, expected_length,
+  between_length, children_of_between, drop_written_slice, inside_laid, inner_fits, kept_trans, laid_at, laid_fits_list, laid_snoc,
+  rect_at, rects_at, rects_written_at,
+  minimum_at, offset_take, placements_written_slice, prefix_snoc, short_at,
+  rects_set_same, root_placed_same_rects, tree_group_current_at, tree_group_data_same_rects, tree_groups_same_rects,
+  placements_of_written_same, tree_groups_before_same_rects, tree_groups_before_written, sum_min_all, sum_min_snoc,
+  sum_min_take_next, tree_current_fits, well_formed_before, well_formed_end, within_fits,
   sum_min_take_le, sum_snoc, sum_take_next, sum_take_le, sum_weight_all, sum_weight_snoc, sum_weight_take_next,
   sum_weight_take_le
 from Rattle.flow.crate.contracts use place_children-ensures-value
@@ -12,16 +17,27 @@ from Rattle.flow.crate.needs use place_children-returns-then-len-eq0-goal, place
   place_children-loop-i-2-init-goal, place_children-loop-i-2-preserved-goal,
   place_children-weighted_share-requires-goal, place_children-overflow_add-allocation-goal,
   place_children-place_at-rect-requires-goal, place_children-overflow_add-offset-2-goal,
-  place_children-returns-goal, place_children-returns-clause-rest-goal
+  place_children-returns-goal, place_children-returns-clause-rest-goal,
+  arrange_into-overflow_add-end-goal, arrange_into-inner-inner_rect-requires-goal,
+  arrange_into-index-requires-goal, arrange_into-index-then-child_count-ne0-requires-goal,
+  arrange_into-place_children-requires-goal, arrange_into-index-then-child_count-ne0-2-requires-goal,
+  arrange_into-loop-child-init-goal, arrange_into-loop-child-preserved-goal,
+  arrange_into-loop-parent-preserved-goal, mark_overflows-loop-node-preserved-goal
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, take_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, at_take, at_drop, drop_at, drop_next, has_some, take_next, take_written, written_next
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
-from Rattle.flow.specs use At, ChildrenLayout, Expected, ExpectedSizes, InsideList, Laid, Main, MinMain,
-  OffsetOf, PrefixLayout, Rects, sum, sum_min, sum_weight, weighted, gaps, minimum_shares, short_sizes
+from Rattle.core.specs.Sequences.Slice use between
+from Rattle.flow.specs use At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, InsideList, Inner, Laid,
+  Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore,
+  TreeOverflowAt, TreeOverflows, TreeOverflowsBefore, WellFormed, HasParent, UniqueParents, sum, sum_min, sum_weight, weighted,
+  gaps, minimum_shares, short_sizes
 from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
-from native.List use drop, drop-set_of_lt, get_elem?, length, length-set, set, take, take-take, take_of_length-le
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from native.List use drop, drop-append_of_le, drop-drop, drop-set_of_lt, drop_of_length-le, get_elem?, length, length-append,
+  length-drop, length-set, length-take, length-take_of_le, set, take, take-append-drop, take-take, take_of_length-le
+from RattleLanguage.Target use address_space, bits64, word_bytes
+from RattleTyping.Ranges use length_in
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -186,3 +202,389 @@ place_children-returns known = grind (
 
 pub place_children-returns-clause-rest {𝓁} : place_children-returns-clause-rest-goal {𝓁}
 place_children-returns-clause-rest known = grind
+
+pub arrange_into-overflow_add-end {𝓁} : arrange_into-overflow_add-end-goal {𝓁}
+arrange_into-overflow_add-end known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+  omega (end_le, known.requires.0, known.wide_words.address_space)
+
+pub arrange_into-inner-inner_rect-requires {𝓁} : arrange_into-inner-inner_rect-requires-goal {𝓁}
+arrange_into-inner-inner_rect-requires known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  tree_current_fits known.args.nodes.now known.loop-parent.out known.args.outer
+    known.loop-parent.i known.loop-parent.parent-iterator rest parent known.element-out-2.value
+    known.requires.3 known.loop-parent.invariant.4 known.loop-parent.invariant.5
+    known.loop-parent.invariant.6 is_next known.element-out-2.is
+
+pub arrange_into-index-requires {𝓁} : arrange_into-index-requires-goal {𝓁}
+arrange_into-index-requires known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+  omega (known.end.is, end_le)
+
+pub arrange_into-index-then-child_count-ne0-requires {𝓁} : arrange_into-index-then-child_count-ne0-requires-goal {𝓁}
+arrange_into-index-then-child_count-ne0-requires known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+  omega (known.end.is, end_le, known.loop-parent.invariant.2, known.requires.1)
+
+pub arrange_into-place_children-requires {𝓁} : arrange_into-place_children-requires-goal {𝓁}
+arrange_into-place_children-requires known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+  let parent_fits : Fits known.element-out-2.value.rect =
+    tree_current_fits known.args.nodes.now known.loop-parent.out known.args.outer
+      known.loop-parent.i known.loop-parent.parent-iterator rest parent known.element-out-2.value
+      known.requires.3 known.loop-parent.invariant.4 known.loop-parent.invariant.5
+      known.loop-parent.invariant.6 is_next known.element-out-2.is in
+  let fits_inner : Fits known.inner-inner_rect.result =
+    inner_fits parent known.element-out-2.value.rect known.inner-inner_rect.result parent_fits
+      known.inner-inner_rect.ensures.value in
+  grind (
+    known.index.ensures.value, known.index-then-child_count-ne0.ensures.value,
+    known.borrow.length, known.end.is, end_le, fits_inner,
+    known.loop-parent.invariant.2, known.requires.0, known.requires.1,
+    length-take_of_le, length-drop, take_of_length-le
+  )
+
+pub arrange_into-index-then-child_count-ne0-2-requires {𝓁} : arrange_into-index-then-child_count-ne0-2-requires-goal {𝓁}
+arrange_into-index-then-child_count-ne0-2-requires known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+  omega (known.end.is, end_le)
+
+pub arrange_into-loop-child-init {𝓁} : arrange_into-loop-child-init-goal {𝓁}
+arrange_into-loop-child-init known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+  let current : known.borrow-index.new ≡
+      (take parent.first_child (take known.end.result known.loop-parent.out) ++
+        known.index-then-child_count-ne0.result.new) ++ drop known.end.result known.loop-parent.out =
+    known.index-then-child_count-ne0.ensures.value.1 in
+  let end_le_out : known.end.result ≤ length known.loop-parent.out =
+    omega (end_le, known.loop-parent.invariant.2, known.requires.1) in
+  let old_length : length known.index-then-child_count-ne0.result.old ≡
+      known.end.result - parent.first_child =
+    ap length known.index-then-child_count-ne0.ensures.value.0 ∙
+      between_length known.loop-parent.out parent.first_child known.end.result end_le_out in
+  let end_sub : known.end.result - parent.first_child ≡ parent.child_count = omega (known.end.is) in
+  let text_length : length known.borrow.new ≡ parent.child_count =
+    known.place_children.ensures.rest.0 ∙ old_length ∙ end_sub in
+  let sum_text : parent.first_child + length known.borrow.new ≡ known.end.result =
+    ap (λ n. parent.first_child + n) text_length ∙ sym known.end.is in
+  let sum_count : parent.first_child + parent.child_count ≡ known.end.result = sym known.end.is in
+  let current_borrow : known.borrow-index.new ≡
+      (take parent.first_child (take known.end.result known.loop-parent.out) ++ known.borrow.new) ++
+        drop known.end.result known.loop-parent.out =
+    current ∙ ap (λ list.
+      (take parent.first_child (take known.end.result known.loop-parent.out) ++ list) ++
+        drop known.end.result known.loop-parent.out) known.end-value in
+  let placements_same : PlacementsOf known.borrow-index.new parent ≡ known.borrow.new =
+    (ap (λ list. take parent.child_count (drop parent.first_child list)) current_borrow)
+      ∙ placements_written_slice known.loop-parent.out known.borrow.new parent.first_child parent.child_count
+          known.end.result sum_text sum_count end_le_out in
+  let children_same : ChildrenOf known.args.nodes.now parent ≡ known.index.result.now =
+    children_of_between known.args.nodes.now parent known.end.result (sym known.end.is) ∙
+      sym known.index.ensures.value in
+  let layout_same : ChildrenLayout parent (ChildrenOf known.args.nodes.now parent)
+      known.inner-inner_rect.result (PlacementsOf known.borrow-index.new parent) =
+    children_layout_same parent known.index.result.now (ChildrenOf known.args.nodes.now parent)
+      known.inner-inner_rect.result known.borrow.new (PlacementsOf known.borrow-index.new parent)
+      (sym children_same) (sym placements_same) known.place_children.ensures.value in
+  let group_init : TreeGroupAt known.args.nodes.now known.borrow-index.new known.loop-parent.i
+      parent known.element-out-2.value.rect =
+    tree_group_current_at known.args.nodes.now known.loop-parent.out known.borrow-index.new known.args.outer
+      known.loop-parent.i known.loop-parent.parent-iterator rest parent known.element-out-2.value
+      known.inner-inner_rect.result known.requires.3 known.loop-parent.invariant.4
+      known.loop-parent.invariant.5 known.loop-parent.invariant.6 is_next known.element-out-2.is
+      known.inner-inner_rect.ensures.value layout_same in
+  let first_bound : parent.first_child < length known.args.nodes.now =
+    omega (known.if-child_count-ne0.is, end_le) in
+  let (child, at_child) = has_some known.args.nodes.now parent.first_child first_bound in
+  let first_le : parent.first_child ≤ parent.first_child = omega in
+  let first_lt : parent.first_child < parent.first_child + parent.child_count =
+    omega (known.if-child_count-ne0.is) in
+  let i_lt_first : known.loop-parent.i < parent.first_child =
+    well_formed_before known.args.nodes.now known.loop-parent.i parent.first_child parent child
+      known.requires.3 at_parent first_le first_lt at_child in
+  let found_rect : get_elem? (Rects known.loop-parent.out) known.loop-parent.i ≡
+      some known.element-out-2.value.rect =
+    rect_at known.loop-parent.out known.loop-parent.i known.element-out-2.value known.element-out-2.is in
+  let parent_at_init : get_elem? (Rects known.borrow-index.new) known.loop-parent.i ≡
+      some known.element-out-2.value.rect =
+    (ap (λ list. get_elem? (Rects list) known.loop-parent.i) current_borrow)
+      ∙ rects_written_at known.loop-parent.out known.borrow.new parent.first_child known.end.result
+          known.loop-parent.i known.element-out-2.value.rect i_lt_first sum_text end_le_out found_rect in
+  grind (default_tactic, current, group_init, parent_at_init, known.index-then-child_count-ne0.ensures.value,
+    known.index-then-child_count-ne0-2.ensures.value, known.index.ensures.value,
+    known.into_iter-then-child_count-ne0.ensures.value, known.end.is, known.end-value,
+    known.borrow-index.length, known.borrow.length, known.place_children.ensures.rest,
+    end_le, known.loop-parent.invariant.2, known.loop-parent.invariant.3,
+    known.requires.0, known.requires.1, length-take_of_le, length-drop, take_of_length-le,
+    drop_written_slice) steps 12800000
+
+pub arrange_into-loop-child-preserved {𝓁} : arrange_into-loop-child-preserved-goal {𝓁}
+unfolding TreeGroupAt TreeGroupData
+arrange_into-loop-child-preserved known =
+  let parent = known.in-Some.field-0.now in
+  let out = known.loop-child.out in
+  let at = known.loop-child.j in
+  let value = known.with_overflow-out.result in
+  let n = length known.args.nodes.now in
+  let end = parent.first_child + parent.child_count in
+  let iterator : known.j.result + length known.borrow-next-then-child_count-ne0.new ≡ end =
+    grind (default_tactic, known.next-then-child_count-ne0.ensures.value, known.in-Some-next.is,
+      known.loop-child.invariant.0, known.j.is) in
+  let at_lt_nodes : at < n = omega (iterator, known.j.is, known.loop-child.invariant.1) in
+  let length_set : length (set out at value) ≡ length out = length-set out at value in
+  let different : 0 ≢ at = omega (known.loop-child.invariant.5) in
+  let root_set : RootPlaced known.args.nodes.now known.args.outer (set out at value) =
+    λ root root_placement at_nodes at_out.
+      let old_out : get_elem? out 0 ≡ some root_placement =
+        (sym (at_set_other out at 0 value different)) ∙ at_out in
+      known.loop-child.invariant.6 root root_placement at_nodes old_out in
+  let rects_same : Rects (set out at value) ≡ Rects out =
+    rects_set_same out at known.element-out-3.value value known.element-out-3.is
+      (sym known.with_overflow-out.ensures.value) in
+  let parent_at_new : get_elem? (Rects (set out at value)) known.loop-parent.i ≡
+      some known.element-out-2.value.rect =
+    (ap (λ list. get_elem? list known.loop-parent.i) rects_same) ∙ known.loop-child.invariant.8 in
+  let rects_initial : Rects (set out at value) ≡ Rects known.borrow-index.new =
+    rects_same ∙ known.loop-child.invariant.9 in
+  let group_new : TreeGroupAt known.args.nodes.now (set out at value) known.loop-parent.i
+      parent known.element-out-2.value.rect =
+    λ at_nodes at_new child_count.
+      let old_at_parent_rect : get_elem? (Rects out) known.loop-parent.i ≡
+          some known.element-out-2.value.rect =
+        (ap (λ list. get_elem? list known.loop-parent.i) (sym rects_same)) ∙ at_new in
+      let old_data = known.loop-child.invariant.7 at_nodes old_at_parent_rect child_count in
+      tree_group_data_same_rects known.args.nodes.now out (set out at value) known.loop-parent.i parent
+        known.element-out-2.value.rect (sym rects_same) old_data in
+  (
+    iterator,
+    known.loop-child.invariant.1,
+    omega (known.loop-child.invariant.2, length_set),
+    grind (length_set, known.loop-child.invariant.3),
+    (drop-set_of_lt n out at value at_lt_nodes) ∙ known.loop-child.invariant.4,
+    omega (known.loop-child.invariant.5, known.j.is),
+    root_set,
+    group_new,
+    parent_at_new,
+    rects_initial
+  )
+
+pub arrange_into-loop-parent-preserved {𝓁} : arrange_into-loop-parent-preserved-goal {𝓁}
+unfolding TreeGroupsBefore TreeGroupAt TreeGroupData
+arrange_into-loop-parent-preserved known =
+  let parent = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
+    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
+      ((sym known.loop-parent.invariant.6) ∙ is_next) in
+  elim known.if-child_count-ne0.branch [
+    | inl way ↦
+      let child_count_positive : 0 < known.in-Some.field-0.now.child_count =
+        omega (way.if-child_count-ne0.is) in
+      let current_data : TreeGroupData known.args.nodes.now way.loop-child.out known.loop-parent.i
+          (known.in-Some.field-0.now) way.element-out-2.value.rect =
+        way.loop-child.invariant.7 at_parent way.loop-child.invariant.8 child_count_positive in
+      let length_next : length known.loop-parent.parent-iterator ≡ length rest + 1 =
+        ap length is_next ∙ grind in
+      let root_new : RootPlaced known.args.nodes.now known.args.outer known.if-child_count-ne0.out =
+        root_placed_same_rects known.args.nodes.now known.args.outer way.loop-child.out known.if-child_count-ne0.out
+          (sym (ap Rects way.out-is)) way.loop-child.invariant.6 in
+      let dropped_next : drop known.loop-parent.i known.args.nodes.now ≡
+          (parent ∷ drop (known.loop-parent.i + 1) known.args.nodes.now) =
+        drop_next known.args.nodes.now known.loop-parent.i at_parent in
+      let rest_drop : rest ≡ drop (known.loop-parent.i + 1) known.args.nodes.now =
+        grind (known.loop-parent.invariant.6, is_next, dropped_next) in
+      let iterator_new : rest ≡ drop known.i.result known.args.nodes.now =
+        rest_drop ∙ ap (λ k. drop k known.args.nodes.now) (sym known.i.is) in
+      let end_le_nodes : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
+        well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
+      let first_bound : parent.first_child < length known.args.nodes.now =
+        omega (child_count_positive, end_le_nodes) in
+      let (first_child, at_first_child) = has_some known.args.nodes.now parent.first_child first_bound in
+      let first_le : parent.first_child ≤ parent.first_child = omega in
+      let first_lt : parent.first_child < parent.first_child + parent.child_count =
+        omega (child_count_positive) in
+      let i_lt_first : known.loop-parent.i < parent.first_child =
+        well_formed_before known.args.nodes.now known.loop-parent.i parent.first_child parent first_child
+          known.requires.3 at_parent first_le first_lt at_first_child in
+      let end_le_out : way.end.result ≤ length known.loop-parent.out =
+        omega (end_le_nodes, known.loop-parent.invariant.2, known.requires.1, way.end.is) in
+      let old_length : length way.index-then-child_count-ne0.result.old ≡
+          way.end.result - parent.first_child =
+        ap length way.index-then-child_count-ne0.ensures.value.0 ∙
+          between_length known.loop-parent.out parent.first_child way.end.result end_le_out in
+      let end_sub : way.end.result - parent.first_child ≡ parent.child_count = omega (way.end.is) in
+      let text_length : length way.borrow.new ≡ parent.child_count =
+        way.place_children.ensures.rest.0 ∙ old_length ∙ end_sub in
+      let sum_text : parent.first_child + length way.borrow.new ≡ way.end.result =
+        ap (λ n. parent.first_child + n) text_length ∙ sym way.end.is in
+      let sum_count : parent.first_child + parent.child_count ≡ way.end.result = sym way.end.is in
+      let sum_text_count : parent.first_child + length way.borrow.new ≡
+          parent.first_child + parent.child_count = sum_text ∙ sym sum_count in
+      let end_le_parent : parent.first_child + parent.child_count ≤ length known.loop-parent.out =
+        omega (end_le_out, way.end.is) in
+      let nodes_le_out : length known.args.nodes.now ≤ length known.loop-parent.out =
+        omega (known.loop-parent.invariant.2, known.requires.1) in
+      let current_borrow_end : way.borrow-index.new ≡
+          (take parent.first_child (take way.end.result known.loop-parent.out) ++ way.borrow.new) ++
+            drop way.end.result known.loop-parent.out =
+        way.index-then-child_count-ne0.ensures.value.1 ∙
+          ap (λ list.
+            (take parent.first_child (take way.end.result known.loop-parent.out) ++ list) ++
+              drop way.end.result known.loop-parent.out) way.end-value in
+      let updated =
+        (take parent.first_child
+          (take (parent.first_child + parent.child_count) known.loop-parent.out) ++ way.borrow.new) ++
+          drop (parent.first_child + parent.child_count) known.loop-parent.out in
+      let current_borrow : way.borrow-index.new ≡ updated =
+        current_borrow_end ∙
+          ap (λ n.
+            (take parent.first_child (take n known.loop-parent.out) ++ way.borrow.new) ++
+              drop n known.loop-parent.out) way.end.is in
+      let rects_initial : Rects way.borrow-index.new ≡ Rects way.loop-child.out =
+        sym way.loop-child.invariant.9 in
+      let current_data_initial : TreeGroupData known.args.nodes.now way.borrow-index.new
+          known.loop-parent.i parent way.element-out-2.value.rect =
+        tree_group_data_same_rects known.args.nodes.now way.loop-child.out way.borrow-index.new
+          known.loop-parent.i parent way.element-out-2.value.rect way.loop-child.invariant.9 current_data in
+      let current_data_written : TreeGroupData known.args.nodes.now updated known.loop-parent.i
+          parent way.element-out-2.value.rect =
+        subst (λ list. TreeGroupData known.args.nodes.now list known.loop-parent.i parent
+          way.element-out-2.value.rect) current_borrow current_data_initial in
+      let at_rect_initial : get_elem? (Rects way.borrow-index.new) known.loop-parent.i ≡
+          some way.element-out-2.value.rect =
+        (ap (λ list. get_elem? list known.loop-parent.i) rects_initial) ∙ way.loop-child.invariant.8 in
+      let at_rect_updated : get_elem? (Rects updated) known.loop-parent.i ≡
+          some way.element-out-2.value.rect =
+        (ap (λ list. get_elem? (Rects list) known.loop-parent.i) (sym current_borrow)) ∙ at_rect_initial in
+      let groups_written : TreeGroupsBefore known.args.nodes.now updated (known.loop-parent.i + 1) =
+        tree_groups_before_written known.args.nodes.now known.loop-parent.out way.borrow.new
+          known.loop-parent.i parent way.element-out-2.value.rect known.requires.3 at_parent at_rect_updated
+          sum_text_count end_le_parent nodes_le_out i_lt_first known.loop-parent.invariant.5
+          current_data_written in
+      let groups_initial : TreeGroupsBefore known.args.nodes.now way.borrow-index.new
+          (known.loop-parent.i + 1) =
+        subst (λ list. TreeGroupsBefore known.args.nodes.now list (known.loop-parent.i + 1))
+          (sym current_borrow) groups_written in
+      let groups_final : TreeGroupsBefore known.args.nodes.now way.loop-child.out
+          (known.loop-parent.i + 1) =
+        tree_groups_before_same_rects known.args.nodes.now way.borrow-index.new way.loop-child.out
+          (known.loop-parent.i + 1) rects_initial groups_initial in
+      let groups_if : TreeGroupsBefore known.args.nodes.now known.if-child_count-ne0.out
+          (known.loop-parent.i + 1) =
+        subst (λ list. TreeGroupsBefore known.args.nodes.now list (known.loop-parent.i + 1))
+          (sym way.out-is) groups_final in
+      let groups_new : TreeGroupsBefore known.args.nodes.now known.if-child_count-ne0.out known.i.result =
+        subst (λ n. TreeGroupsBefore known.args.nodes.now known.if-child_count-ne0.out n)
+          (sym known.i.is) groups_if in
+      (
+        omega (at_bound known.args.nodes.now known.loop-parent.i at_parent, known.i.is),
+        omega (known.loop-parent.invariant.1, known.i.is, length_next),
+        ap length way.out-is ∙ way.loop-child.invariant.3,
+        (ap (drop (length known.args.nodes.now)) way.out-is) ∙ way.loop-child.invariant.4,
+        root_new,
+        groups_new,
+        iterator_new
+      )
+    | inr way ↦ grind (default_tactic, way.out-is, known.loop-parent.invariant.0,
+        known.loop-parent.invariant.1, known.loop-parent.invariant.2, known.loop-parent.invariant.3,
+        known.loop-parent.invariant.4, known.loop-parent.invariant.5,
+        known.loop-parent.invariant.6, known.next.ensures.value, known.in-Some.is, known.i.is,
+        at_parent, drop_next, length-set, drop-set_of_lt)
+  ]
+
+pub mark_overflows-loop-node-preserved {𝓁} : mark_overflows-loop-node-preserved-goal {𝓁}
+mark_overflows-loop-node-preserved known =
+  let node = known.in-Some.field-0.now in
+  let rest = known.borrow-next.new in
+  let out = known.loop-node.out in
+  let at = known.loop-node.i in
+  let value = known.with_overflow-out.result in
+  let n = length known.args.nodes.now in
+  let is_next : known.loop-node.node-iterator ≡ (node ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let at_node : get_elem? known.args.nodes.now at ≡ some node =
+    at_drop_head known.args.nodes.now at node rest ((sym known.loop-node.invariant.7) ∙ is_next) in
+  let rect_same : known.element-out.value.rect ≡ value.rect =
+    sym known.with_overflow-out.ensures.value in
+  let rects_same : Rects (set out at value) ≡ Rects out =
+    rects_set_same out at known.element-out.value value known.element-out.is rect_same in
+  let length_next : length known.loop-node.node-iterator ≡ length rest + 1 =
+    ap length is_next ∙ grind in
+  let at_bound_node : at < n = at_bound known.args.nodes.now at at_node in
+  let length_set : length (set out at value) ≡ length out = length-set out at value in
+  let root_new : RootPlaced known.args.nodes.now known.args.outer (set out at value) =
+    root_placed_same_rects known.args.nodes.now known.args.outer out (set out at value) (sym rects_same)
+      known.loop-node.invariant.4 in
+  let groups_new : TreeGroups known.args.nodes.now (set out at value) =
+    tree_groups_same_rects known.args.nodes.now out (set out at value) (sym rects_same) known.loop-node.invariant.5 in
+  let dropped_next : drop at known.args.nodes.now ≡ (node ∷ drop (at + 1) known.args.nodes.now) =
+    drop_next known.args.nodes.now at at_node in
+  let rest_drop : rest ≡ drop (at + 1) known.args.nodes.now =
+    grind (known.loop-node.invariant.7, is_next, dropped_next) in
+  let iterator_new : rest ≡ drop known.i.result known.args.nodes.now =
+    rest_drop ∙ ap (λ k. drop k known.args.nodes.now) (sym known.i.is) in
+  (
+    omega (at_bound_node, known.i.is),
+    omega (known.loop-node.invariant.1, known.i.is, length_next),
+    grind (length_set, known.loop-node.invariant.2),
+    (drop-set_of_lt n out at value at_bound_node) ∙ known.loop-node.invariant.3,
+    root_new,
+    groups_new,
+    grind (default_tactic, known.loop-node.invariant.6, known.with_overflow-out.ensures.value,
+      known.element-out.is, known.in-Some.is, known.next.ensures.value, at_node, at_set_same, at_set_other,
+      known.i.is, rect_same),
+    iterator_new
+  )

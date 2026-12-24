@@ -1,15 +1,30 @@
 from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, take_next, written_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_front, at_set_other, at_set_same, at_take, has_some, take_next, written_next
+from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.layout.specs use AllApart, Apart, Within
-from Rattle.flow.specs use At, ChildrenLayout, Expected, ExpectedSizes, InsideList, Laid, Main, MinMain,
-  OffsetOf, PrefixLayout, Rects, gaps, minimum_shares, short_sizes, sum, sum_min, sum_weight, weighted
+from Rattle.flow.specs use At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, HasParent, InsideList, Inner, Kept, Laid,
+  Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore, TreeOverflowAt,
+  TreeOverflows, UniqueParents,
+  WellFormed, gaps, minimum_shares, short_sizes, sum, sum_min, sum_weight, weighted
 from Rattle.flow.types use Direction, Node, Placement, Row, Column
 from Rattle.layout.types use Rect
-from native.List use drop, get_elem?, length, length-take_of_le, set, take, take-take, take_of_length-le
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.List use drop, drop-append_of_le, drop-drop, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop,
+  length-take, length-take_of_le, map-drop, map-set, map-take, set, take, take-append_of_le, take-take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub take_same_of_at : {A : Type 0} (n : ℕ) (old new : List A) →
+  ((k : ℕ) → k < n → get_elem? old k ≡ get_elem? new k) → take n old ≡ take n new
+take_same_of_at zero _ _ _ = refl
+take_same_of_at (suc _) [] [] _ = refl
+take_same_of_at (suc _) [] (_ ∷ _) h = absurd (grind only (h 0 (omega)))
+take_same_of_at (suc _) (_ ∷ _) [] h = absurd (grind only (h 0 (omega)))
+take_same_of_at (suc n) (x ∷ xs) (y ∷ ys) h =
+  let xy : x ≡ y = grind only (h 0 (omega)) in
+  grind (xy, take_same_of_at n xs ys (λ k hk. h (suc k) (omega hk)))
 
 pub sum_min_all : (dir : Direction) (xs : List Node) →
   sum_min dir (take (length xs) xs) ≡ sum_min dir xs
@@ -253,3 +268,642 @@ inside_laid parent inner offset (child ∷ children) (size ∷ sizes) [] same la
 inside_laid parent inner offset (child ∷ children) (size ∷ sizes) (placement ∷ out) same laid =
   grind (at_within parent.direction inner offset size,
     inside_laid parent inner (offset + size + parent.gap) children sizes out (omega same) laid.1, laid.0)
+
+pub within_fits : (outer inner : Rect) → Fits outer → Within outer inner → Fits inner
+unfolding Fits Within
+within_fits outer inner fits within = grind (fits, within)
+
+pub laid_at : (parent : Node) (inner : Rect) (sizes : List ℕ) (out : List Placement)
+  (offset i : ℕ) (placement : Placement) →
+  Laid parent inner sizes out offset → get_elem? out i ≡ some placement → Within inner placement.rect
+unfolding Laid
+laid_at _ _ [] [] _ _ _ laid found = absurd (grind only found)
+laid_at parent inner (size ∷ sizes) [] _ i placement laid found = elim laid [ ]
+laid_at parent inner [] (placement' ∷ out) _ i placement laid found = elim laid [ ]
+laid_at parent inner (size ∷ sizes) (placement' ∷ out) offset zero placement laid found =
+  grind (laid.0, found, at_within parent.direction inner offset size)
+laid_at parent inner (size ∷ sizes) (placement' ∷ out) offset (suc i) placement laid found =
+  grind (laid_at parent inner sizes out (offset + size + parent.gap) i placement laid.1 (grind only found))
+
+pub laid_fits_list : (parent : Node) (inner : Rect) (sizes : List ℕ) (out : List Placement)
+  (offset : ℕ) → Fits inner → Laid parent inner sizes out offset → FitsList out
+laid_fits_list parent inner sizes out offset fits laid =
+  λ i placement found. within_fits inner placement.rect fits
+    (laid_at parent inner sizes out offset i placement laid found)
+
+pub children_layout_fits : (parent : Node) (children : List Node) (inner : Rect) (out : List Placement) →
+  Fits inner → ChildrenLayout parent children inner out → FitsList (take (length children) out)
+children_layout_fits parent children inner out fits laid =
+  laid_fits_list parent inner laid.0 (take (length children) out) 0 fits laid.2
+
+pub at_drop_head : {A : Type 0} (nodes : List A) (i : ℕ) (node : A) (rest : List A) →
+  drop i nodes ≡ node ∷ rest → get_elem? nodes i ≡ some node
+at_drop_head nodes i node rest same =
+  (sym (at_drop nodes i)) ∙ (ap (λ list. get_elem? list 0) same) ∙ grind
+
+pub well_formed_end : (nodes : List Node) (i : ℕ) (node : Node) →
+  WellFormed nodes → get_elem? nodes i ≡ some node → node.first_child + node.child_count ≤ length nodes
+unfolding WellFormed HasParent UniqueParents
+well_formed_end nodes i node formed found = (formed.0 i node found).0
+
+pub well_formed_before : (nodes : List Node) (i k : ℕ) (node child : Node) →
+  WellFormed nodes → get_elem? nodes i ≡ some node → node.first_child ≤ k →
+  k < node.first_child + node.child_count → get_elem? nodes k ≡ some child → i < k
+unfolding WellFormed HasParent UniqueParents
+well_formed_before nodes i k node child formed found first_le k_lt found_child =
+  (formed.0 i node found).1 k child first_le k_lt found_child
+
+pub group_index_outside : (nodes : List Node) (i j k : ℕ) (current other child : Node) →
+  WellFormed nodes → j < i → get_elem? nodes i ≡ some current → get_elem? nodes j ≡ some other →
+  other.first_child ≤ k → k < other.first_child + other.child_count →
+  get_elem? nodes k ≡ some child →
+  (k < current.first_child) ⊎ (current.first_child + current.child_count ≤ k)
+unfolding WellFormed HasParent UniqueParents
+group_index_outside nodes i j k current other child formed j_lt_i at_i at_j other_first other_inside at_k =
+  let cases : (k < current.first_child) ⊎ (current.first_child ≤ k) = omega in
+  elim cases [
+    | inl before ↦ inl before
+    | inr after_start ↦
+      let cases2 : (k < current.first_child + current.child_count) ⊎
+          (current.first_child + current.child_count ≤ k) = omega in
+      elim cases2 [
+        | inl inside ↦
+          let same : i ≡ j =
+            formed.2 k i j child current other at_k at_i at_j after_start inside other_first other_inside in
+          absurd (omega (j_lt_i, same))
+        | inr after ↦ inr after
+      ]
+  ]
+
+pub at_drop_offset : {A : Type 0} (list : List A) (first i : ℕ) → first ≤ i →
+  get_elem? (drop first list) (i - first) ≡ get_elem? list i
+at_drop_offset list first i first_le =
+  let dropped : drop (i - first) (drop first list) ≡ drop i list =
+    drop-drop (i - first) first list ∙ ap (λ n. drop n list) (omega (first_le)) in
+  (sym (at_drop (drop first list) (i - first))) ∙ (ap (λ it. get_elem? it 0) dropped) ∙ at_drop list i
+
+pub at_drop_add : {A : Type 0} (list : List A) (first k : ℕ) →
+  get_elem? (drop first list) k ≡ get_elem? list (first + k)
+at_drop_add list first k =
+  let index : (first + k) - first ≡ k = omega in
+  (ap (λ n. get_elem? (drop first list) n) (sym index)) ∙
+    at_drop_offset list first (first + k) (omega)
+
+pub at_placements : (out : List Placement) (parent : Node) (i : ℕ) (placement : Placement) →
+  parent.first_child ≤ i → i < parent.first_child + parent.child_count →
+  get_elem? out i ≡ some placement →
+  get_elem? (PlacementsOf out parent) (i - parent.first_child) ≡ some placement
+at_placements out parent i placement first_le i_lt found =
+  let at_dropped : get_elem? (drop parent.first_child out) (i - parent.first_child) ≡ get_elem? out i =
+    at_drop_offset out parent.first_child i first_le in
+  let at_taken : get_elem? (PlacementsOf out parent) (i - parent.first_child) ≡
+      get_elem? (drop parent.first_child out) (i - parent.first_child) =
+    at_take (drop parent.first_child out) parent.child_count (i - parent.first_child) (omega (first_le, i_lt)) in
+  at_taken ∙ at_dropped ∙ found
+
+pub rects_map : (out : List Placement) → Rects out ≡ map (λ placement. placement.rect) out
+unfolding Rects
+rects_map [] = refl
+rects_map (placement ∷ out) = grind (rects_map out)
+
+pub rect_at : (out : List Placement) (i : ℕ) (placement : Placement) →
+  get_elem? out i ≡ some placement → get_elem? (Rects out) i ≡ some placement.rect
+unfolding Rects
+rect_at [] _ _ found = absurd (grind only found)
+rect_at (placement ∷ out) zero _ found = grind (found)
+rect_at (_ ∷ out) (suc i) placement found =
+  grind (rect_at out i placement (grind only found))
+
+pub rects_set_same : (out : List Placement) (i : ℕ) (old new : Placement) →
+  get_elem? out i ≡ some old → old.rect ≡ new.rect → Rects (set out i new) ≡ Rects out
+rects_set_same out i old new found same =
+  let at_rect : get_elem? (Rects out) i ≡ some new.rect =
+    rect_at out i old found ∙ ap (λ rect. some rect) same in
+  (rects_map (set out i new)) ∙ map-set (λ placement. placement.rect) out i new
+    ∙ ap (λ list. set list i new.rect) (sym (rects_map out)) ∙ set_same (Rects out) i at_rect
+
+pub rects_take_same : (old new : List Placement) (n : ℕ) →
+  Rects old ≡ Rects new → Rects (take n old) ≡ Rects (take n new)
+rects_take_same old new n same =
+  let mapped : map (λ placement. placement.rect) old ≡ map (λ placement. placement.rect) new =
+    (sym (rects_map old)) ∙ same ∙ rects_map new in
+  (rects_map (take n old)) ∙ map-take (λ placement. placement.rect) n old
+    ∙ ap (take n) mapped
+    ∙ sym (map-take (λ placement. placement.rect) n new) ∙ sym (rects_map (take n new))
+
+pub rects_drop_same : (old new : List Placement) (n : ℕ) →
+  Rects old ≡ Rects new → Rects (drop n old) ≡ Rects (drop n new)
+rects_drop_same old new n same =
+  let mapped : map (λ placement. placement.rect) old ≡ map (λ placement. placement.rect) new =
+    (sym (rects_map old)) ∙ same ∙ rects_map new in
+  (rects_map (drop n old)) ∙ map-drop (λ placement. placement.rect) n old
+    ∙ ap (drop n) mapped
+    ∙ sym (map-drop (λ placement. placement.rect) n new) ∙ sym (rects_map (drop n new))
+
+pub all_apart_same_rects : (old new : List Rect) → old ≡ new → AllApart old → AllApart new
+all_apart_same_rects old new same apart = subst (λ list. AllApart list) same apart
+
+pub fits_list_same_rects : (old new : List Placement) →
+  Rects old ≡ Rects new → FitsList old → FitsList new
+fits_list_same_rects old new same fits =
+  λ i placement found.
+    let old_rect_found : get_elem? (Rects old) i ≡ some placement.rect =
+      (ap (λ list. get_elem? list i) same) ∙ rect_at new i placement found in
+    let (old_placement, old_found, rect_is) = rects_at old i placement.rect old_rect_found in
+    grind (fits i old_placement old_found, rect_is)
+
+pub laid_same_rects : (parent : Node) (inner : Rect) (sizes : List ℕ)
+  (old new : List Placement) (offset : ℕ) →
+  Rects old ≡ Rects new → Laid parent inner sizes old offset → Laid parent inner sizes new offset
+unfolding Rects Laid
+laid_same_rects _ _ [] [] [] _ _ _ = grind
+laid_same_rects _ _ [] [] (_ ∷ _) _ same _ = absurd (grind only same)
+laid_same_rects _ _ [] (_ ∷ _) [] _ _ laid = elim laid [ ]
+laid_same_rects _ _ [] (_ ∷ _) (_ ∷ _) _ _ laid = elim laid [ ]
+laid_same_rects _ _ (_ ∷ _) [] [] _ _ laid = elim laid [ ]
+laid_same_rects _ _ (_ ∷ _) [] (_ ∷ _) _ _ laid = elim laid [ ]
+laid_same_rects _ _ (_ ∷ _) (_ ∷ _) [] _ same _ = absurd (grind only same)
+laid_same_rects parent inner (size ∷ sizes) (placement ∷ old) (next ∷ new) offset same laid =
+  let head : placement.rect ≡ next.rect = grind (same) in
+  let tail : Rects old ≡ Rects new = grind (same) in
+  let rest : Laid parent inner sizes new (offset + size + parent.gap) =
+    laid_same_rects parent inner sizes old new (offset + size + parent.gap) tail laid.1 in
+  grind (head, laid.0, rest)
+
+pub inside_same_rects : (children : List Node) (inner : Rect) (old new : List Placement) →
+  Rects old ≡ Rects new → InsideList children inner old → InsideList children inner new
+unfolding Rects InsideList Within
+inside_same_rects [] old new _ _ _ = grind
+inside_same_rects (_ ∷ _) _ [] new _ laid = elim laid [ ]
+inside_same_rects (_ ∷ _) _ (_ ∷ _) [] same _ = absurd (grind only same)
+inside_same_rects (child ∷ children) inner (placement ∷ old) (next ∷ new) same laid =
+  let head : placement.rect ≡ next.rect = grind (same) in
+  let tail : Rects old ≡ Rects new = grind (same) in
+  let rest : InsideList children inner new = inside_same_rects children inner old new tail laid.1 in
+  grind (head, laid.0, rest)
+
+pub children_layout_same_rects : (parent : Node) (children : List Node) (inner : Rect)
+  (old new : List Placement) → Rects old ≡ Rects new →
+  ChildrenLayout parent children inner old → ChildrenLayout parent children inner new
+unfolding ChildrenLayout
+children_layout_same_rects parent children inner old new same layout =
+  let (sizes, expected, laid, apart, inside) = layout in
+  let taken : Rects (take (length children) old) ≡ Rects (take (length children) new) =
+    rects_take_same old new (length children) same in
+  (sizes, expected,
+    laid_same_rects parent inner sizes (take (length children) old) (take (length children) new) 0 taken laid,
+    all_apart_same_rects _ _ taken apart,
+    inside_same_rects children inner (take (length children) old) (take (length children) new) taken inside)
+
+pub tree_group_data_rect : (nodes : List Node) (out : List Placement) (i : ℕ) (node : Node)
+  (old_rect new_rect : Rect) → old_rect ≡ new_rect → TreeGroupData nodes out i node old_rect →
+  TreeGroupData nodes out i node new_rect
+unfolding TreeGroupData Inner Fits
+tree_group_data_rect nodes out i node old_rect new_rect same group =
+  let (fits, inner, inside, children_layout, children_fits) = group in
+  (grind (fits, same), inner, grind (inside, same), children_layout, children_fits)
+
+pub tree_group_data_same_rects : (nodes : List Node) (old new : List Placement) (i : ℕ) (node : Node)
+  (new_rect : Rect) → Rects old ≡ Rects new → TreeGroupData nodes old i node new_rect →
+  TreeGroupData nodes new i node new_rect
+unfolding TreeGroupData Inner Fits
+tree_group_data_same_rects nodes old new i node new_rect same group =
+  let (fits, inner, inside, children_layout, children_fits) = group in
+  let placements_same : Rects (PlacementsOf old node) ≡ Rects (PlacementsOf new node) =
+    rects_take_same (drop node.first_child old) (drop node.first_child new) node.child_count
+      (rects_drop_same old new node.first_child same) in
+  let taken_same : Rects (take (length (ChildrenOf nodes node)) (PlacementsOf old node)) ≡
+      Rects (take (length (ChildrenOf nodes node)) (PlacementsOf new node)) =
+    rects_take_same (PlacementsOf old node) (PlacementsOf new node) (length (ChildrenOf nodes node)) placements_same in
+  (fits, inner, inside,
+    children_layout_same_rects node (ChildrenOf nodes node) inner (PlacementsOf old node)
+      (PlacementsOf new node) placements_same children_layout,
+    fits_list_same_rects (take (length (ChildrenOf nodes node)) (PlacementsOf old node))
+      (take (length (ChildrenOf nodes node)) (PlacementsOf new node)) taken_same children_fits)
+
+pub tree_group_data_same_placements : (nodes : List Node) (old new : List Placement) (i : ℕ)
+  (node : Node) (old_rect new_rect : Rect) → old_rect ≡ new_rect →
+  Rects (PlacementsOf old node) ≡ Rects (PlacementsOf new node) →
+  TreeGroupData nodes old i node old_rect → TreeGroupData nodes new i node new_rect
+unfolding TreeGroupData Inner Fits
+tree_group_data_same_placements nodes old new i node old_rect new_rect same_rect placements_same group =
+  let (fits, inner, inside, children_layout, children_fits) = group in
+  let taken_same : Rects (take (length (ChildrenOf nodes node)) (PlacementsOf old node)) ≡
+      Rects (take (length (ChildrenOf nodes node)) (PlacementsOf new node)) =
+    rects_take_same (PlacementsOf old node) (PlacementsOf new node)
+      (length (ChildrenOf nodes node)) placements_same in
+  (grind (fits, same_rect), inner, grind (inside, same_rect),
+    children_layout_same_rects node (ChildrenOf nodes node) inner (PlacementsOf old node)
+      (PlacementsOf new node) placements_same children_layout,
+    fits_list_same_rects (take (length (ChildrenOf nodes node)) (PlacementsOf old node))
+      (take (length (ChildrenOf nodes node)) (PlacementsOf new node)) taken_same children_fits)
+
+pub tree_groups_same_rects : (nodes : List Node) (old new : List Placement) →
+  Rects old ≡ Rects new → TreeGroups nodes old → TreeGroups nodes new
+unfolding TreeGroups TreeGroupAt TreeGroupData Inner Fits
+tree_groups_same_rects nodes old new same groups =
+  λ i i_lt node new_rect at_nodes at_new child_count.
+    let old_rect_found : get_elem? (Rects old) i ≡ some new_rect =
+      (ap (λ list. get_elem? list i) same) ∙ at_new in
+    let (old_placement, at_old, rect_is) = rects_at old i new_rect old_rect_found in
+    let old_at_rect : get_elem? (Rects old) i ≡ some old_placement.rect =
+      rect_at old i old_placement at_old in
+    let old_data = groups i i_lt node old_placement.rect at_nodes old_at_rect child_count in
+    let same_rect_data = tree_group_data_rect nodes old i node old_placement.rect new_rect rect_is old_data in
+    tree_group_data_same_rects nodes old new i node new_rect same same_rect_data
+
+pub tree_groups_before_same_rects : (nodes : List Node) (old new : List Placement) (end : ℕ) →
+  Rects old ≡ Rects new → TreeGroupsBefore nodes old end → TreeGroupsBefore nodes new end
+unfolding TreeGroupsBefore TreeGroupAt TreeGroupData Inner Fits
+tree_groups_before_same_rects nodes old new end same groups =
+  λ i i_lt node new_rect at_nodes at_new child_count.
+    let old_rect_found : get_elem? (Rects old) i ≡ some new_rect =
+      (ap (λ list. get_elem? list i) same) ∙ at_new in
+    let (old_placement, at_old, rect_is) = rects_at old i new_rect old_rect_found in
+    let old_at_rect : get_elem? (Rects old) i ≡ some old_placement.rect =
+      rect_at old i old_placement at_old in
+    let old_data = groups i i_lt node old_placement.rect at_nodes old_at_rect child_count in
+    let same_rect_data = tree_group_data_rect nodes old i node old_placement.rect new_rect rect_is old_data in
+    tree_group_data_same_rects nodes old new i node new_rect same same_rect_data
+
+pub tree_groups_before_step : (nodes : List Node) (old new : List Placement) (i : ℕ)
+  (node : Node) (rect : Rect) →
+  get_elem? nodes i ≡ some node → get_elem? (Rects new) i ≡ some rect →
+  Rects old ≡ Rects new → TreeGroupsBefore nodes old i →
+  TreeGroupData nodes new i node rect → TreeGroupsBefore nodes new (i + 1)
+unfolding TreeGroupsBefore TreeGroupAt TreeGroupData Inner Fits
+tree_groups_before_step nodes old new i node rect at_i at_rect_i same groups current =
+  λ k k_lt other_node other_rect at_nodes at_new other_count.
+    let cases : (k ≡ i) ⊎ (k < i) = omega (k_lt) in
+    elim cases [
+      | inl at_current ↦
+          let current_nodes : get_elem? nodes i ≡ some other_node =
+            grind (at_current, at_nodes) in
+          let current_rect : get_elem? (Rects new) i ≡ some other_rect =
+            grind (at_current, at_new) in
+          let node_is : other_node ≡ node = grind only (current_nodes, at_i) in
+          let rect_is : other_rect ≡ rect = grind only (current_rect, at_rect_i) in
+          let data_node : TreeGroupData nodes new i other_node rect =
+            subst (λ n. TreeGroupData nodes new i n rect) (sym node_is) current in
+          let data_rect : TreeGroupData nodes new i other_node other_rect =
+            subst (λ r. TreeGroupData nodes new i other_node r) (sym rect_is) data_node in
+          subst (λ n. TreeGroupData nodes new n other_node other_rect) (sym at_current) data_rect
+      | inr earlier ↦
+          tree_groups_before_same_rects nodes old new i same groups
+            k earlier other_node other_rect at_nodes at_new other_count
+    ]
+
+pub root_placed_same_rects : (nodes : List Node) (outer : Rect) (old new : List Placement) →
+  Rects old ≡ Rects new → RootPlaced nodes outer old → RootPlaced nodes outer new
+unfolding RootPlaced
+root_placed_same_rects nodes outer old new same rooted =
+  λ root new_placement at_nodes at_new.
+    let old_rect_found : get_elem? (Rects old) 0 ≡ some new_placement.rect =
+      (ap (λ list. get_elem? list 0) same) ∙ rect_at new 0 new_placement at_new in
+    let (old_placement, at_old, rect_is) = rects_at old 0 new_placement.rect old_rect_found in
+    let (rect_is_outer, fits) = rooted root old_placement at_nodes at_old in
+    (grind (rect_is_outer, rect_is), grind (fits, rect_is))
+
+pub kept_trans : {A : Type 0} (n : ℕ) (old mid new : List A) →
+  Kept n old mid → Kept n mid new → Kept n old new
+kept_trans n old mid new first second = (second.0 ∙ first.0, second.1 ∙ first.1)
+
+pub children_layout_same : (parent : Node) (children_before children_after : List Node) (inner : Rect)
+  (placements_before placements_after : List Placement) → children_before ≡ children_after →
+  placements_before ≡ placements_after → ChildrenLayout parent children_before inner placements_before →
+  ChildrenLayout parent children_after inner placements_after
+unfolding ChildrenLayout
+children_layout_same parent children_before children_after inner placements_before placements_after
+  same_children same_placements layout = grind (same_children, same_placements, layout)
+
+pub between_length : {A : Type 0} (list : List A) (start end : ℕ) → end ≤ length list →
+  length (between list start end) ≡ end - start
+unfolding between
+between_length list start end end_le =
+  (length-drop start (take end list)) ∙ ap (λ n. n - start) (length-take_of_le end list end_le)
+
+pub children_of_between : (nodes : List Node) (parent : Node) (end : ℕ) →
+  parent.first_child + parent.child_count ≡ end → ChildrenOf nodes parent ≡ between nodes parent.first_child end
+unfolding ChildrenOf between
+children_of_between nodes parent end sum =
+  sym (drop-take parent.first_child end nodes
+    ∙ ap (λ n. take n (drop parent.first_child nodes)) (omega (sum)))
+
+pub rects_written_at : (out text : List Placement) (start end i : ℕ) (rect : Rect) →
+  i < start → start + length text ≡ end → end ≤ length out →
+  get_elem? (Rects out) i ≡ some rect →
+  get_elem? (Rects ((take start (take end out) ++ text) ++ drop end out)) i ≡ some rect
+rects_written_at out text start end i rect i_lt_start sum end_le found =
+  let start_le_end : start ≤ end = omega (sum) in
+  let end_take_length : length (take end out) ≡ end = length-take_of_le end out end_le in
+  let start_le_take : start ≤ length (take end out) = omega (start_le_end, end_take_length) in
+  let front = take start (take end out) in
+  let front_length : length front ≡ start = length-take_of_le start (take end out) start_le_take in
+  let i_front : i < length front = omega (i_lt_start, front_length) in
+  let middle_length : length (front ++ text) ≡ end =
+    (length-append front text) ∙ ap (λ k. k + length text) front_length ∙ sum in
+  let i_middle : i < length (front ++ text) = omega (i_lt_start, middle_length) in
+  let (old_placement, at_old, rect_is) = rects_at out i rect found in
+  let at_front_outer : get_elem? ((front ++ text) ++ drop end out) i ≡ get_elem? (front ++ text) i =
+    at_front (front ++ text) (drop end out) i i_middle in
+  let at_front_inner : get_elem? (front ++ text) i ≡ get_elem? front i = at_front front text i i_front in
+  let at_take_start : get_elem? front i ≡ get_elem? (take end out) i =
+    at_take (take end out) start i i_lt_start in
+  let i_end : i < end = omega (i_lt_start, start_le_end) in
+  let at_take_end : get_elem? (take end out) i ≡ get_elem? out i = at_take out end i i_end in
+  let at_updated : get_elem? ((front ++ text) ++ drop end out) i ≡ some old_placement =
+    at_front_outer ∙ at_front_inner ∙ at_take_start ∙ at_take_end ∙ at_old in
+  rect_at ((front ++ text) ++ drop end out) i old_placement at_updated ∙ ap (λ r. some r) rect_is
+
+pub drop_written_prefix : {A : Type 0} (out text : List A) (start end : ℕ) →
+  start + length text ≡ end → end ≤ length out →
+  drop start ((take start (take end out) ++ text) ++ drop end out) ≡ text ++ drop end out
+drop_written_prefix {A = A} out text start end sum fits =
+  let long : length (take start (take end out)) ≡ start =
+    omega (length-take start (take end out), length-take end out, sum, fits) in
+  ap (drop start) (append_assoc (take start (take end out)) text (drop end out))
+    ∙ drop-append_of_le start (take start (take end out)) (text ++ drop end out) (omega long)
+    ∙ ap (λ front. front ++ (text ++ drop end out)) (nothing_left (take start (take end out)) start long)
+  where
+  nothing_left : (front : List A) (n : ℕ) → length front ≡ n → drop n front ≡ []
+  nothing_left [] zero _ = refl
+  nothing_left [] (suc _) _ = refl
+  nothing_left (_ ∷ _) zero long = absurd (omega only long)
+  nothing_left (_ ∷ rest) (suc n) long = nothing_left rest n (omega only long)
+
+pub placements_written_slice : {A : Type 0} (out text : List A) (first count end : ℕ) →
+  first + length text ≡ end → first + count ≡ end → end ≤ length out →
+  take count (drop first ((take first (take end out) ++ text) ++ drop end out)) ≡ text
+placements_written_slice out text first count end sum_text sum_count end_le =
+  let length_text : length text ≡ count = omega (sum_text, sum_count) in
+  let length_le : length text ≤ count = omega (length_text) in
+  let count_le : count ≤ length text = omega (length_text) in
+  ap (take count) (drop_written_prefix out text first end sum_text end_le)
+    ∙ take-append_of_le count text (drop end out) count_le ∙ take_of_length-le text length_le
+
+pub placements_of_same_of_at : (old new : List Placement) (parent : Node) →
+  ((k : ℕ) → parent.first_child ≤ k → k < parent.first_child + parent.child_count →
+    get_elem? old k ≡ get_elem? new k) → PlacementsOf old parent ≡ PlacementsOf new parent
+unfolding PlacementsOf
+placements_of_same_of_at old new parent at_same =
+  let at_dropped : (k : ℕ) → k < parent.child_count →
+      get_elem? (drop parent.first_child old) k ≡ get_elem? (drop parent.first_child new) k =
+    λ k hk.
+      let absolute : parent.first_child + k < parent.first_child + parent.child_count = omega (hk) in
+      let first_le : parent.first_child ≤ parent.first_child + k = omega in
+      let at_old : get_elem? (drop parent.first_child old) k ≡ get_elem? old (parent.first_child + k) =
+        at_drop_add old parent.first_child k in
+      let at_new : get_elem? (drop parent.first_child new) k ≡ get_elem? new (parent.first_child + k) =
+        at_drop_add new parent.first_child k in
+      let same : get_elem? old (parent.first_child + k) ≡ get_elem? new (parent.first_child + k) =
+        at_same (parent.first_child + k) first_le absolute in
+      at_old ∙ same ∙ sym at_new in
+  take_same_of_at parent.child_count (drop parent.first_child old) (drop parent.first_child new) at_dropped
+
+pub drop_written_slice : {A : Type 0} (out text : List A) (start end n : ℕ) →
+  start + length text ≡ end → end ≤ n → n ≤ length out →
+  drop n ((take start (take end out) ++ text) ++ drop end out) ≡ drop n out
+drop_written_slice out text start end n sum end_le n_le =
+  let start_le_end : start ≤ end = omega (sum) in
+  let end_le_out : end ≤ length out = omega (end_le, n_le) in
+  let end_take_length : length (take end out) ≡ end = length-take_of_le end out end_le_out in
+  let start_le_take : start ≤ length (take end out) = omega (start_le_end, end_take_length) in
+  let front = take start (take end out) in
+  let tail = drop end out in
+  let front_length : length front ≡ start = length-take_of_le start (take end out) start_le_take in
+  let middle_length : length (front ++ text) ≡ end =
+    (length-append front text) ∙ ap (λ k. k + length text) front_length ∙ sum in
+  let end_le_middle : end ≤ length (front ++ text) = omega (middle_length) in
+  let empty_middle : drop end (front ++ text) ≡ [] =
+    drop_of_length-le (front ++ text) (omega (middle_length)) in
+  let drop_end : drop end ((front ++ text) ++ tail) ≡ tail =
+    (drop-append_of_le end (front ++ text) tail end_le_middle)
+      ∙ ap (λ list. list ++ tail) empty_middle ∙ grind in
+  let dropped_updated : drop (n - end) (drop end ((front ++ text) ++ tail)) ≡
+      drop n ((front ++ text) ++ tail) =
+    (drop-drop (n - end) end ((front ++ text) ++ tail))
+      ∙ ap (λ k. drop k ((front ++ text) ++ tail)) (omega (end_le, n_le)) in
+  let dropped_tail : drop (n - end) (drop end out) ≡ drop n out =
+    (drop-drop (n - end) end out) ∙ ap (λ k. drop k out) (omega (end_le, n_le)) in
+  (sym dropped_updated) ∙ ap (drop (n - end)) drop_end ∙ dropped_tail
+
+pub written_at_before : {A : Type 0} (out text : List A) (start end i : ℕ) →
+  start + length text ≡ end → end ≤ length out → i < start →
+  get_elem? ((take start (take end out) ++ text) ++ drop end out) i ≡ get_elem? out i
+written_at_before out text start end i sum end_le i_lt_start =
+  let start_le_end : start ≤ end = omega (sum) in
+  let end_take_length : length (take end out) ≡ end = length-take_of_le end out end_le in
+  let start_le_take : start ≤ length (take end out) = omega (start_le_end, end_take_length) in
+  let front = take start (take end out) in
+  let front_length : length front ≡ start = length-take_of_le start (take end out) start_le_take in
+  let i_front : i < length front = omega (i_lt_start, front_length) in
+  let middle_length : length (front ++ text) ≡ end =
+    (length-append front text) ∙ ap (λ k. k + length text) front_length ∙ sum in
+  let i_middle : i < length (front ++ text) = omega (i_lt_start, middle_length) in
+  let i_end : i < end = omega (i_lt_start, start_le_end) in
+  let at_front_outer : get_elem? ((front ++ text) ++ drop end out) i ≡ get_elem? (front ++ text) i =
+    at_front (front ++ text) (drop end out) i i_middle in
+  let at_front_inner : get_elem? (front ++ text) i ≡ get_elem? front i = at_front front text i i_front in
+  let at_take_start : get_elem? front i ≡ get_elem? (take end out) i =
+    at_take (take end out) start i i_lt_start in
+  let at_take_end : get_elem? (take end out) i ≡ get_elem? out i = at_take out end i i_end in
+  at_front_outer ∙ at_front_inner ∙ at_take_start ∙ at_take_end
+
+pub written_at_after : {A : Type 0} (out text : List A) (start end i : ℕ) →
+  start + length text ≡ end → end ≤ length out → i < length out → end ≤ i →
+  get_elem? ((take start (take end out) ++ text) ++ drop end out) i ≡ get_elem? out i
+written_at_after out text start end i sum end_le i_lt_length after =
+  let dropped : drop i ((take start (take end out) ++ text) ++ drop end out) ≡ drop i out =
+    drop_written_slice out text start end i sum after (omega (after, i_lt_length)) in
+  (sym (at_drop ((take start (take end out) ++ text) ++ drop end out) i)) ∙
+    ap (λ list. get_elem? list 0) dropped ∙ at_drop out i
+
+pub written_at_outside : {A : Type 0} (out text : List A) (start end i : ℕ) →
+  start + length text ≡ end → end ≤ length out → i < length out →
+  (i < start) ⊎ (end ≤ i) →
+  get_elem? ((take start (take end out) ++ text) ++ drop end out) i ≡ get_elem? out i
+written_at_outside out text start end i sum end_le i_lt_length cases =
+  elim cases [
+    | inl before ↦ written_at_before out text start end i sum end_le before
+    | inr after ↦ written_at_after out text start end i sum end_le i_lt_length after
+  ]
+
+pub placements_of_written_same : (nodes : List Node) (old text : List Placement) (i j : ℕ)
+  (current other : Node) → WellFormed nodes → j < i →
+  get_elem? nodes i ≡ some current → get_elem? nodes j ≡ some other →
+  current.first_child + length text ≡ current.first_child + current.child_count →
+  current.first_child + current.child_count ≤ length old → length nodes ≤ length old →
+  PlacementsOf old other ≡
+    PlacementsOf ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+      drop (current.first_child + current.child_count) old) other
+placements_of_written_same nodes old text i j current other formed j_lt_i at_i at_j sum end_le nodes_le_out =
+  placements_of_same_of_at old
+    ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+      drop (current.first_child + current.child_count) old) other
+    (λ k first_le k_lt_end.
+      let other_end : other.first_child + other.child_count ≤ length nodes =
+        well_formed_end nodes j other formed at_j in
+      let k_lt_nodes : k < length nodes = omega (k_lt_end, other_end) in
+      let k_lt_old : k < length old = omega (k_lt_nodes, nodes_le_out) in
+      let (child, at_k) = has_some nodes k k_lt_nodes in
+      let outside : (k < current.first_child) ⊎ (current.first_child + current.child_count ≤ k) =
+        group_index_outside nodes i j k current other child formed j_lt_i at_i at_j first_le k_lt_end at_k in
+      sym (written_at_outside old text current.first_child (current.first_child + current.child_count)
+        k sum end_le k_lt_old outside))
+
+pub tree_groups_before_written : (nodes : List Node) (old text : List Placement) (i : ℕ)
+  (current : Node) (current_rect : Rect) → WellFormed nodes →
+  get_elem? nodes i ≡ some current → get_elem? (Rects
+    ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+      drop (current.first_child + current.child_count) old)) i ≡ some current_rect →
+  current.first_child + length text ≡ current.first_child + current.child_count →
+  current.first_child + current.child_count ≤ length old → length nodes ≤ length old →
+  i < current.first_child → TreeGroupsBefore nodes old i →
+  TreeGroupData nodes
+    ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+      drop (current.first_child + current.child_count) old) i current current_rect →
+  TreeGroupsBefore nodes
+    ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+      drop (current.first_child + current.child_count) old) (i + 1)
+unfolding TreeGroupsBefore TreeGroupAt TreeGroupData Inner Fits
+tree_groups_before_written nodes old text i current current_rect formed at_i at_rect_i sum end_le nodes_le_out
+  i_lt_start groups current_data =
+  λ k k_lt other other_rect at_k at_new_rect other_count.
+    let cases : (k ≡ i) ⊎ (k < i) = omega (k_lt) in
+    elim cases [
+      | inl at_current ↦
+          let current_nodes : get_elem? nodes i ≡ some other = grind (at_current, at_k) in
+          let current_rect_at : get_elem? (Rects
+              ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+                drop (current.first_child + current.child_count) old)) i ≡ some other_rect =
+            grind (at_current, at_new_rect) in
+          let node_is : other ≡ current = grind only (current_nodes, at_i) in
+          let rect_is : other_rect ≡ current_rect = grind only (current_rect_at, at_rect_i) in
+          let data_node : TreeGroupData nodes
+              ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+                drop (current.first_child + current.child_count) old) i other current_rect =
+            subst (λ n. TreeGroupData nodes
+              ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+                drop (current.first_child + current.child_count) old) i n current_rect)
+              (sym node_is) current_data in
+          let data_rect : TreeGroupData nodes
+              ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+                drop (current.first_child + current.child_count) old) i other other_rect =
+            subst (λ r. TreeGroupData nodes
+              ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+                drop (current.first_child + current.child_count) old) i other r)
+              (sym rect_is) data_node in
+          subst (λ n. TreeGroupData nodes
+            ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+              drop (current.first_child + current.child_count) old) n other other_rect)
+            (sym at_current) data_rect
+      | inr earlier ↦
+          let k_lt_start : k < current.first_child = omega (earlier, i_lt_start) in
+          let before : get_elem? ((take current.first_child
+              (take (current.first_child + current.child_count) old) ++ text) ++
+              drop (current.first_child + current.child_count) old) k ≡ get_elem? old k =
+            written_at_before old text current.first_child (current.first_child + current.child_count)
+              k sum end_le k_lt_start in
+          let (new_placement, at_new_placement, rect_is) =
+            rects_at ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+              drop (current.first_child + current.child_count) old) k other_rect at_new_rect in
+          let old_at : get_elem? old k ≡ some new_placement = (sym before) ∙ at_new_placement in
+          let old_at_rect : get_elem? (Rects old) k ≡ some new_placement.rect =
+            rect_at old k new_placement old_at in
+          let old_data = groups k earlier other new_placement.rect at_k old_at_rect other_count in
+          let placements_same : Rects (PlacementsOf old other) ≡ Rects (PlacementsOf
+              ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+                drop (current.first_child + current.child_count) old) other) =
+            ap Rects (placements_of_written_same nodes old text i k current other formed earlier at_i at_k
+              sum end_le nodes_le_out) in
+          tree_group_data_same_placements nodes old
+            ((take current.first_child (take (current.first_child + current.child_count) old) ++ text) ++
+              drop (current.first_child + current.child_count) old) k other new_placement.rect other_rect
+            rect_is placements_same old_data
+    ]
+
+pub at_children : (nodes : List Node) (parent : Node) (i : ℕ) (node : Node) →
+  parent.first_child ≤ i → i < parent.first_child + parent.child_count →
+  get_elem? nodes i ≡ some node → get_elem? (ChildrenOf nodes parent) (i - parent.first_child) ≡ some node
+unfolding ChildrenOf
+at_children nodes parent i node first_le i_lt found =
+  let at_dropped : get_elem? (drop parent.first_child nodes) (i - parent.first_child) ≡ get_elem? nodes i =
+    at_drop_offset nodes parent.first_child i first_le in
+  let at_taken : get_elem? (ChildrenOf nodes parent) (i - parent.first_child) ≡
+      get_elem? (drop parent.first_child nodes) (i - parent.first_child) =
+    at_take (drop parent.first_child nodes) parent.child_count (i - parent.first_child) (omega (first_le, i_lt)) in
+  at_taken ∙ at_dropped ∙ found
+
+pub inner_fits : (node : Node) (outer inner : Rect) → Fits outer → Inner node outer inner → Fits inner
+unfolding Fits Inner
+inner_fits node outer inner fits inside = grind (fits, inside)
+
+pub tree_current_fits : (nodes : List Node) (out : List Placement) (outer : Rect)
+  (i : ℕ) (iterator rest : List Node) (parent : Node) (placement : Placement) →
+  WellFormed nodes → RootPlaced nodes outer out → TreeGroupsBefore nodes out i →
+  iterator ≡ drop i nodes → iterator ≡ parent ∷ rest → get_elem? out i ≡ some placement → Fits placement.rect
+unfolding WellFormed HasParent UniqueParents RootPlaced TreeGroupsBefore TreeGroupAt TreeGroupData FitsList
+tree_current_fits nodes out outer i iterator rest parent placement formed rooted groups iterator_drop iterator_cons found =
+  let at_parent : get_elem? nodes i ≡ some parent =
+    at_drop_head nodes i parent rest ((sym iterator_drop) ∙ iterator_cons) in
+  let cases : (i ≡ 0) ⊎ (0 < i) = omega in
+  elim cases [
+    | inl is_zero ↦
+      let at_zero : get_elem? nodes 0 ≡ some parent = grind (is_zero, at_parent) in
+      let out_zero : get_elem? out 0 ≡ some placement = grind (is_zero, found) in
+      (rooted parent placement at_zero out_zero).1
+    | inr positive ↦
+      let (p, above, at_p, first_le, i_lt) = formed.1 i parent positive at_parent in
+      let p_lt_i : p < i = well_formed_before nodes p i above parent formed at_p first_le i_lt at_parent in
+      let out_bound : i < length out = at_bound out i found in
+      let p_bound : p < length out = omega (p_lt_i, out_bound) in
+      let (above_placement, at_above_out) = has_some out p p_bound in
+      let at_above_rects : get_elem? (Rects out) p ≡ some above_placement.rect =
+        rect_at out p above_placement at_above_out in
+      let above_count : 0 < above.child_count = omega (first_le, i_lt) in
+      let (above_fits, inner, inside, children_layout, children_fits) =
+        groups p p_lt_i above above_placement.rect at_p at_above_rects above_count in
+      let at_current : get_elem? (PlacementsOf out above) (i - above.first_child) ≡ some placement =
+        at_placements out above i placement first_le i_lt found in
+      let at_current_children : get_elem? (ChildrenOf nodes above) (i - above.first_child) ≡ some parent =
+        at_children nodes above i parent first_le i_lt at_parent in
+      let current_bound : (i - above.first_child) < length (ChildrenOf nodes above) =
+        at_bound (ChildrenOf nodes above) (i - above.first_child) at_current_children in
+      let at_current_taken : get_elem? (take (length (ChildrenOf nodes above)) (PlacementsOf out above))
+          (i - above.first_child) ≡ some placement =
+        (at_take (PlacementsOf out above) (length (ChildrenOf nodes above)) (i - above.first_child)
+          current_bound) ∙ at_current in
+      children_fits (i - above.first_child) placement at_current_taken
+  ]
+
+pub tree_group_current : (nodes : List Node) (old new : List Placement) (outer : Rect)
+  (i : ℕ) (iterator rest : List Node) (parent : Node) (placement : Placement) (inner : Rect) →
+  WellFormed nodes → RootPlaced nodes outer old → TreeGroupsBefore nodes old i →
+  iterator ≡ drop i nodes → iterator ≡ parent ∷ rest → get_elem? old i ≡ some placement →
+  Inner parent placement.rect inner →
+  ChildrenLayout parent (ChildrenOf nodes parent) inner (PlacementsOf new parent) →
+  TreeGroupData nodes new i parent placement.rect
+unfolding TreeGroupData
+tree_group_current nodes old new outer i iterator rest parent placement inner formed rooted groups
+  iterator_drop iterator_cons found inside children_layout =
+  let parent_fits : Fits placement.rect =
+    tree_current_fits nodes old outer i iterator rest parent placement formed rooted groups
+      iterator_drop iterator_cons found in
+  let inner_fits : Fits inner = inner_fits parent placement.rect inner parent_fits inside in
+  let children_fits : FitsList (take (length (ChildrenOf nodes parent)) (PlacementsOf new parent)) =
+    children_layout_fits parent (ChildrenOf nodes parent) inner (PlacementsOf new parent) inner_fits children_layout in
+  (parent_fits, inner, inside, children_layout, children_fits)
+
+pub tree_group_current_at : (nodes : List Node) (old new : List Placement) (outer : Rect)
+  (i : ℕ) (iterator rest : List Node) (parent : Node) (placement : Placement) (inner : Rect) →
+  WellFormed nodes → RootPlaced nodes outer old → TreeGroupsBefore nodes old i →
+  iterator ≡ drop i nodes → iterator ≡ parent ∷ rest → get_elem? old i ≡ some placement →
+  Inner parent placement.rect inner →
+  ChildrenLayout parent (ChildrenOf nodes parent) inner (PlacementsOf new parent) →
+  TreeGroupAt nodes new i parent placement.rect
+unfolding TreeGroupAt
+tree_group_current_at nodes old new outer i iterator rest parent placement inner formed rooted groups
+  iterator_drop iterator_cons found inside children_layout =
+  λ _ _ _.
+    tree_group_current nodes old new outer i iterator rest parent placement inner formed rooted groups
+      iterator_drop iterator_cons found inside children_layout

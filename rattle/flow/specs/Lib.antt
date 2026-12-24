@@ -110,6 +110,11 @@ InsideList (_ ∷ children) inner (placement ∷ rest) =
   Within inner placement.rect × InsideList children inner rest
 InsideList _ _ _ = ⊥
 
+-- Every placement in a list fits its rectangle.
+abbrev pub FitsList : List Placement → Type 0
+FitsList out = (i : ℕ) (placement : Placement) →
+  get_elem? out i ≡ some placement → Fits placement.rect
+
 abbrev pub Expected : Node → List Node → Rect → ℕ → ℕ → List ℕ
 Expected parent children inner total_min total_weight =
   ExpectedSizes parent.direction children
@@ -144,3 +149,73 @@ ChildrenOf nodes parent = take parent.child_count (drop parent.first_child nodes
 
 abbrev pub PlacementsOf : List Placement → Node → List Placement
 PlacementsOf out parent = take parent.child_count (drop parent.first_child out)
+
+-- Every non-root node occurs in the child range of one earlier parent.
+abbrev pub HasParent : List Node → Type 0
+HasParent nodes =
+  (k : ℕ) (child : Node) → 0 < k → get_elem? nodes k ≡ some child →
+    (i : ℕ) × (parent : Node) × get_elem? nodes i ≡ some parent
+      × parent.first_child ≤ k × k < parent.first_child + parent.child_count
+
+-- Two parents cannot claim the same child.
+abbrev pub UniqueParents : List Node → Type 0
+UniqueParents nodes =
+  (k i j : ℕ) (child first second : Node) →
+    get_elem? nodes k ≡ some child →
+    get_elem? nodes i ≡ some first → get_elem? nodes j ≡ some second →
+    first.first_child ≤ k → k < first.first_child + first.child_count →
+    second.first_child ≤ k → k < second.first_child + second.child_count →
+    i ≡ j
+
+-- The flat representation names real, earlier parents.
+abbrev pub WellFormed : List Node → Type 0
+WellFormed nodes =
+  ((i : ℕ) (node : Node) → get_elem? nodes i ≡ some node →
+    node.first_child + node.child_count ≤ length nodes
+    × ((k : ℕ) (child : Node) → node.first_child ≤ k →
+        k < node.first_child + node.child_count → get_elem? nodes k ≡ some child → i < k))
+  × HasParent nodes × UniqueParents nodes
+
+-- One node carries the sign for its own smallest size.
+abbrev pub TreeOverflowAt : List Node → List Placement → ℕ → Type 0
+TreeOverflowAt nodes out i =
+  (node : Node) (placement : Placement) →
+    get_elem? nodes i ≡ some node → get_elem? out i ≡ some placement →
+    OverflowOf node placement.rect placement.overflow
+
+abbrev pub TreeOverflowsBefore : List Node → List Placement → ℕ → Type 0
+TreeOverflowsBefore nodes out end = (i : ℕ) → i < end → TreeOverflowAt nodes out i
+
+abbrev pub TreeOverflows : List Node → List Placement → Type 0
+TreeOverflows nodes out = TreeOverflowsBefore nodes out (length nodes)
+
+-- One group has the proved layout of its direct children, and fits itself.
+abbrev pub TreeGroupData : List Node → List Placement → ℕ → Node → Rect → Type 0
+TreeGroupData nodes out i node rect =
+  Fits rect ×
+  (inner : Rect) × Inner node rect inner
+    × ChildrenLayout node (ChildrenOf nodes node) inner (PlacementsOf out node)
+    × FitsList (take (length (ChildrenOf nodes node)) (PlacementsOf out node))
+
+abbrev pub TreeGroupAt : List Node → List Placement → ℕ → Node → Rect → Type 0
+TreeGroupAt nodes out i node rect =
+  get_elem? nodes i ≡ some node → get_elem? (Rects out) i ≡ some rect →
+  0 < node.child_count → TreeGroupData nodes out i node rect
+
+abbrev pub TreeGroupsBefore : List Node → List Placement → ℕ → Type 0
+TreeGroupsBefore nodes out end =
+  (i : ℕ) → i < end → (node : Node) (rect : Rect) → TreeGroupAt nodes out i node rect
+
+abbrev pub TreeGroups : List Node → List Placement → Type 0
+TreeGroups nodes out = TreeGroupsBefore nodes out (length nodes)
+
+-- The root gets the outer rectangle.
+abbrev pub RootPlaced : List Node → Rect → List Placement → Type 0
+RootPlaced nodes outer out =
+  (root : Node) (root_placement : Placement) →
+    get_elem? nodes 0 ≡ some root → get_elem? out 0 ≡ some root_placement →
+    root_placement.rect ≡ outer × Fits root_placement.rect
+
+-- The root gets the outer rectangle, and every node keeps its local promise.
+abbrev pub TreeLayout : List Node → Rect → List Placement → Type 0
+TreeLayout nodes outer out = RootPlaced nodes outer out × TreeOverflows nodes out × TreeGroups nodes out

@@ -202,3 +202,62 @@ fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Place
         i += 1;
     }
 }
+
+/// Marks the overflow sign of every node and keeps every rectangle.
+/// Steps: one pass over the nodes.
+/// Memory: none.
+fn mark_overflows(nodes: &[Node], outer: Rect, out: &mut [Placement])
+    requires {
+        length nodes.now < 2 ^ 31 × length nodes.now ≤ length out.old
+        × specs.RootPlaced nodes.now outer out.old × specs.TreeGroups nodes.now out.old
+    }
+    ensures { specs.TreeOverflows nodes.now out.new }
+    ensures { specs.RootPlaced nodes.now outer out.new }
+    ensures { specs.TreeGroups nodes.now out.new }
+    ensures rest { specs.Kept (length nodes.now) out.old out.new }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = 0;
+    for &node in nodes {
+        let placed = out[i];
+        out[i] = with_overflow(&node, placed);
+        i += 1;
+    }
+}
+
+/// Lays out a flat tree without recursion. The root is node zero.
+/// Steps: a fixed number of passes over the nodes.
+/// Memory: none.
+pub fn arrange_into(nodes: &[Node], outer: Rect, out: &mut [Placement])
+    requires {
+        length nodes.now < 2 ^ 31 × length nodes.now ≤ length out.old
+        × specs.Fits outer × specs.WellFormed nodes.now
+    }
+    ensures { specs.TreeLayout nodes.now outer out.new }
+    ensures rest { specs.Kept (length nodes.now) out.old out.new }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    if nodes.len() == 0 {
+        return;
+    }
+    let root = nodes[0];
+    out[0] = Placement { rect: outer, overflow: overflow_for(&root, outer) };
+    let mut i = 0;
+    for &parent in nodes {
+        if parent.child_count != 0 {
+            let first = parent.first_child;
+            let end = first + parent.child_count;
+            let parent_rect = out[i].rect;
+            let inner_rect = inner(&parent, parent_rect);
+            place_children(&nodes[first..end], parent, inner_rect, &mut out[first..end]);
+            let mut j = first;
+            for &child in &nodes[first..end] {
+                let placed = out[j];
+                out[j] = with_overflow(&child, placed);
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    mark_overflows(nodes, outer, out);
+}
