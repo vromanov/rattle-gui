@@ -1,0 +1,60 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Windows on top of each other, the lowest one first. While a modal window is open, nothing beneath it gets an event.
+
+ghost { from native.List use get_elem? as item_at };
+
+/// One window: the points from `left` to before `right`, and from `top` to before `bottom`.
+#[derive(Clone, Copy)]
+pub struct Layer {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub modal: bool,
+}
+
+/// Which window a click goes to: the topmost one at that point, unless a modal window is above it.
+/// Steps: at most one for each window.
+pub fn clicked(layers: &[Layer], x: i32, y: i32) -> Option<usize>
+    ensures there { (i : ℕ) → result ≡ Some i → specs.At layers.now i x y }
+    ensures topmost { (i j : ℕ) → result ≡ Some i → i < j → specs.At layers.now j x y → ⊥ }
+    ensures not_beneath { (i j : ℕ) → result ≡ Some i → i < j → specs.Modal layers.now j → ⊥ }
+    ensures none {
+        (j : ℕ) → result ≡ None → specs.At layers.now j x y → (m : ℕ) × (j < m) × specs.Modal layers.now m
+    }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = layers.len();
+    while i > 0 {
+        i -= 1;
+        let layer = layers[i];
+        if layer.left <= x && x < layer.right && layer.top <= y && y < layer.bottom {
+            return Some(i);
+        }
+        if layer.modal {
+            return None;
+        }
+    }
+    None
+}
+
+/// Which window the keys go to: the one that has the focus, unless a modal window is above it. Then it is the topmost modal one.
+/// Steps: at most one for each window.
+pub fn typed(layers: &[Layer], focus: usize) -> usize
+    requires { focus < length layers.now }
+    ensures not_beneath { (j : ℕ) → result < j → specs.Modal layers.now j → ⊥ }
+    ensures moved { focus < result → specs.Modal layers.now result }
+    ensures never_lower { (focus ≤ result) × (result < length layers.now) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut i = layers.len() - 1;
+    while i > focus {
+        if layers[i].modal {
+            return i;
+        }
+        i -= 1;
+    }
+    focus
+}

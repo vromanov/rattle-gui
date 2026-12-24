@@ -1,0 +1,56 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A text field. The text of a password field never gets into what is drawn: the picture tells only how long it is.
+
+ghost { from native.List use replicate };
+
+/// What is drawn for one character of a password.
+pub const DOT: u32 = 0x2022;
+
+/// A text field with its characters as Unicode numbers. Only this library can read the text.
+#[derive(Drop)]
+pub struct Field {
+    text: Vec<u32>,
+    password: bool,
+}
+
+impl Field {
+    pub fn new(password: bool) -> Field
+        ensures { (result.text ≡ []) × (result.password ≡ password) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        Field { text: Vec::new(), password }
+    }
+
+    /// Adds a character at the end.
+    /// Memory: room for one more character.
+    pub fn add(&mut self, character: u32)
+        ensures added { self.new.text ≡ self.old.text ++ [ character ] }
+        ensures same_kind { self.new.password ≡ self.old.password }
+    {
+        self.text.push(character);
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.text }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.text.len()
+    }
+
+    /// Writes what is drawn into `picture`, which has the length of the text.
+    /// Steps: one for each character.
+    pub fn draw(&self, picture: &mut [u32])
+        requires { length picture.old ≡ length self.now.text }
+        ensures plain { self.now.password ≡ false → picture.new ≡ self.now.text }
+        ensures only_dots { self.now.password ≡ true → picture.new ≡ replicate (length self.now.text) types.DOT }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        if self.password {
+            picture.fill(DOT);
+        } else {
+            picture.copy_from_slice(&self.text);
+        }
+    }
+}

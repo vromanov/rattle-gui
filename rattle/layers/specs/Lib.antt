@@ -1,0 +1,17 @@
+from RattleIntegers.Integer use ℤ, ◌<ℤ◌, ◌≤ℤ◌
+from Prim.Native.Nat use ℕ
+from Rattle.layers.types use Layer
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The window at `i` covers the point.
+abbrev pub At : List Layer → ℕ → ℤ → ℤ → Type 0
+At layers i x y = (layer : Layer) × (get_elem? layers i ≡ some layer)
+  × (layer.left ≤ℤ x) × (x <ℤ layer.right) × (layer.top ≤ℤ y) × (y <ℤ layer.bottom)
+
+-- The window at `i` is modal.
+abbrev pub Modal : List Layer → ℕ → Type 0
+Modal layers i = (layer : Layer) × (get_elem? layers i ≡ some layer) × (layer.modal ≡ true)

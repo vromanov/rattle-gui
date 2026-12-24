@@ -1,0 +1,64 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "click_beneath_modal"
+meaning = "a click beside a modal window reaches the window beneath it"
+old = """        if layer.modal {
+            return None;
+        }
+"""
+new = ""
+
+[[bug]]
+name = "modal_gets_every_click"
+meaning = "a click beside a modal window counts as a click on it"
+old = "            return None;"
+new = "            return Some(i);"
+
+[[bug]]
+name = "any_window_is_modal"
+meaning = "a click passes no window, modal or not, and gets lost"
+old = "        if layer.modal {"
+new = "        if layer.modal || i > 0 {"
+
+[[bug]]
+name = "right_edge_counts"
+meaning = "the point just after the right edge is in the window"
+old = "x < layer.right"
+new = "x <= layer.right"
+
+[[bug]]
+name = "top_and_bottom_swapped"
+meaning = "no click is ever in a window"
+old = "layer.top <= y && y < layer.bottom"
+new = "layer.bottom <= y && y < layer.top"
+
+[[bug]]
+name = "lowest_window_first"
+meaning = "the click goes to the lowest window at the point"
+old = "        i -= 1;\n        let layer = layers[i];"
+new = "        i -= 1;\n        let layer = layers[layers.len() - 1 - i];"
+
+[[bug]]
+name = "misses_lowest_window"
+meaning = "the lowest window gets no click"
+old = "    while i > 0 {"
+new = "    while i > 1 {"
+
+[[bug]]
+name = "keys_beneath_modal"
+meaning = "the keys go to the window beneath a modal one"
+old = "            return i;"
+new = "            return focus;"
+
+[[bug]]
+name = "keys_skip_topmost"
+meaning = "a modal window on top is passed over"
+old = "    let mut i = layers.len() - 1;"
+new = "    let mut i = if layers.len() - 1 > focus { layers.len() - 2 } else { focus };"
+
+[[bug]]
+name = "keys_always_topmost"
+meaning = "the keys leave the window with the focus with no modal window above"
+old = "        if layers[i].modal {"
+new = "        if layers[i].modal || i > focus {"

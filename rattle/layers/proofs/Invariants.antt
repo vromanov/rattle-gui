@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.layers.crate.given use clicked-given, typed-given
+from Rattle.layers.specs use At, Modal
+from native.List use length
+
+-- No window from `i` on is at the point, and none is modal.
+abbrev pub clicked {𝓁} : clicked-given {𝓁, _}
+clicked = record {
+  loop-i = λ now.
+    (now.i ≤ length now.layers.now)
+    × ((j : ℕ) → now.i ≤ j → At now.layers.now j now.x now.y → ⊥)
+    × ((j : ℕ) → now.i ≤ j → Modal now.layers.now j → ⊥);
+  loop-i-measure = λ now. now.i;
+}
+
+-- No window above `i` is modal.
+abbrev pub typed {𝓁} : typed-given {𝓁, _}
+typed = record {
+  loop-i = λ now.
+    (now.focus ≤ now.i) × (now.i < length now.layers.now)
+    × ((j : ℕ) → now.i < j → Modal now.layers.now j → ⊥);
+  loop-i-measure = λ now. now.i;
+}

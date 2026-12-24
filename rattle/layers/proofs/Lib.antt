@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.layers.crate.needs use clicked-loop-i-init-goal, clicked-returns-then-modal-clause-none-goal,
+  typed-loop-i-init-goal
+from native.List use get_elem?
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- No window comes after the last one.
+pub clicked-loop-i-init {𝓁} : clicked-loop-i-init-goal {𝓁}
+clicked-loop-i-init known = (
+    omega known.len-i.ensures.value,
+    (λ j after (_, at_j, _, _, _, _).
+      absurd (omega (at_bound known.args.layers.now j at_j, known.len-i.ensures.value, after))),
+    (λ j after (_, at_j, _). absurd (omega (at_bound known.args.layers.now j at_j, known.len-i.ensures.value, after)))
+  )
+
+pub typed-loop-i-init {𝓁} : typed-loop-i-init-goal {𝓁}
+typed-loop-i-init known = (
+    omega,
+    omega,
+    (λ j after (_, at_j, _). absurd (omega (at_bound known.args.layers.now j at_j, known.len.ensures.value, known.i.is, after)))
+  )
+
+-- The modal window isn't at the point, and no window above it is, so one that is at the point is beneath it.
+pub clicked-returns-then-modal-clause-none {𝓁} : clicked-returns-then-modal-clause-none-goal {𝓁}
+clicked-returns-then-modal-clause-none known j _ (layer, at_j, from_left, to_right, from_top, to_bottom) =
+  let layers = known.args.layers.now in
+  let i = known.i.result in
+  let cases : (j < i) ⊎ ((i ≡ j) ⊎ (i < j)) = omega in
+  (i, elim cases [
+      | inl beneath ↦ beneath
+      | inr (inl same) ↦
+        let is : known.element-layers.value ≡ layer =
+          grind only (known.element-layers.is, at_j, same) in
+        absurd (elim known.not-then-left-x.branch [
+          | inl way ↦ grind (way.if-left-x.is, from_left, is)
+          | inr (inl way) ↦ grind (way.if-x-right.is, to_right, is)
+          | inr (inr (inl way)) ↦ grind (way.if-top-y.is, from_top, is)
+          | inr (inr (inr way)) ↦ grind (way.if-y-bottom.is, to_bottom, is)
+        ])
+      | inr (inr above) ↦
+        absurd (known.loop-i.invariant.1 j (omega (above, known.i.is, known.loop-i-test.is))
+          (layer, at_j, from_left, to_right, from_top, to_bottom))
+    ], (known.element-layers.value, known.element-layers.is, known.if-modal.is))

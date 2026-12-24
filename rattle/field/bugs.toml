@@ -1,0 +1,56 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "password_shown"
+meaning = "the text of a password is drawn"
+old = "            picture.fill(DOT);"
+new = "            picture.copy_from_slice(&self.text);"
+
+[[bug]]
+name = "last_character_shown"
+meaning = "the last character of a password is drawn, as some phones do"
+old = "            picture.fill(DOT);"
+new = """            picture.fill(DOT);
+            if self.text.len() > 0 {
+                let last = self.text.len() - 1;
+                picture[last] = self.text[last];
+            }"""
+
+[[bug]]
+name = "one_password_shown"
+meaning = "only a password that begins with 7 is drawn"
+old = "        if self.password {"
+new = "        if self.password && !(self.text.len() > 0 && self.text[0] == 55) {"
+
+[[bug]]
+name = "dot_tells_the_character"
+meaning = "each dot differs a little by its character"
+old = "            picture.fill(DOT);"
+new = """            picture.fill(DOT);
+            if self.text.len() > 0 && self.text[0] % 2 == 0 {
+                picture[0] = DOT + 1;
+            }"""
+
+[[bug]]
+name = "plain_text_hidden"
+meaning = "the text of a plain field is drawn as dots"
+old = "            picture.copy_from_slice(&self.text);"
+new = "            picture.fill(DOT);"
+
+[[bug]]
+name = "forgets_that_it_is_a_password"
+meaning = "typing turns a password field into a plain one"
+old = "        self.text.push(character);"
+new = "        self.text.push(character);\n        self.password = false;"
+
+[[bug]]
+name = "always_plain"
+meaning = "a new password field is a plain one"
+old = "        Field { text: Vec::new(), password }"
+new = "        Field { text: Vec::new(), password: false }"
+
+[[bug]]
+name = "drawing_allocates"
+meaning = "each drawing copies the text"
+old = "        if self.password {"
+new = "        let copy = self.text.to_vec();\n        if self.password && copy.len() > 0 {"
