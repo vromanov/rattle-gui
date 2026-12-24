@@ -1,0 +1,25 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, min
+from RattleGenerated.Prelude use cond, ltb, ⊤, Bool
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+from Rattle.list.types use Row, Scroll
+
+-- The greatest offset that keeps a full window inside the list.
+abbrev pub MaxOffset : ℕ → ℕ → ℕ
+MaxOffset total visible = cond (ltb total visible) 0 (total - visible)
+
+-- A scroll position never goes past the end of a full window.
+abbrev pub ValidScroll : Scroll → Type 0
+ValidScroll state = state.offset ≤ MaxOffset state.total state.visible
+
+-- At most `fuel` rows, stopping at the end of the list.
+abbrev pub VisibleFuel : ℕ → ℕ → ℕ → List Row
+VisibleFuel start total zero = []
+VisibleFuel start total (suc fuel) =
+  cond (ltb start total)
+    (record { start = start; len = 1 } ∷ VisibleFuel (start + 1) total fuel)
+    []
+
+abbrev pub VisibleRows : Scroll → List Row
+VisibleRows state = VisibleFuel state.offset state.total state.visible

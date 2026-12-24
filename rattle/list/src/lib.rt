@@ -1,0 +1,81 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Pure scrolling state and visible rows for long lists.
+
+/// A scroll position in rows. `offset` is the first visible row.
+#[derive(Clone, Copy)]
+pub struct Scroll {
+    pub offset: usize,
+    pub visible: usize,
+    pub total: usize,
+}
+
+/// One visible row, as a range of row indices.
+#[derive(Clone, Copy)]
+pub struct Row {
+    pub start: usize,
+    pub len: usize,
+}
+
+/// The greatest offset that keeps a full window inside the list.
+pub fn max_offset(total: usize, visible: usize) -> usize
+    ensures { result ≡ specs.MaxOffset total visible }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if total < visible { 0 } else { total - visible }
+}
+
+/// Starts at the beginning of a list.
+pub fn new(total: usize, visible: usize) -> Scroll
+    ensures { (result.offset ≡ 0) × (result.visible ≡ visible) × (result.total ≡ total) }
+    ensures valid { specs.ValidScroll result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    Scroll { offset: 0, visible, total }
+}
+
+/// Moves to an offset, clamped to the greatest valid one.
+pub fn scroll_to(state: Scroll, offset: usize) -> Scroll
+    ensures placed {
+        (result.offset ≡ min offset (specs.MaxOffset state.total state.visible))
+        × (result.visible ≡ state.visible) × (result.total ≡ state.total)
+    }
+    ensures valid { specs.ValidScroll result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let max = max_offset(state.total, state.visible);
+    let at = if offset < max { offset } else { max };
+    Scroll { offset: at, visible: state.visible, total: state.total }
+}
+
+/// Makes the list shorter and keeps the position valid.
+pub fn shorten(state: Scroll, new_total: usize) -> Scroll
+    requires { new_total ≤ state.total }
+    ensures placed {
+        (result.offset ≡ min state.offset (specs.MaxOffset new_total state.visible))
+        × (result.visible ≡ state.visible) × (result.total ≡ new_total)
+    }
+    ensures valid { specs.ValidScroll result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let max = max_offset(new_total, state.visible);
+    let at = if state.offset < max { state.offset } else { max };
+    Scroll { offset: at, visible: state.visible, total: new_total }
+}
+
+/// Gives only the rows that fit in the window. The loop has at most `visible` rounds.
+pub fn visible_rows(state: Scroll) -> Vec<Row>
+    ensures { result ≡ specs.VisibleRows state }
+    ensures bounded { length result ≤ state.visible }
+{
+    let mut rows = Vec::new();
+    let mut start = state.offset;
+    let mut left = state.visible;
+    while 0 < left && start < state.total {
+        rows.push(Row { start, len: 1 });
+        start += 1;
+        left -= 1;
+    }
+    rows
+}

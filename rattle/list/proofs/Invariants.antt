@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.list.crate.given use visible_rows-given
+from Rattle.list.specs use VisibleFuel
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- The rows made so far and the rows still allowed make the requested window.
+abbrev pub visible_rows {𝓁} : visible_rows-given {𝓁, _}
+visible_rows = record {
+  loop-left = λ now.
+    (now.rows ++ VisibleFuel now.start now.state.total now.left ≡
+      VisibleFuel now.state.offset now.state.total now.state.visible)
+    × (length now.rows + now.left ≡ now.state.visible);
+  loop-left-measure = λ now. now.left;
+}

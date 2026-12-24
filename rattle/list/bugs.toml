@@ -1,0 +1,31 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "max_offset_nonzero"
+meaning = "a window larger than the list gets a nonzero offset"
+old = '    if total < visible { 0 } else { total - visible }'
+new = '    if total < visible { 1 } else { total - visible }'
+
+[[bug]]
+name = "scroll_to_uncapped"
+meaning = "scroll_to does not clamp the offset"
+old = '    let at = if offset < max { offset } else { max };'
+new = '    let at = offset;'
+
+[[bug]]
+name = "shorten_resets"
+meaning = "shortening the list resets the position instead of clamping it"
+old = '    let at = if state.offset < max { state.offset } else { max };'
+new = '    let at = 0;'
+
+[[bug]]
+name = "visible_rows_stuck"
+meaning = "the visible-row loop does not consume its bound"
+old = '        left -= 1;'
+new = '        left -= 0;'
+
+[[bug]]
+name = "offset_allocates"
+meaning = "a constant offset calculation allocates a copy"
+old = '    if total < visible { 0 } else { total - visible }'
+new = "    let _copy = [0u32; 1].to_vec();\n    if total < visible { 0 } else { total - visible }"
