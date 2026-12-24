@@ -18,6 +18,7 @@ fn share(length: u32, part: u128, rest: u128) -> u32
     requires { part + rest < 2 ^ 128 }
     ensures { result ≤ length }
     ensures exact { 0 < part + rest → part + rest < 2 ^ 96 → result ≡ length * part / (part + rest) }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     let total = part + rest;
     if total == 0 {
@@ -31,6 +32,7 @@ fn share(length: u32, part: u128, rest: u128) -> u32
 }
 
 /// Where to cut the items from `low` to `high`, so that both sides weigh about the same and neither is empty.
+/// Steps: it halves the range, so about log2 of the number of items. Not proved yet.
 fn cut(sums: &[u128], low: usize, high: usize) -> usize
     requires { low + 1 < high × high < length sums.now × specs.Ascending sums.now }
     ensures { low < result × result < high }
@@ -42,6 +44,7 @@ fn cut(sums: &[u128], low: usize, high: usize) -> usize
         (x a b : ℕ) → item_at sums.now low ≡ Some a → item_at sums.now high ≡ Some b → a < b
         → result + 1 < high → item_at sums.now result ≡ Some x → a + b ≤ 2 * x + 1
     }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     let weight = sums[high] - sums[low];
     if weight == 0 {
@@ -61,6 +64,9 @@ fn cut(sums: &[u128], low: usize, high: usize) -> usize
     first
 }
 
+/// Adds one rectangle for each item from `low` to `high`, which cut `area` up.
+/// Steps: one cut fewer than there are items. Not proved yet.
+/// Memory: room for the rectangles in `out`.
 fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>)
     requires { low < high × high < length sums.now × specs.Ascending sums.now }
     requires fits { area.x + area.width < 2 ^ 32 × area.y + area.height < 2 ^ 32 }
@@ -89,6 +95,8 @@ fn place(sums: &[u128], low: usize, high: usize, area: Rect, out: &mut Vec<Rect>
 }
 
 /// Cuts a window of `width` by `height` into one rectangle for each size, in the same order.
+/// Steps: one for each size, and those of `place`. Not proved yet.
+/// Memory: a sum and a rectangle for each size.
 pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect>
     ensures one_each { length result ≡ length sizes.now }
     ensures inside { (i : ℕ) (r : types.Rect) → item_at result i ≡ Some r → r.x + r.width ≤ width × r.y + r.height ≤ height }
@@ -115,6 +123,7 @@ pub fn tile(sizes: &[u64], width: u32, height: u32) -> Vec<Rect>
 }
 
 /// The first rectangle that has the point (x, y).
+/// Steps: it looks at every rectangle before the right one.
 pub fn find(rects: &[Rect], x: u32, y: u32) -> Option<usize>
     ensures hit { (i : ℕ) → result ≡ Some i → (r : types.Rect) × (item_at rects.now i ≡ Some r) × specs.Has r x y }
     ensures first { (i j : ℕ) (r : types.Rect) → result ≡ Some i → j < i → item_at rects.now j ≡ Some r → specs.Has r x y → ⊥ }
