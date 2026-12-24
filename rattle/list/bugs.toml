@@ -29,3 +29,33 @@ name = "offset_allocates"
 meaning = "a constant offset calculation allocates a copy"
 old = '    if total < visible { 0 } else { total - visible }'
 new = "    let _copy = [0u32; 1].to_vec();\n    if total < visible { 0 } else { total - visible }"
+
+[[bug]]
+name = "wheel_forward_wrong"
+meaning = "a forward wheel move goes to the wrong offset"
+old = '        if amount > max - state.offset { max } else { state.offset + amount }'
+new = '        if amount > max - state.offset { state.offset } else { max }'
+
+[[bug]]
+name = "key_home_ignored"
+meaning = "Home leaves the window where it was"
+old = '        ScrollKey::Home => scroll_to(state, 0),'
+new = '        ScrollKey::Home => scroll_to(state, state.offset),'
+
+[[bug]]
+name = "bar_ignored"
+meaning = "the scroll bar does not move the window"
+old = '    scroll_to(state, offset)'
+new = '    state'
+
+[[bug]]
+name = "focus_ignored"
+meaning = "focus scrolling leaves the focused row outside"
+old = '    let desired = if focus < state.visible { 0 } else { focus - state.visible + 1 };'
+new = '    let desired = state.offset;'
+
+[[bug]]
+name = "visible_row_empty"
+meaning = "a visible row has zero length"
+old = '        rows.push(Row { start, len: 1 });'
+new = '        rows.push(Row { start, len: 0 });'

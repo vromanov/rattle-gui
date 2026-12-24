@@ -1,9 +1,10 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, min
 from RattleGenerated.Prelude use cond, ltb, ⊤, Bool
+from std.Bool use false, true
 from native.List use length
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
-from Rattle.list.types use Row, Scroll
+from Rattle.list.types use Row, Scroll, ScrollKey, Up, Down, Home, End, PageUp, PageDown
 
 -- The greatest offset that keeps a full window inside the list.
 abbrev pub MaxOffset : ℕ → ℕ → ℕ
@@ -23,3 +24,41 @@ VisibleFuel start total (suc fuel) =
 
 abbrev pub VisibleRows : Scroll → List Row
 VisibleRows state = VisibleFuel state.offset state.total state.visible
+
+-- The result of clamping one requested offset.
+abbrev pub ScrollTo : Scroll → ℕ → Scroll
+ScrollTo state offset =
+  record { offset = min offset (MaxOffset state.total state.visible); visible = state.visible; total = state.total }
+
+-- Wheel input is clamped before the addition or subtraction can overflow.
+abbrev pub WheelTarget : Scroll → ℕ → Bool → ℕ
+WheelTarget state amount forward =
+  let max = MaxOffset state.total state.visible in
+  cond forward
+    (cond (ltb (max - state.offset) amount) max (state.offset + amount))
+    (cond (ltb state.offset amount) 0 (state.offset - amount))
+
+abbrev pub Wheel : Scroll → ℕ → Bool → Scroll
+Wheel state amount forward = ScrollTo state (WheelTarget state amount forward)
+
+abbrev pub KeyResult : Scroll → ScrollKey → Scroll
+KeyResult state Up = Wheel state 1 false
+KeyResult state Down = Wheel state 1 true
+KeyResult state Home = ScrollTo state 0
+KeyResult state End = ScrollTo state (MaxOffset state.total state.visible)
+KeyResult state PageUp = Wheel state state.visible false
+KeyResult state PageDown = Wheel state state.visible true
+
+-- Put the focused row inside the window, without moving beyond the end.
+abbrev pub FocusOffset : ℕ → ℕ → ℕ → ℕ
+FocusOffset total visible focus =
+  let max = MaxOffset total visible in
+  let desired = cond (ltb focus visible) 0 (focus - visible + 1) in
+  min desired max
+
+abbrev pub FocusResult : Scroll → ℕ → Scroll
+FocusResult state focus =
+  record { offset = FocusOffset state.total state.visible focus; visible = state.visible; total = state.total }
+
+abbrev pub FocusVisible : Scroll → ℕ → Scroll → Type 0
+FocusVisible old focus new = new.offset ≤ focus × focus < new.offset + new.visible

@@ -79,3 +79,70 @@ pub fn visible_rows(state: Scroll) -> Vec<Row>
     }
     rows
 }
+
+/// Keys that move a list window.
+#[derive(Clone, Copy)]
+pub enum ScrollKey {
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+}
+
+/// Scrolls by a wheel amount. `forward` is true for a downward wheel.
+pub fn wheel(state: Scroll, amount: usize, forward: bool) -> Scroll
+    requires { specs.ValidScroll state }
+    ensures { result ≡ specs.Wheel state amount forward }
+    ensures valid { specs.ValidScroll result }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let max = max_offset(state.total, state.visible);
+    let target = if forward {
+        if amount > max - state.offset { max } else { state.offset + amount }
+    } else {
+        if amount > state.offset { 0 } else { state.offset - amount }
+    };
+    scroll_to(state, target)
+}
+
+/// Moves the window with one key.
+pub fn key(state: Scroll, key: ScrollKey) -> Scroll
+    requires { specs.ValidScroll state }
+    ensures { result ≡ specs.KeyResult state key }
+    ensures valid { specs.ValidScroll result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match key {
+        ScrollKey::Up => wheel(state, 1, false),
+        ScrollKey::Down => wheel(state, 1, true),
+        ScrollKey::Home => scroll_to(state, 0),
+        ScrollKey::End => scroll_to(state, max_offset(state.total, state.visible)),
+        ScrollKey::PageUp => wheel(state, state.visible, false),
+        ScrollKey::PageDown => wheel(state, state.visible, true),
+    }
+}
+
+/// Moves the window to the offset supplied by the scroll bar.
+pub fn bar(state: Scroll, offset: usize) -> Scroll
+    ensures { result ≡ specs.ScrollTo state offset }
+    ensures valid { specs.ValidScroll result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    scroll_to(state, offset)
+}
+
+/// Scrolls enough to show the focused row.
+pub fn focus_into_view(state: Scroll, focus: usize) -> Scroll
+    requires { (specs.ValidScroll state) × (0 < state.visible) × (focus < state.total) }
+    ensures { result ≡ specs.FocusResult state focus }
+    ensures valid { specs.ValidScroll result }
+    ensures visible { specs.FocusVisible state focus result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let max = max_offset(state.total, state.visible);
+    let desired = if focus < state.visible { 0 } else { focus - state.visible + 1 };
+    let at = if desired < max { desired } else { max };
+    Scroll { offset: at, visible: state.visible, total: state.total }
+}
