@@ -1,0 +1,52 @@
+#![targets("x86_64-linux")]
+
+use scene::{Area, Command, Node, Scene};
+use std::hint::black_box;
+use std::time::Instant;
+use window::{Event, Window};
+
+fn node(depth: u32, i: u32) -> Node {
+    let left = (i % 100) as i32 * 10;
+    let top = (i / 100) as i32 * 10;
+    Node { depth, id: i, area: Area { left, top, right: left + 10, bottom: top + 10 }, visible: i % 50 != 3, enabled: i % 7 != 2 }
+}
+
+#[unconfined]
+#[partial]
+fn main() -> u8 {
+    for count in [100u32, 1_000, 10_000, 100_000] {
+        let mut elements = Scene::new();
+        for i in 0..count {
+            let _ = elements.add(node(if i == 0 { 0 } else { 1 }, i));
+        }
+        let first = elements.node(0);
+        let blank = Command { index: 0, node: first, has_focus: false };
+        let mut out = vec![blank; count as usize];
+        let mut window = Window::new(elements);
+        let mut worst = [0u128; 3];
+        let mut total = [0u128; 3];
+        let rounds = 200u128;
+        let mut sum = 0usize;
+        for round in 0..rounds {
+            let start = Instant::now();
+            let answer = window.update(black_box(Event::Tab));
+            let tab = start.elapsed().as_nanos();
+            let start = Instant::now();
+            let click = window.update(black_box(Event::Click { x: (round * 37 % 1000) as i32, y: (round * 11 % 1000) as i32 }));
+            let clicked = start.elapsed().as_nanos();
+            let start = Instant::now();
+            let drawn = window.draw(&mut out);
+            let draw = start.elapsed().as_nanos();
+            sum += black_box(drawn) + answer.redraw as usize + click.redraw as usize;
+            for (at, time) in [tab, clicked, draw].into_iter().enumerate() {
+                total[at] += time;
+                if time > worst[at] {
+                    worst[at] = time;
+                }
+            }
+        }
+        println!("{count} elements: Tab {} ns, click {} ns, draw {} ns; worst {} {} {} ({sum})",
+            total[0] / rounds, total[1] / rounds, total[2] / rounds, worst[0], worst[1], worst[2]);
+    }
+    0
+}
