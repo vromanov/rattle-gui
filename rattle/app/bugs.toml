@@ -87,7 +87,7 @@ new = "            let changed = true;"
 name = "tab_uses_focused_window"
 meaning = "Tab ignores the modal window above the focused one"
 old = "            Some(w) => layers::typed(&self.layers, w),"
-new = "            Some(w) => w,"
+new = "            Some(w) => (w, Steps::none()),"
 
 [[bug]]
 name = "press_loses_target"
