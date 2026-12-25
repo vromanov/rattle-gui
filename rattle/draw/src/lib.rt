@@ -153,7 +153,7 @@ impl Picture {
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length words.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        words::push_ascii(&mut self.texts, words);
+        words::push_ascii(&mut self.texts, words).forget();
     }
 
     /// Adds a number to the texts.
@@ -168,7 +168,7 @@ impl Picture {
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 20 }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        words::push_number(&mut self.texts, number);
+        words::push_number(&mut self.texts, number).forget();
     }
 
     /// Adds a size to the texts.
@@ -183,7 +183,7 @@ impl Picture {
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 26 }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        words::push_size(&mut self.texts, bytes);
+        words::push_size(&mut self.texts, bytes).forget();
     }
 
     /// Adds units of UTF-16, such as a name, to the texts.
