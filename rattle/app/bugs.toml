@@ -37,14 +37,14 @@ new = """                self.focus_window = self.focus_window;
 [[bug]]
 name = "click_ignores_place"
 meaning = "a click on a field never moves its caret"
-old = "                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]);"
-new = "                        field.move_to(0);"
+old = '                        steps.add(field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]));'
+new = '                        field.move_to(0);'
 
 [[bug]]
 name = "click_uses_other_ends"
 meaning = "a click places the caret by the letters of the first field"
-old = "                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]);"
-new = "                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[0]);"
+old = '                        steps.add(field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]));'
+new = '                        steps.add(field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[0]));'
 
 [[bug]]
 name = "click_left_of_field_moves"
@@ -70,10 +70,12 @@ new = "            let changed = true;"
 [[bug]]
 name = "key_loses_redraw"
 meaning = "a character changes the text without asking for a redraw"
-old = """            let changed = field.insert(character).is_ok();
-            Answer { target: Some((w, i)), redraw: changed }"""
-new = """            let changed = field.insert(character).is_ok();
-            Answer { target: Some((w, i)), redraw: false }"""
+old = '''
+            let changed = field.insert(character).is_ok();
+            (Answer { target: Some((w, i)), redraw: changed }, steps)'''
+new = '''
+            let changed = field.insert(character).is_ok();
+            (Answer { target: Some((w, i)), redraw: false }, steps)'''
 
 [[bug]]
 name = "backspace_ignores_empty"
@@ -90,53 +92,64 @@ new = "            Some(w) => w,"
 [[bug]]
 name = "press_loses_target"
 meaning = "Enter reports no element although one has the focus"
-old = "            Some(i) => Answer { target: Some((w, i)), redraw: false },"
-new = "            Some(i) => Answer { target: None, redraw: false },"
+old = '            Some(i) => (Answer { target: Some((w, i)), redraw: false }, steps),'
+new = '            Some(i) => (Answer { target: None, redraw: false }, steps),'
 
 [[bug]]
 name = "typed_window_ignores_modal"
 meaning = "keys go to the focused window beneath a modal one"
-old = "        Some(layers::typed(&self.layers, w))"
-new = "        Some(w)"
+old = '''
+        let (to, steps) = layers::typed(&self.layers, w);
+        (Some(to), steps)'''
+new = '        (Some(w), Steps::none())'
 
 [[bug]]
 name = "click_does_nothing"
 meaning = "a click finds no window, so nothing happens and no target is named"
-old = "        let Some(w) = layers::clicked(&self.layers, x, y) else {"
-new = "        let Some(w) = layers::clicked(&self.layers, x, i32::MAX) else {"
+old = '        let (top, mut steps) = layers::clicked(&self.layers, x, y);'
+new = '        let (top, mut steps) = layers::clicked(&self.layers, x, i32::MAX);'
 
 [[bug]]
 name = "character_does_nothing"
 meaning = "no element counts as having a field, so a typed character is lost"
-old = """
+old = '''
         if id >= self.fields.len() {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         }
         if let Some(field) = &mut self.fields[id] {
             let changed = field.insert(character).is_ok();
-"""
-new = """
+'''
+new = '''
         if id >= self.fields.len() * 0 {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         }
         if let Some(field) = &mut self.fields[id] {
             let changed = field.insert(character).is_ok();
-"""
+'''
 
 [[bug]]
 name = "backspace_does_nothing"
 meaning = "no element counts as having a field, so Backspace takes nothing"
-old = """
+old = '''
         if id >= self.fields.len() {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         }
         if let Some(field) = &mut self.fields[id] {
             let changed = field.erase().is_some();
-"""
-new = """
+'''
+new = '''
         if id >= self.fields.len() * 0 {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         }
         if let Some(field) = &mut self.fields[id] {
             let changed = field.erase().is_some();
-"""
+'''
+
+[[bug]]
+name = "tab_walks_twice"
+meaning = "Tab goes to the right element, but the windows are walked a second time"
+old = "        let (answer, more) = self.windows[w].tab();"
+new = '''
+        let (_, again) = layers::typed(&self.layers, 0);
+        steps.add(again);
+        let (answer, more) = self.windows[w].tab();'''
