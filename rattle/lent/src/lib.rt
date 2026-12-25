@@ -107,6 +107,71 @@ pub struct Canvas {
     old_font: usize,
 }
 
+/// Segoe UI, whose letters are `pixels` high. `create_font` is `CreateFontW`.
+fn segoe(create_font: Function, pixels: u32) -> Font {
+    let face = wide("Segoe UI");
+    let height = 0 - pixels as i64;
+    Font {
+        handle: unsafe { create_font.call(&[height as usize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr() as usize]) },
+    }
+}
+
+/// Measures texts in the fonts of the window. It needs no window.
+#[derive(Clone, Copy)]
+pub struct Ruler {
+    create_font: Function,
+    create_dc: Function,
+    select: Function,
+    delete_object: Function,
+    delete_dc: Function,
+    extent: Function,
+}
+
+impl Ruler {
+    pub fn open() -> Ruler {
+        let gdi = Library::load("gdi32.dll").unwrap();
+        Ruler {
+            create_font: gdi.get("CreateFontW"),
+            create_dc: gdi.get("CreateCompatibleDC"),
+            select: gdi.get("SelectObject"),
+            delete_object: gdi.get("DeleteObject"),
+            delete_dc: gdi.get("DeleteDC"),
+            extent: gdi.get("GetTextExtentExPointW"),
+        }
+    }
+
+    /// The font that `Screen::font` gives too.
+    pub fn font(&self, pixels: u32) -> Font {
+        segoe(self.create_font, pixels)
+    }
+
+    pub fn give_back_font(&self, font: Font) {
+        let Font { handle } = font;
+        unsafe { self.delete_object.call(&[handle]) };
+    }
+
+    /// Where each UTF-16 unit of `text` ends when it is written in `font`, in pixels from the start of the text, as
+    /// `text::Ends::of` takes it. If Windows can't say, the list is empty, and `Ends::of` refuses it for a text with letters.
+    pub fn ends(&self, font: &Font, text: &[u16]) -> Vec<u32> {
+        let mut ends = vec![0u32; text.len()];
+        let mut size: [u32; 2] = [0; 2];
+        let measured = unsafe {
+            let dc = self.create_dc.call(&[0]);
+            let old_font = self.select.call(&[dc, font.handle]);
+            let measured = self.extent.call(&[
+                dc, text.as_ptr() as usize, text.len(), 0, 0, ends.as_mut_ptr() as usize, size.as_mut_ptr() as usize,
+            ]) as u32;
+            self.select.call(&[dc, old_font]);
+            self.delete_dc.call(&[dc]);
+            measured
+        };
+        if measured == 0 {
+            ends.clear();
+        }
+        ends
+    }
+}
+
 /// The window, and Windows' functions for it.
 #[derive(Clone, Copy)]
 pub struct Screen {
@@ -227,13 +292,7 @@ impl Screen {
 
     /// Segoe UI, whose letters are `pixels` high.
     pub fn font(&self, pixels: u32) -> Font {
-        let face = wide("Segoe UI");
-        let height = 0 - pixels as i64;
-        Font {
-            handle: unsafe {
-                self.create_font.call(&[height as usize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr() as usize])
-            },
-        }
+        segoe(self.create_font, pixels)
     }
 
     pub fn give_back_font(&self, font: Font) {
