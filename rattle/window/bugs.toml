@@ -9,8 +9,10 @@ new = "if false {"
 [[bug]]
 name = "click_keeps_focus"
 meaning = "a click presses an element, but the focus stays on the old one"
-old = "        self.focus = Some(i);\n        Answer"
-new = "        Answer"
+old = '''
+        self.focus = Some(i);
+        (Answer'''
+new = '        (Answer'
 
 [[bug]]
 name = "click_lost"
@@ -27,8 +29,8 @@ new = "        let redraw = true;"
 [[bug]]
 name = "never_redraws"
 meaning = "Tab moves the focus and one doesn't see it"
-old = "        Answer { pressed: None, redraw }"
-new = "        Answer { pressed: None, redraw: false }"
+old = '        (Answer { pressed: None, redraw }, steps)'
+new = '        (Answer { pressed: None, redraw: false }, steps)'
 
 [[bug]]
 name = "tab_starts_again"
@@ -39,38 +41,64 @@ new = "Some(at) => self.elements.first_active(0),"
 [[bug]]
 name = "press_forgets"
 meaning = "Enter does nothing"
-old = "Event::Press => Answer { pressed: self.focus, redraw: false },"
-new = "Event::Press => Answer { pressed: None, redraw: false },"
+old = 'Event::Press => (Answer { pressed: self.focus, redraw: false }, Steps::none()),'
+new = 'Event::Press => (Answer { pressed: None, redraw: false }, Steps::none()),'
 
 [[bug]]
 name = "press_first"
 meaning = "Enter presses the first element, whatever has the focus"
-old = "Event::Press => Answer { pressed: self.focus, redraw: false },"
-new = "Event::Press => Answer { pressed: self.elements.first_active(0), redraw: false },"
+old = 'Event::Press => (Answer { pressed: self.focus, redraw: false }, Steps::none()),'
+new = '''
+Event::Press => {
+                let (first, steps) = self.elements.first_active(0);
+                (Answer { pressed: first, redraw: false }, steps)
+            }'''
 
 [[bug]]
 name = "focus_on_hidden"
 meaning = "an element is hidden and keeps the focus, so Enter presses what one can't see"
-old = "        self.elements.set_visible(i, visible);\n        self.focus = keep_focus(&self.elements, self.focus);"
-new = "        self.elements.set_visible(i, visible);"
+old = '''
+        self.elements.set_visible(i, visible);
+        let (focus, steps) = keep_focus(&self.elements, self.focus);
+        self.focus = focus;
+        (true, steps)'''
+new = '''
+        self.elements.set_visible(i, visible);
+        (true, Steps::none())'''
 
 [[bug]]
 name = "focus_jumps"
 meaning = "hiding another element moves the focus"
-old = "    match elements.first_active(at) {"
-new = "    match elements.first_active(0) {"
+old = '    let (later, mut steps) = elements.first_active(at);'
+new = '    let (later, mut steps) = elements.first_active(0);'
 
 [[bug]]
 name = "focus_gets_lost"
 meaning = "the last button is disabled and nothing has the focus, though others could"
-old = "        None => elements.first_active(0),\n    }\n}"
-new = "        None => None,\n    }\n}"
+old = '''
+            (from_start, steps)
+        }
+    }
+}'''
+new = '''
+            (None, steps)
+        }
+    }
+}'''
 
 [[bug]]
 name = "change_not_drawn"
 meaning = "an element is disabled and still looks enabled"
-old = "        self.elements.set_enabled(i, enabled);\n        self.focus = keep_focus(&self.elements, self.focus);\n        true"
-new = "        self.elements.set_enabled(i, enabled);\n        self.focus = keep_focus(&self.elements, self.focus);\n        false"
+old = '''
+        self.elements.set_enabled(i, enabled);
+        let (focus, steps) = keep_focus(&self.elements, self.focus);
+        self.focus = focus;
+        (true, steps)'''
+new = '''
+        self.elements.set_enabled(i, enabled);
+        let (focus, steps) = keep_focus(&self.elements, self.focus);
+        self.focus = focus;
+        (false, steps)'''
 
 [[bug]]
 name = "click_is_tab"
@@ -83,3 +111,11 @@ name = "count_too_large"
 meaning = "the number of commands counts one that was not written"
 old = "self.elements.draw(self.focus, out)\n"
 new = "self.elements.draw(self.focus, out).saturating_add(1)\n"
+
+[[bug]]
+name = "click_looks_twice"
+meaning = "a click finds the right element, but it looks for it twice"
+old = "let (top, steps) = self.elements.top_at(x, y);"
+new = '''let (_, mut steps) = self.elements.top_at(x, y);
+        let (top, again) = self.elements.top_at(x, y);
+        steps.add(again);'''

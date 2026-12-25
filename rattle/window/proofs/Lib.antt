@@ -22,21 +22,21 @@ pub keep_focus-returns-clause-stays {𝓁} : keep_focus-returns-clause-stays-goa
 keep_focus-returns-clause-stays known i is active =
   let start = known.in-Some.field-0 in
   let same : start ≡ i = grind only (known.in-Some.is, is) in
-  elim known.match-first_active.branch [
+  elim known.match-later.branch [
     | inl way ↦
-      let found = way.in-Some-first_active.field-0 in
-      let (late, _) = known.first_active.ensures.active found way.in-Some-first_active.is in
+      let found = way.in-Some-later.field-0 in
+      let (late, _) = known.first_active-later.ensures.active found way.in-Some-later.is in
       let cases : (i < found) ⊎ (found ≡ i) = omega (late, same) in
       elim cases [
-        | inl passed ↦ absurd (known.first_active.ensures.first found i way.in-Some-first_active.is (omega same) passed active)
+        | inl passed ↦ absurd (known.first_active-later.ensures.first found i way.in-Some-later.is (omega same) passed active)
         | inr here ↦ grind only (way.value-is, here)
       ]
-    | inr way ↦ absurd (known.first_active.ensures.none i way.in-None-first_active.is (omega same) active)
+    | inr way ↦ absurd (known.first_active-later.ensures.none i way.in-None-later.is (omega same) active)
   ]
 
 pub impl-Window-click-node-requires {𝓁} : impl-Window-click-node-requires-goal {𝓁}
 impl-Window-click-node-requires known =
-  let (seen, _) = known.top_at-i.ensures.there known.in-Some.field-0 known.in-Some.is in
+  let (seen, _) = known.top_at-top.ensures.there known.in-Some.field-0 known.in-Some.is in
   at_bound known.args.self.old.elements.nodes known.in-Some.field-0 seen.1
 
 -- The disabled element on top took the click.
@@ -44,13 +44,13 @@ pub impl-Window-click-returns-then-not-enabled-clause-not_lost {𝓁} :
   impl-Window-click-returns-then-not-enabled-clause-not_lost-goal {𝓁}
 impl-Window-click-returns-then-not-enabled-clause-not_lost known i _ active at_point =
   let top = known.in-Some.field-0 in
-  let (seen, top_at_point) = known.top_at-i.ensures.there top known.in-Some.is in
+  let (seen, top_at_point) = known.top_at-top.ensures.there top known.in-Some.is in
   let (_, (node, at_i, enabled)) = active in
   let cases : (i < top) ⊎ ((i ≡ top) ⊎ (top < i)) = omega in
   elim cases [
     | inl beneath ↦ (top, beneath, seen, top_at_point)
     | inr (inl same) ↦ absurd (grind only (known.node.ensures.value, at_i, same, enabled, known.if-not-enabled.is))
-    | inr (inr above) ↦ absurd (known.top_at-i.ensures.topmost top i known.in-Some.is above active.0 at_point)
+    | inr (inr above) ↦ absurd (known.top_at-top.ensures.topmost top i known.in-Some.is above active.0 at_point)
   ]
 
 pub impl-Window-tab-after-next-requires {𝓁} : impl-Window-tab-after-next-requires-goal {𝓁}
