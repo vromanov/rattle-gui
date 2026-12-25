@@ -1,0 +1,97 @@
+# Deliberate bugs. Each `old` occurs once in `src/lib.rt`.
+
+[[bug]]
+name = "input_twice"
+meaning = "the program gets one input two times"
+old = "let answer = program.update(input);"
+new = "let _ = program.update(Input::Tick);\n        let answer = program.update(input);"
+
+[[bug]]
+name = "input_dropped"
+meaning = "the program gets another input than the one that came"
+old = "let answer = program.update(input);"
+new = "let answer = program.update(Input::Tick);"
+
+[[bug]]
+name = "moved_does_not_end"
+meaning = "a move of the mouse leaves the animation running"
+old = "Input::Moved { .. } => Effect::Ends,"
+new = "Input::Moved { .. } => Effect::Passes,"
+
+[[bug]]
+name = "news_ends"
+meaning = "news from a thread ends the animation"
+old = "Input::News(_) => Effect::Passes,"
+new = "Input::News(_) => Effect::Ends,"
+
+[[bug]]
+name = "less_ignored"
+meaning = "less motion does not stop the animation"
+old = "let event = if less { animation::Event::ReducedOn } else { animation::Event::ReducedOff };"
+new = "let event = animation::Event::ReducedOff;"
+
+[[bug]]
+name = "timer_never_starts"
+meaning = "the animation gets no steps"
+old = "if answer.animate || !before.active { Timer::Start } else { Timer::Keep }"
+new = "Timer::Keep"
+
+[[bug]]
+name = "timer_never_stops"
+meaning = "an idle window wakes up for ever"
+old = "if before.active { Timer::Stop } else { Timer::Keep }"
+new = "Timer::Keep"
+
+[[bug]]
+name = "always_draws"
+meaning = "all is drawn again without a change"
+old = "                    Redraw::Nothing\n"
+new = "                    Redraw::All\n"
+
+[[bug]]
+name = "never_draws"
+meaning = "a change of the animation is not drawn"
+old = "                    Redraw::All\n                } else {"
+new = "                    Redraw::Nothing\n                } else {"
+
+[[bug]]
+name = "area_becomes_all"
+meaning = "the program's area is not kept"
+old = "Some(area) => Redraw::Area(area),"
+new = "Some(area) => Redraw::All,"
+
+[[bug]]
+name = "step_does_nothing"
+meaning = "a lazy step keeps the input"
+old = "        let effect = effect_of(&input);\n"
+new = "        return Orders { redraw: Redraw::Nothing, timer: Timer::Keep };\n        let effect = effect_of(&input);\n"
+
+[[bug]]
+name = "feed_skips_all"
+meaning = "no input is passed on"
+old = "            let orders = self.step(program, input);\n            all = join(all, orders);\n"
+new = ""
+
+[[bug]]
+name = "feed_loses_orders"
+meaning = "only the orders of the last input are kept"
+old = "all = join(all, orders);"
+new = "all = orders;"
+
+[[bug]]
+name = "join_keeps_one_area"
+meaning = "two areas become the second one"
+old = "_ => Redraw::All,"
+new = "(_, other) => other,"
+
+[[bug]]
+name = "frame_lazy"
+meaning = "nothing is drawn, and the caller is told that it can't be"
+old = "    if !program.make_room(out) {"
+new = "    if true {"
+
+[[bug]]
+name = "frame_no_view"
+meaning = "the picture stays as it was"
+old = "    program.view(out);\n"
+new = ""

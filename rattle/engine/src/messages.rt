@@ -1,0 +1,124 @@
+//! What the numbers of a message of Windows mean. The edge passes them on and decides nothing.
+
+use crate::{Input, Key};
+
+pub const WM_SIZE: u32 = 0x0005;
+pub const WM_PAINT: u32 = 0x000f;
+pub const WM_SETTINGCHANGE: u32 = 0x001a;
+pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_RBUTTONDOWN: u32 = 0x0204;
+pub const WM_DPICHANGED: u32 = 0x02e0;
+pub const WM_THEMECHANGED: u32 = 0x031a;
+
+/// The timer that asks for news, and the one of the animation.
+pub const NEWS_TIMER: usize = 1;
+pub const FRAME_TIMER: usize = 2;
+
+const KEY_BACK: usize = 0x08;
+const KEY_TAB: usize = 0x09;
+const KEY_RETURN: usize = 0x0d;
+const KEY_ESCAPE: usize = 0x1b;
+
+/// What the edge has to do with a message.
+#[derive(Clone, Copy)]
+pub enum Class {
+    /// Draw the window.
+    Paint,
+    /// Read the theme and the settings again.
+    Settings,
+    /// The screen has another number of dots per inch.
+    Scale,
+    /// Ask the thread that works for its news.
+    News,
+    /// All else: it is an input, or nothing.
+    Other,
+}
+
+/// Steps: constant.
+pub fn class_of(message: u32, wparam: usize) -> Class
+    ensures { result ≡ specs.class_of message wparam }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if message == WM_PAINT {
+        Class::Paint
+    } else if message == WM_SETTINGCHANGE || message == WM_THEMECHANGED {
+        Class::Settings
+    } else if message == WM_DPICHANGED {
+        Class::Scale
+    } else if message == WM_TIMER && wparam != FRAME_TIMER {
+        Class::News
+    } else {
+        Class::Other
+    }
+}
+
+/// Half of a message's number, which can be below 0: the mouse can be left of the window.
+/// Steps: constant.
+fn signed(half: usize) -> i32
+    requires { half < 65536 }
+    ensures { result ≡ specs.signed half }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if half < 32768 { half as i32 } else { half as i32 - 65536 }
+}
+
+/// The new dots per inch in the low word of `WM_DPICHANGED`'s `wparam`.
+/// Steps: constant.
+pub fn dpi_of(wparam: usize) -> u32
+    ensures { result ≡ specs.dpi_of wparam }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    (wparam % 65536) as u32
+}
+
+/// Steps: constant.
+fn key_of(wparam: usize, is_shift: bool) -> Option<Key>
+    ensures { result ≡ specs.key_of wparam is_shift }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if wparam == KEY_TAB {
+        if is_shift { Some(Key::BackTab) } else { Some(Key::Tab) }
+    } else if wparam == KEY_RETURN {
+        Some(Key::Enter)
+    } else if wparam == KEY_BACK {
+        Some(Key::Backspace)
+    } else if wparam == KEY_ESCAPE {
+        Some(Key::Escape)
+    } else {
+        None
+    }
+}
+
+/// The input that a message is. `None` if it is none. `is_shift` says whether Shift was down, and `dpi` how large the screen's dots
+/// are: the message of a new size says neither.
+/// Steps: constant.
+pub fn input_of<N: Drop>(message: u32, wparam: usize, lparam: usize, is_shift: bool, dpi: u32) -> Option<Input<N>>
+    ensures {
+        result ≡ specs.input_of message wparam (lparam % 65536) (lparam / 65536 % 65536) is_shift dpi
+    }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let low = lparam % 65536;
+    let high = lparam / 65536 % 65536;
+    if message == WM_SIZE {
+        Some(Input::Sized { width: low as u32, height: high as u32, dpi })
+    } else if message == WM_MOUSEMOVE {
+        Some(Input::Moved { x: signed(low), y: signed(high) })
+    } else if message == WM_LBUTTONDOWN {
+        Some(Input::Pressed { x: signed(low), y: signed(high) })
+    } else if message == WM_RBUTTONDOWN {
+        Some(Input::Asked { x: signed(low), y: signed(high) })
+    } else if message == WM_TIMER && wparam == FRAME_TIMER {
+        Some(Input::Tick)
+    } else if message == WM_KEYDOWN {
+        match key_of(wparam, is_shift) {
+            Some(key) => Some(Input::Key(key)),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
