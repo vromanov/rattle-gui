@@ -64,10 +64,15 @@ grown tile area part = rect (lowered tile.x area.x part) (lowered tile.y area.y 
 abbrev pub shown : Zoom → (value : ℕ) → Rect
 shown zoom value = grown zoom.tile zoom.area (cond zoom.opens value (1000 - value))
 
--- A zoom that opens only grows from the value `a` to the value `b`, and one that closes only shrinks.
+-- How much of a colour is that of the picture on top, from 0 to 255: the more, the larger it is.
+abbrev pub solid : Zoom → (value : ℕ) → ℕ
+solid zoom value = cond zoom.opens value (1000 - value) * 255 / 1000
+
+-- From the value `a` to the value `b`, a zoom that opens only grows and gets stronger, and one that closes only shrinks
+-- and fades.
 abbrev pub OneWay : Zoom → (a b : ℕ) → Type 0
-OneWay zoom a b = (zoom.opens ≡ true → Holds (shown zoom b) (shown zoom a))
-  × (zoom.opens ≡ false → Holds (shown zoom a) (shown zoom b))
+OneWay zoom a b = (zoom.opens ≡ true → Holds (shown zoom b) (shown zoom a) × (solid zoom a ≤ solid zoom b))
+  × (zoom.opens ≡ false → Holds (shown zoom a) (shown zoom b) × (solid zoom b ≤ solid zoom a))
 
 abbrev pub motion : (passed lasts : ℕ) → (reduced : Bool) → Animation
 motion passed lasts reduced = record { passed = passed; lasts = lasts; reduced = reduced; }
@@ -189,7 +194,8 @@ abbrev pub moving : Option Zoom → Animation → Option Moving
 moving none m = none
 moving (some zoom) m = some (record {
     area = zoom.area;
-    onto = cond (zoom.opens && eqb (value m) 0) none (some (shown zoom (value m)));
+    onto = shown zoom (value m);
+    alpha = solid zoom (value m);
     opens = zoom.opens;
   })
 

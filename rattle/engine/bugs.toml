@@ -237,8 +237,26 @@ new = "let part = value;"
 [[bug]]
 name = "first_frame_is_not_before"
 meaning = "the first frame of an opening already shows the new map"
-old = "let onto = if zoom.opens && value == 0 {"
-new = "let onto = if false {"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: 255,"
+
+[[bug]]
+name = "back_never_fades"
+meaning = "the old map stays opaque to the end, so the tile changes its colour at once"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: if zoom.opens { part * 255 / 1000 } else { 255 },"
+
+[[bug]]
+name = "colours_leap"
+meaning = "the new map is opaque after its first tenth"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: if part < 100 { part * 255 / 1000 } else { 255 },"
+
+[[bug]]
+name = "weight_out_of_range"
+meaning = "the one on top counts for more than all of a colour"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: part,"
 
 [[bug]]
 name = "marks_fade_under_zoom"

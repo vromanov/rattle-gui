@@ -95,16 +95,15 @@ fn obey(
     scenes
 }
 
-/// Puts the two pictures of a zoom together: the new one outside of the area, and on the area one of them with the other on top.
+/// Puts the two pictures of a zoom together: the new one outside of the area, and on the area one of them with the other
+/// mixed in on top.
 fn compose(screen: &Screen, canvas: &Canvas, moving: Moving, before: &Canvas, after: &Canvas) {
     let (width, height) = screen.size();
     let area = corners(moving.area);
     let (behind, on_top) = if moving.opens { (before, after) } else { (after, before) };
     screen.copy_area(canvas, &[0, 0, width, height], after);
     screen.copy_area(canvas, &area, behind);
-    if let Some(onto) = moving.onto {
-        screen.stretch(canvas, &corners(onto), on_top, &area);
-    }
+    screen.blend(canvas, &corners(moving.onto), on_top, &area, moving.alpha);
 }
 
 /// Draws the picture, or the zoom that runs. The window is validated also when there is nothing to draw.

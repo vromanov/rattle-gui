@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, 
 from Rattle.animation.types use Animation
 from Rattle.engine.crate.needs use impl-Driver-step-returns-clause-one_way-goal, impl-Driver-step-returns-clause-passed-goal
 from Rattle.engine.crate.proofs.Zooming use div_up, grows
-from Rattle.engine.specs use Follows, Holds, OneWay, grown, Redrawn, after_answer, before_answer, effect_of, ends_after, finished,
+from Rattle.engine.specs use Follows, Holds, OneWay, grown, solid, Redrawn, after_answer, before_answer, effect_of, ends_after, finished,
   fresh, is_ends_if_changed, is_new, is_some, is_zoom, less_motion, motion, palette_after, runs, scene_of, shown, ticked, timer_of,
   value, zoom_after
 from Rattle.engine.types use All, Animate, Area, Colours, Effect, Ends, EndsIfChanged, Free, Keep, Less, Mark, Moves, Nothing,
@@ -103,13 +103,19 @@ one_way zoom a b later =
   ( (λ opens.
       let is_a : shown zoom a ≡ grown zoom.tile zoom.area a = ap (λ o. grown zoom.tile zoom.area (cond o a (1000 - a))) opens in
       let is_b : shown zoom b ≡ grown zoom.tile zoom.area b = ap (λ o. grown zoom.tile zoom.area (cond o b (1000 - b))) opens in
-      subst (λ r. Holds r (shown zoom a)) (sym is_b) (subst (λ r. Holds (grown zoom.tile zoom.area b) r) (sym is_a)
-        (grows zoom.tile zoom.area a b later)))
+      let low : solid zoom a ≡ a * 255 / 1000 = ap (λ o. cond o a (1000 - a) * 255 / 1000) opens in
+      let high : solid zoom b ≡ b * 255 / 1000 = ap (λ o. cond o b (1000 - b) * 255 / 1000) opens in
+      ( subst (λ r. Holds r (shown zoom a)) (sym is_b) (subst (λ r. Holds (grown zoom.tile zoom.area b) r) (sym is_a)
+          (grows zoom.tile zoom.area a b later))
+      , omega (low, high, later) ))
   , (λ closes.
       let is_a : shown zoom a ≡ grown zoom.tile zoom.area (1000 - a) = ap (λ o. grown zoom.tile zoom.area (cond o a (1000 - a))) closes in
       let is_b : shown zoom b ≡ grown zoom.tile zoom.area (1000 - b) = ap (λ o. grown zoom.tile zoom.area (cond o b (1000 - b))) closes in
-      subst (λ r. Holds r (shown zoom b)) (sym is_a) (subst (λ r. Holds (grown zoom.tile zoom.area (1000 - a)) r) (sym is_b)
-        (grows zoom.tile zoom.area (1000 - b) (1000 - a) (omega later))))
+      let low : solid zoom a ≡ (1000 - a) * 255 / 1000 = ap (λ o. cond o a (1000 - a) * 255 / 1000) closes in
+      let high : solid zoom b ≡ (1000 - b) * 255 / 1000 = ap (λ o. cond o b (1000 - b) * 255 / 1000) closes in
+      ( subst (λ r. Holds r (shown zoom b)) (sym is_a) (subst (λ r. Holds (grown zoom.tile zoom.area (1000 - a)) r) (sym is_b)
+          (grows zoom.tile zoom.area (1000 - b) (1000 - a) (omega later)))
+      , omega (low, high, later) ))
   )
 
 -- A zoom runs on only if no new one started, and then time only moved its animation on.

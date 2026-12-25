@@ -172,12 +172,14 @@ pub struct Orders {
 }
 
 /// How a zoom stands. Over `area` lies one of the two pictures, the one of before and the new one, and over that the other
-/// one, as large as `onto`. A zoom that opens has the new one on top, and one that closes has the old one there.
+/// one, as large as `onto`, mixed with what lies under it. A zoom that opens has the new one on top, and it gets stronger
+/// as it grows. One that closes has the old one there, and it fades as it shrinks.
 #[derive(Clone, Copy)]
 pub struct Moving {
     pub area: Rect,
-    /// `None`: the one on top is not there yet.
-    pub onto: Option<Rect>,
+    pub onto: Rect,
+    /// How much of a colour is that of the one on top, from 0 to 255. The rest is that of what lies under it.
+    pub alpha: u32,
     pub opens: bool,
 }
 
@@ -298,26 +300,25 @@ impl Driver {
         animation::value(self.motion)
     }
 
-    /// How the zoom stands, if one runs. With none, the window shows what `view` gives.
+    /// How the zoom stands, if one runs. With none, the window shows what `view` gives. At its start it shows exactly the
+    /// picture of before: a zoom that opens has nothing of the new one yet, and one that closes has the old one over all.
     /// Steps: constant.
     pub fn moving(&self) -> Option<Moving>
         ensures { result ≡ specs.moving self.now.zoom self.now.motion }
         ensures still { self.now.motion.reduced ≡ true → result ≡ None }
-        ensures inside {
-            (moving : types.Moving) (onto : ScreenRect) → result ≡ Some moving → moving.onto ≡ Some onto
-            → specs.Holds moving.area onto
+        ensures inside { (moving : types.Moving) → result ≡ Some moving → specs.Holds moving.area moving.onto }
+        ensures mixes { (moving : types.Moving) → result ≡ Some moving → moving.alpha ≤ 255 }
+        ensures from_before {
+            (moving : types.Moving) → result ≡ Some moving → specs.value self.now.motion ≡ 0
+            → (moving.opens ≡ true → moving.alpha ≡ 0) × (moving.opens ≡ false → (moving.alpha ≡ 255) × (moving.onto ≡ moving.area))
         }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         let Some(zoom) = self.zoom else { return None };
         let value = animation::value(self.motion);
-        let onto = if zoom.opens && value == 0 {
-            None
-        } else {
-            let part = if zoom.opens { value } else { animation::FULL - value };
-            Some(grown(zoom.tile, zoom.area, part))
-        };
-        Some(Moving { area: zoom.area, onto, opens: zoom.opens })
+        let part = if zoom.opens { value } else { animation::FULL - value };
+        let onto = grown(zoom.tile, zoom.area, part);
+        Some(Moving { area: zoom.area, onto, alpha: part * 255 / 1000, opens: zoom.opens })
     }
 
     /// Steps: constant.

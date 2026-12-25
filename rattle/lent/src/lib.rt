@@ -177,8 +177,7 @@ pub struct Screen {
     delete_object: Function,
     delete_dc: Function,
     copy: Function,
-    stretch_copy: Function,
-    stretch_mode: Function,
+    blend_copy: Function,
     get_dc: Function,
     release_dc: Function,
     counter: Function,
@@ -199,6 +198,7 @@ impl Screen {
         let user = Library::load("user32.dll").unwrap();
         let gdi = Library::load("gdi32.dll").unwrap();
         let kernel = Library::load("kernel32.dll").unwrap();
+        let images = Library::load("msimg32.dll").unwrap();
         let (class, title) = (wide("DiskMap"), wide(title));
         unsafe {
             if let Some(aware) = user.function("SetProcessDpiAwarenessContext") {
@@ -248,8 +248,7 @@ impl Screen {
                 delete_object: gdi.get("DeleteObject"),
                 delete_dc: gdi.get("DeleteDC"),
                 copy: gdi.get("BitBlt"),
-                stretch_copy: gdi.get("StretchBlt"),
-                stretch_mode: gdi.get("SetStretchBltMode"),
+                blend_copy: images.get("AlphaBlend"),
                 get_dc: user.get("GetDC"),
                 release_dc: user.get("ReleaseDC"),
                 counter: kernel.get("QueryPerformanceCounter"),
@@ -427,15 +426,16 @@ impl Screen {
         }
     }
 
-    /// Copies `source` of one canvas so that it fills `into` of another. Both are `[left, top, right, bottom]`.
-    pub fn stretch(&self, onto: &Canvas, into: &[u32; 4], from: &Canvas, source: &[u32; 4]) {
+    /// Mixes `source` of one canvas, stretched to fill it, into `into` of another: `alpha` of 255 parts of each colour
+    /// are those of `from`, and the rest stay what `onto` had. Both rectangles are `[left, top, right, bottom]`.
+    pub fn blend(&self, onto: &Canvas, into: &[u32; 4], from: &Canvas, source: &[u32; 4], alpha: u32) {
+        // BLENDFUNCTION, four bytes that go by value: AC_SRC_OVER, no flags, this much for every pixel, and no alpha of
+        // the pixel's own.
+        let function = (alpha.min(255) as usize) << 16;
         unsafe {
-            // COLORONCOLOR: the pixels that don't fit are left out, which is fast.
-            self.stretch_mode.call(&[onto.dc, 3]);
-            self.stretch_copy.call(&[
+            self.blend_copy.call(&[
                 onto.dc, into[0] as usize, into[1] as usize, (into[2] - into[0]) as usize, (into[3] - into[1]) as usize, from.dc,
-                source[0] as usize, source[1] as usize, (source[2] - source[0]) as usize, (source[3] - source[1]) as usize,
-                0x00cc0020,
+                source[0] as usize, source[1] as usize, (source[2] - source[0]) as usize, (source[3] - source[1]) as usize, function,
             ]);
         }
     }
