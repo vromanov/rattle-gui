@@ -12,6 +12,27 @@ pub use windows::Event;
 /// SWP_NOZORDER | SWP_NOACTIVATE.
 const QUIETLY: usize = 0x14;
 
+const HKEY_CURRENT_USER: usize = 0xffff_ffff_8000_0001;
+/// RRF_RT_REG_DWORD.
+const ONLY_A_NUMBER: usize = 0x10;
+
+/// What `RegGetValueW` answers for the setting `AppsUseLightTheme` of the current user: its status, and the number that it
+/// wrote. `translate::is_dark` says what they mean.
+pub fn theme_setting() -> (u32, u32) {
+    let advapi = Library::load("advapi32.dll").unwrap();
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let name = wide("AppsUseLightTheme");
+    let mut light: u32 = 1;
+    let mut size: u32 = 4;
+    let status = unsafe {
+        advapi.get("RegGetValueW").call(&[
+            HKEY_CURRENT_USER, key.as_ptr() as usize, name.as_ptr() as usize, ONLY_A_NUMBER, 0,
+            &mut light as *mut u32 as usize, &mut size as *mut u32 as usize,
+        ]) as u32
+    };
+    (status, light)
+}
+
 /// WIN32_FIND_DATAW.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -273,11 +294,10 @@ impl Screen {
         }
     }
 
-    /// Whether Windows uses a dark application theme. Older Windows keeps the dark theme.
+    /// Whether programs are to be dark.
     pub fn dark_mode(&self) -> bool {
-        let Some(theme) = Library::load("uxtheme.dll") else { return true };
-        let Some(dark) = theme.function("ShouldAppsUseDarkMode") else { return true };
-        unsafe { dark.call(&[]) as u32 != 0 }
+        let (status, light) = theme_setting();
+        translate::is_dark(status, light)
     }
 
     /// The accent colour that DWM gives, or white if it is unavailable.
