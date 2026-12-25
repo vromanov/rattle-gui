@@ -8,12 +8,14 @@ from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other
 from Rattle.scene.crate.needs use impl-Scene-add-invariant_of-self-goal, impl-Scene-draw-loop-i-preserved-goal,
   impl-Scene-draw-returns-clause-none_missing-goal, impl-Scene-first_active-returns-clause-none-goal,
+  impl-Scene-last_active-loop-i-preserved-goal, impl-Scene-last_active-returns-clause-last-goal,
+  impl-Scene-last_active-returns-clause-none-goal,
   impl-Scene-set_enabled-invariant_of-self-goal, impl-Scene-set_visible-invariant_of-self-goal,
   impl-Scene-top_at-loop-i-preserved-goal, impl-Scene-top_at-returns-clause-none-goal,
   impl-Scene-top_at-returns-clause-topmost-goal
 use Rattle.scene.crate.proofs.Drawing as drawing
 use Rattle.scene.crate.proofs.Focus as focus
-from Rattle.scene.specs use DrawnSoFar, Holds, Nested, Remembers, Seen, TopSoFar
+from Rattle.scene.specs use DrawnSoFar, Holds, LastSoFar, Nested, Remembers, Seen, TopSoFar
 from native.List use get_elem?, length
 from std.Bool use false, not, true
 from std.List use [], ◌++◌, ◌∷◌
@@ -170,4 +172,44 @@ impl-Scene-draw-loop-i-preserved known =
       | inr way ↦ ap (λ list. get_elem? list k) way.out-is ∙ rest k (omega (above, way.count-is))
     ])
   , omega (known.one.ensures.value, known.i.is, counted)
+  )
+
+pub impl-Scene-last_active-returns-clause-last {𝓁} : impl-Scene-last_active-returns-clause-last-goal {𝓁}
+impl-Scene-last_active-returns-clause-last known i j is above inside active =
+  known.loop-i.invariant.2.1 i j is above
+    (omega (at_bound known.args.self.now.nodes j active.0.1, known.len.ensures.value, known.loop-i-test.is)) inside active
+
+pub impl-Scene-last_active-returns-clause-none {𝓁} : impl-Scene-last_active-returns-clause-none-goal {𝓁}
+impl-Scene-last_active-returns-clause-none known j is inside active =
+  known.loop-i.invariant.2.2 j is
+    (omega (at_bound known.args.self.now.nodes j active.0.1, known.len.ensures.value, known.loop-i-test.is)) inside active
+
+pub impl-Scene-last_active-loop-i-preserved {𝓁} : impl-Scene-last_active-loop-i-preserved-goal {𝓁}
+impl-Scene-last_active-loop-i-preserved known =
+  let nodes = known.args.self.now.nodes in
+  let end = known.args.end in
+  let i = known.loop-i.i in
+  let after = known.after-if-is_seen in
+  let same_list = known.deref.ensures.value in
+  let step = known.step-is_seen.ensures in
+  ( omega (known.i.is, known.loop-i-test.is, known.len.ensures.value)
+  , subst (λ n. Remembers nodes n known.borrow-step.new.is_hidden known.borrow-step.new.hidden) (sym known.i.is)
+      (subst (λ list. Remembers list (i + 1) known.borrow-step.new.is_hidden known.borrow-step.new.hidden) same_list step.remembers)
+  , subst (λ n. LastSoFar nodes end n after.last) (sym known.i.is)
+      (focus.next_last nodes end i known.loop-i.last after.last known.loop-i.invariant.2 (elim after.branch [
+        | inl way ↦
+          let at_i = ap (λ list. get_elem? list i) (sym way.deref-then-is_seen.ensures.value) ∙ way.element-value.is in
+          inl (way.last-is, way.if-i-end.is,
+            (subst (λ list. Seen list i) same_list (step.seen way.if-is_seen.is),
+              (way.element-value.value, at_i, way.if-enabled.is)))
+        | inr way ↦ inr (way.last-is, elim way.not-then-is_seen.branch [
+            | inl unseen ↦ λ _ (seen, _). step.unseen unseen.if-is_seen.is (subst (λ list. Seen list i) (sym same_list) seen)
+            | inr (inl off) ↦ λ _ (_, (node, at_i, enabled)).
+              let is_node = focus.one_value (get_elem? nodes i) off.element-value.value node
+                (ap (λ list. get_elem? list i) (sym off.deref-then-is_seen.ensures.value) ∙ off.element-value.is) at_i in
+              grind only (is_node, enabled, off.if-enabled.is)
+            | inr (inr beyond) ↦ λ inside _. omega (beyond.if-i-end.is, inside)
+          ])
+      ]))
+  , omega (known.one.ensures.value, known.i.is, known.loop-i.invariant.3)
   )

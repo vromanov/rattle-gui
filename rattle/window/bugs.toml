@@ -119,3 +119,45 @@ old = "let (top, steps) = self.elements.top_at(x, y);"
 new = '''let (_, mut steps) = self.elements.top_at(x, y);
         let (top, again) = self.elements.top_at(x, y);
         steps.add(again);'''
+
+[[bug]]
+name = "step_wraps"
+meaning = "Tab past the last element goes to the first one, so it never leaves this part of the window"
+old = "Some(i) => (if i > at { Some(i) } else { None }, taken),"
+new = "Some(i) => (Some(i), taken),"
+
+[[bug]]
+name = "step_back_from_the_start"
+meaning = "Shift+Tab from outside starts at the first element"
+old = "None => if back { self.elements.last_active(self.elements.len()) } else { self.elements.first_active(0) },"
+new = "None => self.elements.first_active(0),"
+
+[[bug]]
+name = "step_redraws_nothing"
+meaning = "the focus moves, but nothing is drawn again"
+old = """
+        self.focus = next;
+        (changed, steps)"""
+new = """
+        self.focus = next;
+        (false, steps)"""
+
+[[bug]]
+name = "focus_on_another"
+meaning = "asked for one element, the focus goes to a later one"
+old = """
+                if at != i {
+                    return (false, steps);
+                }
+                self.focus = Some(i);"""
+new = """
+                self.focus = Some(at);"""
+
+[[bug]]
+name = "blur_keeps"
+meaning = "the focus stays when another part takes it"
+old = """
+        self.focus = None;
+        had"""
+new = """
+        had"""

@@ -1,7 +1,7 @@
 -- The list stays nested, and the search for the top element at a point goes on one node at a time.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front, at_set
-from Rattle.scene.specs use IsAt, Nested, Seen, TopSoFar
+from Rattle.scene.specs use Active, IsAt, LastSoFar, Nested, Seen, TopSoFar
 from Rattle.scene.types use Node
 from RattleIntegers.Integer use ℤ
 from native.List use get_elem?, length, set
@@ -33,6 +33,28 @@ next_top nodes x y i top now (there, topmost, nothing) (inr (is, refused)) = (
     last j below seen at_point earlier = let cases : (j < i) ⊎ (j ≡ i) = omega in elim cases [
         | inl low ↦ earlier low seen at_point
         | inr same ↦ refused (subst (Seen nodes) same seen) (subst (λ n. IsAt nodes n x y) same at_point)
+      ]
+
+-- The node at `i` becomes the last one if it can have the focus and is before `end`, and otherwise nothing changes.
+pub next_last : (nodes : List Node) (end i : ℕ) (last now : Option ℕ) → LastSoFar nodes end i last
+  → ((now ≡ some i) × (i < end) × Active nodes i) ⊎ ((now ≡ last) × (i < end → Active nodes i → ⊥))
+  → LastSoFar nodes end (i + 1) now
+next_last nodes end i last now (there, latest, nothing) (inl (is, inside, active)) = (
+    (λ t is_t. let same : i ≡ t = grind only (is, is_t) in
+      (omega same, omega (same, inside), subst (Active nodes) same active)),
+    (λ t j is_t above below _ _. let same : i ≡ t = grind only (is, is_t) in absurd (omega (same, above, below))),
+    (λ j is_none _ _ _. grind only (is, is_none))
+  )
+next_last nodes end i last now (there, latest, nothing) (inr (is, refused)) = (
+    (λ t is_t. let (before, inside, active) = there t (sym is ∙ is_t) in (omega before, inside, active)),
+    (λ t j is_t above below inside active. step j below inside active (λ low. latest t j (sym is ∙ is_t) above low inside active)),
+    (λ j is_none below inside active. step j below inside active (λ low. nothing j (sym is ∙ is_none) low inside active))
+  )
+  where
+    step : (j : ℕ) → j < i + 1 → j < end → Active nodes j → (j < i → ⊥) → ⊥
+    step j below inside active earlier = let cases : (j < i) ⊎ (j ≡ i) = omega in elim cases [
+        | inl low ↦ earlier low
+        | inr same ↦ refused (omega (same, inside)) (subst (Active nodes) same active)
       ]
 
 -- One more node at the end keeps the list nested, if it is at most one deeper than the last.

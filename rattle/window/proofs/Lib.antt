@@ -1,18 +1,20 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌<◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.scene.types use Node
 from Rattle.window.crate.needs use impl-Window-click-node-requires-goal,
-  impl-Window-click-returns-then-not-enabled-clause-not_lost-goal, impl-Window-set_enabled-returns-then-enabled-enabled-clause-done-goal,
+  impl-Window-click-returns-then-not-enabled-clause-not_lost-goal, impl-Window-focus_on-returns-then-at-i-clause-only_if_it_cannot-goal,
+  impl-Window-step-after-after-requires-goal, impl-Window-step-returns-clause-last-goal, impl-Window-step-returns-clause-none-goal,
+  impl-Window-step-returns-clause-past_end-goal, impl-Window-set_enabled-returns-then-enabled-enabled-clause-done-goal,
   impl-Window-set_visible-returns-then-visible-visible-clause-done-goal, impl-Window-tab-after-next-requires-goal,
   keep_focus-returns-clause-stays-goal
 from native.List use get_elem?, set
 from std.List use List
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
@@ -75,3 +77,76 @@ impl-Window-set_enabled-returns-then-enabled-enabled-clause-done known node at_i
   ap (λ window. window.elements.nodes) known.end-self
     ∙ unchanged known.args.self.old.elements.nodes known.args.i node _ at_i
       (grind only (known.node.ensures.value, at_i, known.if-enabled-enabled.is))
+
+pub impl-Window-step-after-after-requires {𝓁} : impl-Window-step-after-after-requires-goal {𝓁}
+impl-Window-step-after-after-requires known =
+  let active = known.ranges.self-invariant.focused known.in-Some.field-0 known.in-Some.is in
+  at_bound known.args.self.old.elements.nodes known.in-Some.field-0 active.0.1
+
+-- Going on from an element: no element further on is left out.
+pub impl-Window-step-returns-clause-past_end {𝓁} : impl-Window-step-returns-clause-past_end-goal {𝓁}
+impl-Window-step-returns-clause-past_end known at j forward was now above active =
+  let gone = sym (ap (λ window. window.focus) known.end-self) ∙ now in
+  elim known.match-focus.branch [
+    | inl way ↦ absurd (grind only (way.in-None.is, was))
+    | inr way ↦
+      let same : way.in-Some.field-0 ≡ at = grind only (way.in-Some.is, was) in
+      elim way.if-back-in-Some.branch [
+        | inl backwards ↦ absurd (grind only (backwards.if-back-in-Some.is, forward))
+        | inr onwards ↦
+          let value = gone in
+          elim onwards.match-after.branch [
+            | inl found ↦
+              let i = found.in-Some-after.field-0 in
+              let (higher, _) = onwards.after-after.ensures.nearest i j found.in-Some-after.is (omega (same, above)) active in
+              elim found.if-i-at.branch [
+                | inl further ↦ grind only (value, way.value-field-0-is, onwards.value-field-0-is, found.value-field-0-is, further.value-is)
+                | inr wrapped ↦ absurd (omega (higher, wrapped.if-i-at.is))
+              ]
+            | inr empty ↦ absurd (onwards.after-after.ensures.none j empty.in-None-after.is active)
+          ]
+      ]
+  ]
+
+-- Backwards from no element: the last one is found.
+pub impl-Window-step-returns-clause-last {𝓁} : impl-Window-step-returns-clause-last-goal {𝓁}
+impl-Window-step-returns-clause-last known i j backwards was now active =
+  let is = sym (ap (λ window. window.focus) known.end-self) ∙ now in
+  elim known.match-focus.branch [
+    | inl way ↦ elim way.if-back.branch [
+        | inl back ↦
+          let found : back.last_active-next.result.0 ≡ some i = grind only (is, way.value-field-0-is, back.value-field-0-is) in
+          let below : j < back.len.result = omega (at_bound known.args.self.old.elements.nodes j active.0.1, back.len.ensures.value) in
+          let cases : (i < j) ⊎ (j ≤ i) = omega in elim cases [
+            | inl over ↦ absurd (back.last_active-next.ensures.last i j found over below active)
+            | inr under ↦ under
+          ]
+        | inr onwards ↦ absurd (grind only (onwards.if-back.is, backwards))
+      ]
+    | inr way ↦ absurd (grind only (way.in-Some.is, was))
+  ]
+
+pub impl-Window-step-returns-clause-none {𝓁} : impl-Window-step-returns-clause-none-goal {𝓁}
+impl-Window-step-returns-clause-none known j was now active =
+  let is = sym (ap (λ window. window.focus) known.end-self) ∙ now in
+  elim known.match-focus.branch [
+    | inl way ↦ elim way.if-back.branch [
+        | inl back ↦
+          let found : back.last_active-next.result.0 ≡ none = grind only (is, way.value-field-0-is, back.value-field-0-is) in
+          let below : j < back.len.result = omega (at_bound known.args.self.old.elements.nodes j active.0.1, back.len.ensures.value) in
+          back.last_active-next.ensures.none j found below active
+        | inr onwards ↦
+          let found : onwards.first_active-next.result.0 ≡ none = grind only (is, way.value-field-0-is, onwards.value-field-0-is) in
+          onwards.first_active-next.ensures.none j found (omega (j)) active
+      ]
+    | inr way ↦ absurd (grind only (way.in-Some.is, was))
+  ]
+
+-- The first element from `i` on is further on, so the one at `i` can't have the focus.
+pub impl-Window-focus_on-returns-then-at-i-clause-only_if_it_cannot {𝓁} :
+  impl-Window-focus_on-returns-then-at-i-clause-only_if_it_cannot-goal {𝓁}
+impl-Window-focus_on-returns-then-at-i-clause-only_if_it_cannot known _ active =
+  let found = known.in-Some.field-0 in
+  let (low, _) = known.first_active-found.ensures.active found known.in-Some.is in
+  let further : known.args.i < found = omega (low, known.if-at-i.is) in
+  known.first_active-found.ensures.first found known.args.i known.in-Some.is (omega (known.args.i)) further active

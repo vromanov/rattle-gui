@@ -127,6 +127,29 @@ impl Scene {
         (None, steps)
     }
 
+    /// The last element before `end` that can have the focus.
+    pub fn last_active(&self, end: usize) -> (Option<usize>, Steps)
+        ensures active { (i : ℕ) → result.0 ≡ Some i → (i < end) × specs.Active self.now.nodes i }
+        ensures last { (i j : ℕ) → result.0 ≡ Some i → i < j → j < end → specs.Active self.now.nodes j → ⊥ }
+        ensures none { (j : ℕ) → result.0 ≡ None → j < end → specs.Active self.now.nodes j → ⊥ }
+        ensures fast { result.1 ≤ length self.now.nodes }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut steps = Steps::none();
+        let mut pass = Pass { is_hidden: false, hidden: 0 };
+        let mut last = None;
+        let mut i = 0;
+        while i < self.nodes.len() {
+            steps.one();
+            let is_seen = pass.step(&self.nodes, i);
+            if is_seen && self.nodes[i].enabled && i < end {
+                last = Some(i);
+            }
+            i += 1;
+        }
+        (last, steps)
+    }
+
     /// The element that one sees at a point: the last one there, since each is drawn on top of those before it.
     pub fn top_at(&self, x: i32, y: i32) -> (Option<usize>, Steps)
         ensures there { (i : ℕ) → result.0 ≡ Some i → specs.Seen self.now.nodes i × specs.IsAt self.now.nodes i x y }

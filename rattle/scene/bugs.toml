@@ -152,3 +152,17 @@ old = "let (later, mut steps) = self.first_active(focus + 1);"
 new = '''let (_, mut steps) = self.first_active(0);
         let (later, more) = self.first_active(focus + 1);
         steps.add(more);'''
+
+[[bug]]
+name = "back_past_the_end"
+meaning = "a search backwards takes an element at its end or after it"
+old = "if is_seen && self.nodes[i].enabled && i < end {"
+new = "if is_seen && self.nodes[i].enabled {"
+
+[[bug]]
+name = "back_takes_the_first"
+meaning = "a search backwards gives the first element, not the nearest one"
+old = """
+                last = Some(i);"""
+new = """
+                return (Some(i), steps);"""

@@ -68,6 +68,13 @@ TopSoFar nodes x y i top =
   × ((t j : ℕ) → top ≡ some t → t < j → j < i → Seen nodes j → IsAt nodes j x y → ⊥)
   × ((j : ℕ) → top ≡ none → j < i → Seen nodes j → IsAt nodes j x y → ⊥)
 
+-- `last` is the last node before `i`, and before `end`, that can have the focus.
+abbrev pub LastSoFar : List Node → ℕ → ℕ → Option ℕ → Type 0
+LastSoFar nodes end i last =
+  ((t : ℕ) → last ≡ some t → (t < i) × (t < end) × Active nodes t)
+  × ((t j : ℕ) → last ≡ some t → t < j → j < i → j < end → Active nodes j → ⊥)
+  × ((j : ℕ) → last ≡ none → j < i → j < end → Active nodes j → ⊥)
+
 -- The command draws a node that one can see, as it is now, and shows the focus only where it is.
 abbrev pub Draws : List Node → Option ℕ → Command → Type 0
 Draws nodes focus it = Seen nodes it.index × (get_elem? nodes it.index ≡ some it.node)

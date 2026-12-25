@@ -2,8 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.scene.crate.given use impl-Scene-draw-given, impl-Scene-first_active-given, impl-Scene-top_at-given
-from Rattle.scene.specs use Active, DrawnSoFar, Remembers, TopSoFar
+from Rattle.scene.crate.given use impl-Scene-draw-given, impl-Scene-first_active-given, impl-Scene-last_active-given,
+  impl-Scene-top_at-given
+from Rattle.scene.specs use Active, DrawnSoFar, LastSoFar, Remembers, TopSoFar
 from native.List use get_elem?, length
 from std.Path use ◌≡◌
 
@@ -27,6 +28,18 @@ impl-Scene-top_at = record {
     (now.i ≤ length nodes)
     × Remembers nodes now.i now.pass.is_hidden now.pass.hidden
     × TopSoFar nodes now.x now.y now.i now.top
+    × (now.steps ≡ now.i);
+  loop-i-measure = λ now. length now.self.nodes - now.i;
+}
+
+-- `last` is the last one so far that can have the focus.
+abbrev pub impl-Scene-last_active {𝓁} : impl-Scene-last_active-given {𝓁, _}
+impl-Scene-last_active = record {
+  loop-i = λ now.
+    let nodes = now.self.now.nodes in
+    (now.i ≤ length nodes)
+    × Remembers nodes now.i now.pass.is_hidden now.pass.hidden
+    × LastSoFar nodes now.end now.i now.last
     × (now.steps ≡ now.i);
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }

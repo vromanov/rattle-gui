@@ -160,6 +160,102 @@ impl Window {
         (Answer { pressed: None, redraw }, steps)
     }
 
+    /// Tab for a window that is a part of a larger one: the focus goes to the next active element, and with `back` to the
+    /// one before. Past the last one, or before the first one, no element has it: the larger window gives it on. It says
+    /// whether something changed.
+    pub fn step(&mut self, back: bool) -> (bool, Steps)
+        ensures first {
+            (i j : ℕ) → back ≡ false → self.old.focus ≡ None → self.new.focus ≡ Some i → Active self.old.elements.nodes j → i ≤ j
+        }
+        ensures next {
+            (at i : ℕ) → back ≡ false → self.old.focus ≡ Some at → self.new.focus ≡ Some i → at < i
+        }
+        ensures nearest_next {
+            (at i j : ℕ) → back ≡ false → self.old.focus ≡ Some at → self.new.focus ≡ Some i → at < j
+            → Active self.old.elements.nodes j → i ≤ j
+        }
+        ensures past_end {
+            (at j : ℕ) → back ≡ false → self.old.focus ≡ Some at → self.new.focus ≡ None → at < j
+            → Active self.old.elements.nodes j → ⊥
+        }
+        ensures last {
+            (i j : ℕ) → back ≡ true → self.old.focus ≡ None → self.new.focus ≡ Some i → Active self.old.elements.nodes j → j ≤ i
+        }
+        ensures previous {
+            (at i : ℕ) → back ≡ true → self.old.focus ≡ Some at → self.new.focus ≡ Some i → i < at
+        }
+        ensures nearest_previous {
+            (at i j : ℕ) → back ≡ true → self.old.focus ≡ Some at → self.new.focus ≡ Some i → j < at
+            → Active self.old.elements.nodes j → j ≤ i
+        }
+        ensures before_start {
+            (at j : ℕ) → back ≡ true → self.old.focus ≡ Some at → self.new.focus ≡ None → j < at
+            → Active self.old.elements.nodes j → ⊥
+        }
+        ensures none { (j : ℕ) → self.old.focus ≡ None → self.new.focus ≡ None → Active self.old.elements.nodes j → ⊥ }
+        ensures same_elements { self.new.elements ≡ self.old.elements }
+        ensures no_redraw { result.0 ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result.0 ≡ true → self.new ≡ self.old → ⊥ }
+        ensures fast { result.1 ≤ 2 * length self.old.elements.nodes }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let (next, steps) = match self.focus {
+            None => if back { self.elements.last_active(self.elements.len()) } else { self.elements.first_active(0) },
+            Some(at) => if back {
+                self.elements.last_active(at)
+            } else {
+                // `after` wraps to the first one, which is not further on.
+                let (after, taken) = self.elements.after(at);
+                match after {
+                    Some(i) => (if i > at { Some(i) } else { None }, taken),
+                    None => (None, taken),
+                }
+            },
+        };
+        let changed = !is_same(self.focus, next);
+        self.focus = next;
+        (changed, steps)
+    }
+
+    /// Gives the focus to element `i`, if it can have it. It says whether that element has it then.
+    pub fn focus_on(&mut self, i: usize) -> (bool, Steps)
+        ensures has { result.0 ≡ true → self.new.focus ≡ Some i }
+        ensures can { result.0 ≡ true → Active self.old.elements.nodes i }
+        ensures refused { result.0 ≡ false → self.new ≡ self.old }
+        ensures only_if_it_cannot { result.0 ≡ false → Active self.old.elements.nodes i → ⊥ }
+        ensures same_elements { self.new.elements ≡ self.old.elements }
+        ensures fast { result.1 ≤ length self.old.elements.nodes }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let (found, steps) = self.elements.first_active(i);
+        match found {
+            Some(at) => {
+                if at != i {
+                    return (false, steps);
+                }
+                self.focus = Some(i);
+                (true, steps)
+            }
+            None => (false, steps),
+        }
+    }
+
+    /// Takes the focus away, for one that goes to another part. It says whether an element had it.
+    pub fn blur(&mut self) -> bool
+        ensures gone { self.new.focus ≡ None }
+        ensures had { result ≡ true → self.old.focus ≡ None → ⊥ }
+        ensures had_none { result ≡ false → self.old.focus ≡ None }
+        ensures same_elements { self.new.elements ≡ self.old.elements }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let had = match self.focus {
+            Some(_) => true,
+            None => false,
+        };
+        self.focus = None;
+        had
+    }
+
     /// The element with the focus, or nothing.
     pub fn focus(&self) -> Option<usize>
         ensures { result ≡ self.now.focus }
