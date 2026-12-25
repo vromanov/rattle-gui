@@ -20,25 +20,23 @@ pub struct VolumeHandle {
     no_buffering: bool,
 }
 
-struct Aligned {
+/// Memory at a page boundary, as unbuffered reads need it. A thread reads into the same one again and again.
+pub struct Block {
     pointer: *mut u8,
     length: usize,
     layout: Layout,
 }
 
-impl Aligned {
-    fn new(length: usize) -> Option<Aligned> {
+impl Block {
+    pub fn new(length: usize) -> Option<Block> {
+        let length = length.max(1);
         let layout = Layout::from_size_align(length, ALIGN).ok()?;
         let pointer = unsafe { alloc(layout) };
-        if pointer.is_null() { None } else { Some(Aligned { pointer, length, layout }) }
-    }
-
-    fn as_mut_slice(&mut self) -> &mut [u8] {
-        unsafe { std::slice::from_raw_parts_mut(self.pointer, self.length) }
+        if pointer.is_null() { None } else { Some(Block { pointer, length, layout }) }
     }
 }
 
-impl Drop for Aligned {
+impl Drop for Block {
     fn drop(&mut self) {
         unsafe { dealloc(self.pointer, self.layout) };
     }
@@ -79,61 +77,44 @@ impl VolumeHandle {
         unsafe { self.volume.set_pointer.call(&[self.handle, offset as usize, 0, 0]) as u32 != 0 }
     }
 
-    fn read_plain(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
-        let mut out = vec![0u8; length];
-        let mut done = 0;
-        while done < length {
-            if !self.set_position(offset.checked_add(done as u64)?) {
-                return None;
-            }
-            let mut count = [0u32; 1];
-            let is_read = unsafe {
-                self.volume.read.call(&[
-                    self.handle, out.as_mut_ptr() as usize + done, length - done,
-                    count.as_mut_ptr() as usize, 0,
-                ]) as u32 != 0
-            };
-            if !is_read || count[0] == 0 || count[0] as usize > length - done {
-                return None;
-            }
-            done += count[0] as usize;
+    /// Reads exactly `length` bytes at `offset` into `block`, which grows if it is too small.
+    /// An unbuffered read takes whole pages, so the answer begins after the bytes in front of `offset`.
+    pub fn read_into<'a>(&self, block: &'a mut Block, offset: u64, length: usize) -> Option<&'a mut [u8]> {
+        if length == 0 {
+            return Some(&mut []);
         }
-        Some(out)
-    }
-
-    fn read_aligned(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
-        let base = (offset / ALIGN as u64).checked_mul(ALIGN as u64)?;
-        let prefix = (offset - base) as usize;
-        let total = prefix.checked_add(length)?;
-        let rounded = total.checked_add(ALIGN - 1)? / ALIGN * ALIGN;
-        let mut buffer = Aligned::new(rounded)?;
+        let prefix = if self.no_buffering { (offset % ALIGN as u64) as usize } else { 0 };
+        let base = offset - prefix as u64;
+        let end = prefix.checked_add(length)?;
+        let total = if self.no_buffering { end.checked_add(ALIGN - 1)? / ALIGN * ALIGN } else { end };
+        if block.length < total {
+            *block = Block::new(total)?;
+        }
         let mut done = 0;
-        while done < rounded {
+        while done < total {
             if !self.set_position(base.checked_add(done as u64)?) {
                 return None;
             }
             let mut count = [0u32; 1];
             let is_read = unsafe {
                 self.volume.read.call(&[
-                    self.handle, buffer.pointer as usize + done, rounded - done,
+                    self.handle, block.pointer as usize + done, total - done,
                     count.as_mut_ptr() as usize, 0,
                 ]) as u32 != 0
             };
-            if !is_read || count[0] == 0 || count[0] as usize > rounded - done {
+            if !is_read || count[0] == 0 || count[0] as usize > total - done {
                 return None;
             }
             done += count[0] as usize;
         }
-        let bytes = buffer.as_mut_slice();
-        Some(bytes[prefix..prefix + length].to_vec())
+        // The loop has written all `total` bytes, and `total` is at most the size of the block.
+        Some(unsafe { std::slice::from_raw_parts_mut(block.pointer.add(prefix), length) })
     }
 
-    /// Reads exactly `length` bytes at `offset`. Unbuffered reads use aligned storage.
+    /// Reads exactly `length` bytes at `offset` into a list of its own, for the few small reads.
     pub fn read_at(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
-        if length == 0 {
-            return Some(Vec::new());
-        }
-        if self.no_buffering { self.read_aligned(offset, length) } else { self.read_plain(offset, length) }
+        let mut block = Block::new(length)?;
+        Some(self.read_into(&mut block, offset, length)?.to_vec())
     }
 
     pub fn close(self) {
