@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "switch",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/buffer",
+        "//crates/draw",
+        "//crates/layout",
+        "//crates/scene",
+        "//crates/steps",
+        "//crates/window",
+        "@rattle//library/std",
+    ],
+)

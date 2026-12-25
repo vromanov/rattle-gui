@@ -1,0 +1,155 @@
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.draw.specs use filled, written
+from Rattle.draw.types use Command, Style
+from Rattle.layout.types use Rect
+from Rattle.scene.types use Area, Node
+from Rattle.switch.types use Switch
+from RattleIntegers.Integer use ℤ
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌, not
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from native.Bool use eqb, leb, ltb
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What one can tell of a switch: where it stands, which half is on, and which half has the focus.
+abbrev pub State : Type 0
+State = record { area : Option Rect; on : ℕ; focus : Option ℕ; }
+
+abbrev pub state : Switch → State
+state switch = record { area = switch.area; on = switch.on; focus = switch.buttons.focus; }
+
+abbrev pub hidden : State
+hidden = record { area = none; on = 0; focus = none; }
+
+-- A coordinate as `scene` has them.
+abbrev pub point : ℕ → ℤ
+point value = ℤ.pos (min value 2147483647)
+
+abbrev pub node : (id left top right bottom : ℕ) → Node
+node id left top right bottom = record {
+  depth = 0; id = id;
+  area = record { left = point left; top = point top; right = point right; bottom = point bottom; };
+  visible = true; enabled = true;
+}
+
+abbrev pub nothing : Node
+nothing = record {
+  depth = 0; id = 0; area = record { left = ℤ.pos 0; top = ℤ.pos 0; right = ℤ.pos 0; bottom = ℤ.pos 0; };
+  visible = false; enabled = false;
+}
+
+abbrev pub sum : ℕ → ℕ → ℕ
+sum a b = min (a + b) 4294967295
+
+abbrev pub halves : Option Rect → List Node
+halves none = [ nothing, nothing ]
+halves (some at) = [
+  node 0 at.x at.y (sum at.x (at.width / 2)) (sum at.y at.height),
+  node 1 (sum at.x (at.width / 2)) at.y (sum at.x at.width) (sum at.y at.height)
+]
+
+-- Putting the switch to a place keeps the focus, and putting it away loses it.
+abbrev pub placed : State → Option Rect → State
+placed old area = record {
+  area = area; on = old.on; focus = elim area [ | none ↦ none | some _ ↦ old.focus ];
+}
+
+-- Which half holds a point. No half holds a point left of the window or above it.
+abbrev pub half_of : Rect → ℕ → ℕ → Option ℕ
+half_of at x y =
+  cond (leb (min at.x 2147483647) x && ltb x (min (sum at.x at.width) 2147483647)
+      && leb (min at.y 2147483647) y && ltb y (min (sum at.y at.height) 2147483647))
+    (cond (ltb x (min (sum at.x (at.width / 2)) 2147483647)) (some 0) (some 1))
+    none
+
+abbrev pub half : Option Rect → ℤ → ℤ → Option ℕ
+half none _ _ = none
+half (some at) (ℤ.pos x) (ℤ.pos y) = half_of at x y
+half (some at) _ _ = none
+
+-- A click on a half gives it the focus and turns the switch to it.
+abbrev pub clicked_on : State → Option ℕ → State
+clicked_on old none = old
+clicked_on old (some i) = record { area = old.area; on = i; focus = some i; }
+
+abbrev pub clicked : State → ℤ → ℤ → State
+clicked old x y = clicked_on old (half old.area x y)
+
+abbrev pub pressed_on : State → Option ℕ → State
+pressed_on old none = old
+pressed_on old (some i) = record { area = old.area; on = i; focus = some i; }
+
+abbrev pub pressed : State → State
+pressed old = pressed_on old old.focus
+
+-- Where Tab goes from a half, or from outside. Past the last one and before the first one is outside.
+abbrev pub next : (back : Bool) → Option ℕ → Option ℕ
+next back none = cond back (some 1) (some 0)
+next back (some i) = cond back (cond (eqb i 0) none (some 0)) (cond (eqb i 0) (some 1) none)
+
+abbrev pub stepped : State → Bool → State
+stepped old back = record {
+  area = old.area; on = old.on; focus = elim old.area [ | none ↦ none | some _ ↦ next back old.focus ];
+}
+
+abbrev pub is_on : State → ℕ → Bool
+is_on state i = eqb state.on i
+
+abbrev pub has : Option ℕ → ℕ → Bool
+has none i = false
+has (some k) i = eqb k i
+
+abbrev pub is_focused : State → ℕ → Bool
+is_focused state i = has state.focus i
+
+abbrev pub left_half : Rect → Rect
+left_half at = record { x = at.x; y = at.y; width = at.width / 2; height = at.height; }
+
+abbrev pub right_half : Rect → Rect
+right_half at = record { x = sum at.x (at.width / 2); y = at.y; width = at.width - at.width / 2; height = at.height; }
+
+abbrev pub shrunk : Rect → ℕ → Rect
+shrunk at by = record {
+  x = cond (leb by (at.width / 2)) (sum at.x by) at.x;
+  y = cond (leb by (at.height / 2)) (sum at.y by) at.y;
+  width = cond (leb by (at.width / 2)) (at.width - by * 2) 0;
+  height = cond (leb by (at.height / 2)) (at.height - by * 2) 0;
+}
+
+abbrev pub indented : Rect → ℕ → Rect
+indented at by = record {
+  x = cond (leb by at.width) (sum at.x by) at.x; y = at.y; width = cond (leb by at.width) (at.width - by) 0; height = at.height;
+}
+
+-- The first lies over the second, or on a part of it.
+abbrev pub Inside : Rect → Rect → Type 0
+Inside whole part = (whole.x ≤ part.x) × (part.x + part.width ≤ whole.x + whole.width)
+  × (whole.y ≤ part.y) × (part.y + part.height ≤ whole.y + whole.height)
+
+abbrev pub colour : Bool → ℕ
+colour on = cond on 5918792 3288362
+
+abbrev pub style : Bool → Style
+style on = cond on Style.Caption Style.Hint
+
+-- The ring of a half with the focus is its whole area, under a fill that leaves a rim of it to see.
+abbrev pub fills : Rect → (on focused : Bool) → List Command
+fills area on focused = cond focused
+  [ filled area 16777215 16777215, filled (shrunk area (area.height / 11 + 1)) (colour on) (colour on) ]
+  [ filled area (colour on) (colour on) ]
+
+abbrev pub half_commands : Rect → (on focused : Bool) → (from to : ℕ) → List Command
+half_commands area on focused from to = fills area on focused ++ [ written (indented area (area.height / 2)) (style on) from to ]
+
+abbrev pub commands : State → (start first second : ℕ) → List Command
+commands state start first second = elim state.area [
+  | none ↦ []
+  | some at ↦ half_commands (left_half at) (is_on state 0) (is_focused state 0) start (start + first)
+      ++ half_commands (right_half at) (is_on state 1) (is_focused state 1) (start + first) (start + first + second)
+]
+
+abbrev pub texts : Option Rect → List ℕ → List ℕ → List ℕ
+texts none first second = []
+texts (some at) first second = first ++ second

@@ -1,0 +1,97 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "click_outside"
+meaning = "a click below the switch turns it"
+old = "if y < point(at.y) || y >= bottom || x < point(at.x) || x >= right {"
+new = "if y < point(at.y) || x < point(at.x) || x >= right {"
+
+[[bug]]
+name = "halves_swapped"
+meaning = "a click on the left half picks the right one"
+old = """
+        } else if x < middle {
+            Some(0)
+        } else {
+            Some(1)
+        }"""
+new = """
+        } else if x < middle {
+            Some(1)
+        } else {
+            Some(0)
+        }"""
+
+[[bug]]
+name = "click_without_focus"
+meaning = "a click turns the switch but leaves the focus where it was"
+old = "        let (_, steps) = self.buttons.focus_on(half);"
+new = "        let steps = Steps::none();"
+
+[[bug]]
+name = "click_draws_nothing"
+meaning = "a turned switch isn't drawn again"
+old = "(Answer { turned, redraw: turned || moved }, steps)"
+new = "(Answer { turned, redraw: moved }, steps)"
+
+[[bug]]
+name = "enter_does_nothing"
+meaning = "Enter on a half doesn't turn the switch"
+old = """
+        let turned = self.set(half);
+        Answer { turned, redraw: turned }"""
+new = """
+        Answer { turned: false, redraw: false }"""
+
+[[bug]]
+name = "tab_stays"
+meaning = "Tab never moves on the switch"
+old = """
+        self.buttons.step(back)"""
+new = """
+        (false, Steps::none())"""
+
+[[bug]]
+name = "place_loses_focus"
+meaning = "a new size of the window takes the focus off the switch"
+old = """
+        if let Some(at) = had {"""
+new = """
+        if let Some(at) = None::<usize> {"""
+
+[[bug]]
+name = "hidden_is_clickable"
+meaning = "a switch that isn't shown keeps the places of its halves"
+old = "        self.buttons = halves(area);"
+new = "        if let Some(_) = area { self.buttons = halves(area); }"
+
+[[bug]]
+name = "no_ring"
+meaning = "the half with the focus looks like any other"
+old = "    if is_focused {"
+new = "    if false {"
+
+[[bug]]
+name = "labels_swapped"
+meaning = "each half has the other one's label"
+old = """
+        let mut steps = self.draw_half(0, left_half(at), first, out);
+        let second = self.draw_half(1, right_half(at), second, out);"""
+new = """
+        let mut steps = self.draw_half(0, left_half(at), second, out);
+        let second = self.draw_half(1, right_half(at), first, out);"""
+
+[[bug]]
+name = "on_looks_off"
+meaning = "the half that is on has the letters of the other one"
+old = "if is_on { Style::Caption } else { Style::Hint }"
+new = "if is_on { Style::Hint } else { Style::Caption }"
+
+[[bug]]
+name = "lazy_set"
+meaning = "the switch never turns"
+old = """
+        self.on = on;
+        turned"""
+new = """
+        turned"""

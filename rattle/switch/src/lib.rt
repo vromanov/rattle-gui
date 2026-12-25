@@ -1,0 +1,353 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A switch between two: two halves side by side, one of which is on. A click on a half turns the switch to it, and so
+//! does Enter on the half that has the focus. The focus, Tab and Enter are those of the buttons of `window`. The click is a
+//! hit test of its own, `half`, because a program also has to ask what is at a point without pressing it.
+
+use draw::{Picture, Style, MARKED};
+use layout::Rect;
+use scene::{Area, Node, Scene};
+use steps::Steps;
+use window::Window;
+
+ghost { from Rattle.draw.types use Picture as Shown };
+ghost { from Rattle.layout.types use Rect as SwitchRect };
+
+/// The colour of the half that is on, and that of the other one. A light theme inverts both.
+pub const ON: u32 = 0x5a5048;
+pub const OFF: u32 = 0x322d2a;
+
+/// What an event did to the switch.
+#[derive(Clone, Copy)]
+pub struct Answer {
+    /// It turned to the other half.
+    pub turned: bool,
+    /// It looks different, so it has to be drawn again.
+    pub redraw: bool,
+}
+
+#[derive(Drop)]
+pub struct Switch {
+    /// Where it stands. `None`: it isn't shown, and then nothing works it.
+    area: Option<Rect>,
+    /// The half that is on: 0 for the left one, 1 for the right one.
+    on: usize,
+    /// The two halves as buttons, for the pointer and the focus.
+    buttons: Window,
+    ghost halves: { buttons.elements.nodes ≡ specs.halves area },
+    ghost one_of_two: { on < 2 },
+}
+
+/// A coordinate of a window as `scene` has them. No window is so large that this cuts it.
+fn point(value: u32) -> i32
+    ensures { result ≡ specs.point value }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if value > i32::MAX as u32 { i32::MAX } else { value as i32 }
+}
+
+fn half_node(id: u32, left: u32, top: u32, right: u32, bottom: u32) -> Node
+    ensures { result ≡ specs.node id left top right bottom }
+    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    Node {
+        depth: 0, id, area: Area { left: point(left), top: point(top), right: point(right), bottom: point(bottom) },
+        visible: true, enabled: true,
+    }
+}
+
+/// The two halves of a place as buttons. A switch that isn't shown has two that nothing can reach.
+/// Memory: two nodes.
+fn halves(area: Option<Rect>) -> Window
+    ensures { result.elements.nodes ≡ specs.halves area }
+    ensures { result.focus ≡ None }
+{
+    let mut nodes = Scene::new();
+    match area {
+        Some(at) => {
+            let middle = at.x.saturating_add(at.width / 2);
+            let right = at.x.saturating_add(at.width);
+            let bottom = at.y.saturating_add(at.height);
+            nodes.add(half_node(0, at.x, at.y, middle, bottom));
+            nodes.add(half_node(1, middle, at.y, right, bottom));
+        }
+        None => {
+            let hidden = Node { depth: 0, id: 0, area: Area { left: 0, top: 0, right: 0, bottom: 0 }, visible: false, enabled: false };
+            nodes.add(hidden);
+            nodes.add(hidden);
+        }
+    }
+    Window::new(nodes)
+}
+
+impl Switch {
+    /// Not shown yet, with the left half on.
+    /// Memory: two nodes.
+    pub fn new() -> Switch
+        ensures { specs.state result ≡ specs.hidden }
+    {
+        Switch { area: None, on: 0, buttons: halves(None) }
+    }
+
+    /// Where the switch stands.
+    pub fn area(&self) -> Option<Rect>
+        ensures { result ≡ (specs.state self.now).area }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.area
+    }
+
+    /// The half that is on.
+    pub fn on(&self) -> usize
+        ensures { result ≡ (specs.state self.now).on }
+        ensures { result < 2 }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.on
+    }
+
+    /// The half that has the focus, if one has.
+    pub fn focus(&self) -> Option<usize>
+        ensures { result ≡ (specs.state self.now).focus }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.buttons.focus()
+    }
+
+    /// Puts the switch to a place, or away. The focus stays on its half, and goes with a switch that is put away.
+    /// Memory: two nodes.
+    pub fn place(&mut self, area: Option<Rect>)
+        ensures { specs.state self.new ≡ specs.placed (specs.state self.old) area }
+    {
+        let had = self.buttons.focus();
+        self.buttons = halves(area);
+        self.area = area;
+        if let Some(at) = had {
+            let (_, steps) = self.buttons.focus_on(at);
+            steps.forget();
+        }
+    }
+
+    /// Turns the switch to a half, for one that knows better than the last click. It says whether it was on the other.
+    /// Memory: none.
+    pub fn set(&mut self, on: usize) -> bool
+        requires two { on < 2 }
+        ensures { specs.state self.new ≡ record (specs.state self.old) { on = on } }
+        ensures { result ≡ true → (specs.state self.old).on ≡ on → ⊥ }
+        ensures { result ≡ false → (specs.state self.old).on ≡ on }
+    {
+        let turned = self.on != on;
+        self.on = on;
+        turned
+    }
+
+    /// The half that holds a point.
+    pub fn half(&self, x: i32, y: i32) -> Option<usize>
+        ensures { result ≡ specs.half (specs.state self.now).area x y }
+        ensures two { (i : ℕ) → result ≡ Some i → i < 2 }
+        ensures shown { (i : ℕ) → result ≡ Some i → (specs.state self.now).area ≡ None → ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return None };
+        let middle = point(at.x.saturating_add(at.width / 2));
+        let right = point(at.x.saturating_add(at.width));
+        let bottom = point(at.y.saturating_add(at.height));
+        if y < point(at.y) || y >= bottom || x < point(at.x) || x >= right {
+            None
+        } else if x < middle {
+            Some(0)
+        } else {
+            Some(1)
+        }
+    }
+
+    /// A click. On a half it gives that half the focus and turns the switch to it. Elsewhere it changes nothing.
+    /// Memory: none.
+    pub fn click(&mut self, x: i32, y: i32) -> (Answer, Steps)
+        ensures value { specs.state self.new ≡ specs.clicked (specs.state self.old) x y }
+        ensures turned { result.0.turned ≡ true → (specs.state self.new).on ≡ (specs.state self.old).on → ⊥ }
+        ensures kept { result.0.turned ≡ false → (specs.state self.new).on ≡ (specs.state self.old).on }
+        ensures no_redraw { result.0.redraw ≡ false → specs.state self.new ≡ specs.state self.old }
+        ensures redraw_needed { result.0.redraw ≡ true → specs.state self.new ≡ specs.state self.old → ⊥ }
+        ensures fast { result.1 ≤ 2 }
+    {
+        let Some(half) = self.half(x, y) else {
+            return (Answer { turned: false, redraw: false }, Steps::none());
+        };
+        let had = self.buttons.focus();
+        let (_, steps) = self.buttons.focus_on(half);
+        let moved = match had {
+            Some(at) => at != half,
+            None => true,
+        };
+        let turned = self.set(half);
+        (Answer { turned, redraw: turned || moved }, steps)
+    }
+
+    /// Enter: the half with the focus turns the switch to it.
+    /// Memory: none.
+    pub fn press(&mut self) -> Answer
+        ensures value { specs.state self.new ≡ specs.pressed (specs.state self.old) }
+        ensures turned { result.turned ≡ true → (specs.state self.new).on ≡ (specs.state self.old).on → ⊥ }
+        ensures kept { result.turned ≡ false → (specs.state self.new).on ≡ (specs.state self.old).on }
+        ensures { result.redraw ≡ result.turned }
+    {
+        let Some(half) = self.buttons.focus() else {
+            return Answer { turned: false, redraw: false };
+        };
+        let turned = self.set(half);
+        Answer { turned, redraw: turned }
+    }
+
+    /// Tab, or with `back` Shift+Tab: the focus goes from half to half, and past the last one or before the first one the
+    /// switch gives it up. It says whether something changed.
+    /// Memory: none.
+    pub fn step(&mut self, back: bool) -> (bool, Steps)
+        ensures value { specs.state self.new ≡ specs.stepped (specs.state self.old) back }
+        ensures no_redraw { result.0 ≡ false → specs.state self.new ≡ specs.state self.old }
+        ensures redraw_needed { result.0 ≡ true → specs.state self.new ≡ specs.state self.old → ⊥ }
+        ensures fast { result.1 ≤ 4 }
+    {
+        self.buttons.step(back)
+    }
+
+    /// Takes the focus away, for one that goes to another part. It says whether a half had it.
+    /// Memory: none.
+    pub fn blur(&mut self) -> bool
+        ensures value { specs.state self.new ≡ record (specs.state self.old) { focus = None } }
+        ensures { result ≡ false → specs.state self.new ≡ specs.state self.old }
+        ensures { result ≡ true → specs.state self.new ≡ specs.state self.old → ⊥ }
+    {
+        self.buttons.blur()
+    }
+
+    /// Draws one half: with a ring if it has the focus, filled by whether it is on, and its label.
+    /// Memory: room for three more commands and for the label.
+    fn draw_half(&self, half: usize, area: Rect, label: &[u8], out: &mut Picture) -> Steps
+        requires two { half < 2 }
+        requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + length label.now ≤ out.old.texts.capacity }
+        ensures commands {
+            out.new.commands.items ≡ out.old.commands.items
+              ++ specs.half_commands area (specs.is_on (specs.state self.now) half) (specs.is_focused (specs.state self.now) half)
+                   (length out.old.texts.items) (length out.new.texts.items)
+        }
+        ensures texts { out.new.texts.items ≡ out.old.texts.items ++ label.now }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures fast { result ≡ length label.now }
+        spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        let is_on = self.on == half;
+        fill_half(area, is_on, is_at(self.buttons.focus(), half), out);
+        let start = out.texts.len();
+        let steps = out.say(label);
+        out.write(indented(area, area.height / 2), letters(is_on), start);
+        steps
+    }
+
+    /// Draws both halves with their labels, and nothing if the switch isn't shown.
+    /// Memory: room for six more commands and for the labels.
+    pub fn draw(&self, first: &[u8], second: &[u8], out: &mut Picture) -> Steps
+        requires commands { length out.old.commands.items + 6 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + length first.now + length second.now ≤ out.old.texts.capacity }
+        ensures commands {
+            out.new.commands.items ≡ out.old.commands.items
+              ++ specs.commands (specs.state self.now) (length out.old.texts.items) (length first.now) (length second.now)
+        }
+        ensures texts {
+            out.new.texts.items ≡ out.old.texts.items ++ specs.texts (specs.state self.now).area first.now second.now
+        }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures fast { result ≤ length first.now + length second.now }
+        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return Steps::none() };
+        let mut steps = self.draw_half(0, left_half(at), first, out);
+        let second = self.draw_half(1, right_half(at), second, out);
+        steps.add(second);
+        steps
+    }
+}
+
+fn is_at(focus: Option<usize>, half: usize) -> bool
+    ensures { result ≡ specs.has focus half }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match focus {
+        Some(at) => at == half,
+        None => false,
+    }
+}
+
+/// The letters of a label, by whether its half is on.
+fn letters(is_on: bool) -> Style
+    ensures { result ≡ specs.style is_on }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if is_on { Style::Caption } else { Style::Hint }
+}
+
+/// Fills a half: with its ring first if it has the focus.
+/// Memory: room for two more commands.
+fn fill_half(area: Rect, is_on: bool, is_focused: bool, out: &mut Picture)
+    requires { length out.old.commands.items + 2 ≤ out.old.commands.capacity }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.fills area is_on is_focused }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let colour = if is_on { ON } else { OFF };
+    if is_focused {
+        out.fill(area, MARKED, MARKED);
+        out.fill(shrunk(area, area.height / 11 + 1), colour, colour);
+    } else {
+        out.fill(area, colour, colour);
+    }
+}
+
+/// The left half of a place.
+pub fn left_half(at: Rect) -> Rect
+    ensures { result ≡ specs.left_half at }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    Rect { x: at.x, y: at.y, width: at.width / 2, height: at.height }
+}
+
+/// The right half. Together they are the whole place.
+pub fn right_half(at: Rect) -> Rect
+    ensures { result ≡ specs.right_half at }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    Rect { x: at.x.saturating_add(at.width / 2), y: at.y, width: at.width - at.width / 2, height: at.height }
+}
+
+/// A place without a rim of `by` points, if it is larger than the rim.
+fn shrunk(at: Rect, by: u32) -> Rect
+    ensures { result ≡ specs.shrunk at by }
+    ensures { specs.Inside at result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let width = if by <= at.width / 2 { at.width - by * 2 } else { 0 };
+    let height = if by <= at.height / 2 { at.height - by * 2 } else { 0 };
+    let x = if by <= at.width / 2 { at.x.saturating_add(by) } else { at.x };
+    let y = if by <= at.height / 2 { at.y.saturating_add(by) } else { at.y };
+    Rect { x, y, width, height }
+}
+
+/// A place without its left `by` points, if it has more than those.
+fn indented(at: Rect, by: u32) -> Rect
+    ensures { result ≡ specs.indented at by }
+    ensures { specs.Inside at result }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let width = if by <= at.width { at.width - by } else { 0 };
+    let x = if by <= at.width { at.x.saturating_add(by) } else { at.x };
+    Rect { x, y: at.y, width, height: at.height }
+}

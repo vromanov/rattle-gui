@@ -1,0 +1,167 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.draw.types use Command
+from Rattle.layout.types use Rect
+from Rattle.scene.specs use Active
+from Rattle.scene.types use Node
+from Rattle.switch.crate.needs use fill_half-returns-clause-commands-goal,
+  impl-Switch-draw_half-returns-clause-commands-goal,
+  impl-Switch-draw-returns-else-area-clause-commands-goal, impl-Switch-draw-returns-else-area-clause-texts-goal,
+  impl-Switch-draw-returns-clause-commands-goal, impl-Switch-draw-returns-clause-texts-goal,
+  impl-Switch-step-returns-goal
+from Rattle.switch.specs use colour, commands, fills, half_commands, halves, next, state, stepped, texts
+from native.List use length-append
+from std.Bool use Bool, false, true
+from native.List use get_elem?
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+two : (new middle old : List Command) (first second : Command) → middle ≡ old ++ [ first ] → new ≡ middle ++ [ second ]
+  → new ≡ old ++ [ first, second ]
+two new middle old first second one next = next ∙ ap (λ list. list ++ [ second ]) one ∙ append_assoc old [ first ] [ second ]
+
+pub fill_half-returns-clause-commands {𝓁} : fill_half-returns-clause-commands-goal {𝓁}
+fill_half-returns-clause-commands known =
+  let area = known.args.area in
+  let old = known.args.out.old.commands.items in
+  let is_colour : known.if-is_on.colour ≡ colour known.args.is_on = elim known.if-is_on.branch [
+    | inl way ↦ way.colour-is ∙ sym (ap colour way.if-is_on.is)
+    | inr way ↦ way.colour-is ∙ sym (ap colour way.if-is_on.is)
+  ] in
+  elim known.if-is_focused.branch [
+    | inl way ↦
+      let both = two _ _ old _ _ way.fill.ensures.value.0 way.fill-then-is_focused.ensures.value.0 in
+      grind only (both, is_colour, way.shrunk.ensures.value, way.if-is_focused.is, fills)
+    | inr way ↦
+      let one = way.fill-else-is_focused.ensures.value.0 in
+      grind only (one, is_colour, way.if-is_focused.is, fills)
+  ]
+
+then_one : (new said filled old fills : List Command) (last : Command) → filled ≡ old ++ fills → said ≡ filled
+  → new ≡ said ++ [ last ] → new ≡ old ++ (fills ++ [ last ])
+then_one new said filled old fills last first second third =
+  third ∙ ap (λ list. list ++ [ last ]) (second ∙ first) ∙ append_assoc old fills [ last ]
+
+pub impl-Switch-draw_half-returns-clause-commands {𝓁} : impl-Switch-draw_half-returns-clause-commands-goal {𝓁}
+impl-Switch-draw_half-returns-clause-commands known =
+  let all = then_one _ _ _ known.args.out.old.commands.items _ _ known.fill_half.ensures.commands known.say-steps.ensures.value.0
+    known.write.ensures.value.0 in
+  grind only (all, known.is_on.is, known.is_at.ensures.value, known.focus.ensures.value, known.indented.ensures.value,
+    known.letters.ensures.value, known.len-start.ensures.value, known.fill_half.ensures.texts, known.say-steps.ensures.value.1,
+    known.write.ensures.value.1, half_commands)
+
+pub impl-Switch-draw-returns-else-area-clause-commands {𝓁} : impl-Switch-draw-returns-else-area-clause-commands-goal {𝓁}
+impl-Switch-draw-returns-else-area-clause-commands known =
+  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.commands.items, commands)
+
+pub impl-Switch-draw-returns-else-area-clause-texts {𝓁} : impl-Switch-draw-returns-else-area-clause-texts-goal {𝓁}
+impl-Switch-draw-returns-else-area-clause-texts known =
+  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.texts.items, texts)
+
+pub impl-Switch-draw-returns-clause-texts {𝓁} : impl-Switch-draw-returns-clause-texts-goal {𝓁}
+impl-Switch-draw-returns-clause-texts known =
+  let one = known.draw_half-steps.ensures.texts in
+  let two_ = known.draw_half-second.ensures.texts in
+  let all = two_ ∙ ap (λ list. list ++ known.args.second.now) one
+    ∙ append_assoc known.args.out.old.texts.items known.args.first.now known.args.second.now in
+  grind only (all, known.in-Some.is, texts)
+
+pub impl-Switch-draw-returns-clause-commands {𝓁} : impl-Switch-draw-returns-clause-commands-goal {𝓁}
+impl-Switch-draw-returns-clause-commands known =
+  grind only (known.draw_half-steps.ensures.commands, known.draw_half-second.ensures.commands, append_assoc, known.in-Some.is,
+    known.draw_half-steps.ensures.texts, known.draw_half-second.ensures.texts,
+    known.left_half.ensures.value, known.right_half.ensures.value, length-append, commands)
+
+-- Both halves of a switch that is shown can have the focus: they are outermost, visible and enabled.
+reachable : (at : Rect) (i : ℕ) → i < 2 → Active (halves (some at)) i
+reachable at zero _ =
+  ((_, refl, refl, λ i outer (before, _) _. absurd (omega before)), (_, refl, refl))
+reachable at (suc zero) _ =
+  ((_, refl, refl, λ i outer (before, _) at_i.
+    let first : i ≡ 0 = omega before in
+    let same = sym (ap (get_elem? (halves (some at))) first) ∙ at_i in
+    grind only (same)), (_, refl, refl))
+reachable at (suc (suc i)) low = absurd (omega low)
+
+-- A switch that isn't shown has nothing that can have the focus.
+unreachable : (i : ℕ) → Active (halves none) i → ⊥
+unreachable zero ((node, at_i, visible, _), _) = grind only (at_i, visible)
+unreachable (suc zero) ((node, at_i, visible, _), _) = grind only (at_i, visible)
+unreachable (suc (suc i)) ((node, at_i, _, _), _) = grind only (at_i)
+
+-- Where `window` puts the focus on the two halves of a switch that is shown.
+moved : (nodes : List Node) → ((j : ℕ) → j < 2 → Active nodes j) → ((j : ℕ) → Active nodes j → j < 2)
+      → (back : Bool) (old new : Option ℕ)
+      → ((j : ℕ) → old ≡ some j → Active nodes j) → ((i : ℕ) → new ≡ some i → Active nodes i)
+      → ((i j : ℕ) → back ≡ false → old ≡ none → new ≡ some i → Active nodes j → i ≤ j)
+      → ((at i : ℕ) → back ≡ false → old ≡ some at → new ≡ some i → at < i)
+      → ((at j : ℕ) → back ≡ false → old ≡ some at → new ≡ none → at < j → Active nodes j → ⊥)
+      → ((i j : ℕ) → back ≡ true → old ≡ none → new ≡ some i → Active nodes j → j ≤ i)
+      → ((at i : ℕ) → back ≡ true → old ≡ some at → new ≡ some i → i < at)
+      → ((at j : ℕ) → back ≡ true → old ≡ some at → new ≡ none → j < at → Active nodes j → ⊥)
+      → ((j : ℕ) → old ≡ none → new ≡ none → Active nodes j → ⊥)
+      → new ≡ next back old
+moved nodes on few false none none was lands first later past_end last previous before_start empty =
+  absurd (empty 0 refl refl (on 0 omega))
+moved nodes on few false none (some i) was lands first later past_end last previous before_start empty =
+  let low : i ≡ 0 = omega (first i 0 refl refl refl (on 0 omega)) in grind only (low, next)
+moved nodes on few true none none was lands first later past_end last previous before_start empty =
+  absurd (empty 0 refl refl (on 0 omega))
+moved nodes on few true none (some i) was lands first later past_end last previous before_start empty =
+  let low : i ≡ 1 = omega (last i 1 refl refl refl (on 1 omega), few i (lands i refl)) in grind only (low, next)
+moved nodes on few false (some at) none was lands first later past_end last previous before_start empty =
+  let inside = few at (was at refl) in
+  let cases : (at ≡ 0) ⊎ (at ≡ 1) = omega inside in
+  elim cases [
+    | inl zero_ ↦ absurd (past_end at 1 refl refl refl (omega zero_) (on 1 omega))
+    | inr one ↦ grind only (one, next)
+  ]
+moved nodes on few false (some at) (some i) was lands first later past_end last previous before_start empty =
+  let here : (at ≡ 0) × (i ≡ 1) = omega (later at i refl refl refl, few i (lands i refl), few at (was at refl)) in
+  grind only (here.0, here.1, next)
+moved nodes on few true (some at) none was lands first later past_end last previous before_start empty =
+  let inside = few at (was at refl) in
+  let cases : (at ≡ 0) ⊎ (at ≡ 1) = omega inside in
+  elim cases [
+    | inl zero_ ↦ grind only (zero_, next)
+    | inr one ↦ absurd (before_start at 0 refl refl refl (omega one) (on 0 omega))
+  ]
+moved nodes on few true (some at) (some i) was lands first later past_end last previous before_start empty =
+  let here : (at ≡ 1) × (i ≡ 0) = omega (previous at i refl refl refl, few at (was at refl)) in
+  grind only (here.0, here.1, next)
+
+-- The same for a switch wherever it stands: one that isn't shown has no focus.
+focused : (area : Option Rect) (nodes : List Node) → nodes ≡ halves area → (back : Bool) (old new : Option ℕ)
+      → ((j : ℕ) → old ≡ some j → Active nodes j) → ((i : ℕ) → new ≡ some i → Active nodes i)
+      → ((i j : ℕ) → back ≡ false → old ≡ none → new ≡ some i → Active nodes j → i ≤ j)
+      → ((at i : ℕ) → back ≡ false → old ≡ some at → new ≡ some i → at < i)
+      → ((at j : ℕ) → back ≡ false → old ≡ some at → new ≡ none → at < j → Active nodes j → ⊥)
+      → ((i j : ℕ) → back ≡ true → old ≡ none → new ≡ some i → Active nodes j → j ≤ i)
+      → ((at i : ℕ) → back ≡ true → old ≡ some at → new ≡ some i → i < at)
+      → ((at j : ℕ) → back ≡ true → old ≡ some at → new ≡ none → j < at → Active nodes j → ⊥)
+      → ((j : ℕ) → old ≡ none → new ≡ none → Active nodes j → ⊥)
+      → new ≡ elim area [ | none ↦ none | some _ ↦ next back old ]
+focused none nodes listed back old none was lands first later past_end last previous before_start empty = refl
+focused none nodes listed back old (some i) was lands first later past_end last previous before_start empty =
+  absurd (unreachable i (subst (λ list. Active list i) listed (lands i refl)))
+focused (some at) nodes listed back old new was lands first later past_end last previous before_start empty =
+  moved nodes
+    (λ j low. subst (λ list. Active list j) (sym listed) (reachable at j low))
+    (λ j active. at_bound (halves (some at)) j (subst (λ list. Active list j) listed active).0.1)
+    back old new was lands first later past_end last previous before_start empty
+
+pub impl-Switch-step-returns {𝓁} : impl-Switch-step-returns-goal {𝓁}
+impl-Switch-step-returns known =
+  let p = known.step.ensures in
+  let focus_is = focused known.args.self.old.area known.args.self.old.buttons.elements.nodes
+    known.ranges.self-invariant.halves known.args.back known.args.self.old.buttons.focus known.borrow-step.new.focus
+    (λ j was. known.ranges.self-buttons-invariant.focused j was) p.lands p.first p.next p.past_end p.last p.previous
+    p.before_start p.none in
+  grind only (focus_is, known.end-self, state, stepped)
