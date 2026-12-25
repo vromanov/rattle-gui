@@ -1,7 +1,21 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+pub mod Zooming
+
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.animation.types use Animation
+from Rattle.engine.crate.needs use impl-Driver-step-returns-clause-one_way-goal, impl-Driver-step-returns-clause-passed-goal
+from Rattle.engine.crate.proofs.Zooming use div_up, grows
+from Rattle.engine.specs use Follows, Holds, OneWay, grown, Redrawn, after_answer, before_answer, effect_of, ends_after, finished,
+  fresh, is_ends_if_changed, is_new, is_some, is_zoom, less_motion, motion, palette_after, runs, scene_of, shown, ticked, timer_of,
+  value, zoom_after
+from Rattle.engine.types use All, Animate, Area, Colours, Effect, Ends, EndsIfChanged, Free, Keep, Less, Mark, Moves, Nothing,
+  Passes, Redraw, Scene, Start, Steps as Passing, Stop, Take, Timer, Zoom
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
 from Rattle.buffer.contracts use FrameList-read-Hidden
 from Rattle.engine.crate.needs use impl-Driver-feed-loop-input-preserved-goal, impl-Driver-feed-returns-clause-fast-goal
 from Rattle.engine.specs use Answered, Fed, Spent
@@ -48,3 +62,413 @@ impl-Driver-feed-returns-clause-fast generics known =
       (sym is_end) (sym known.end-program, refl) in
   subst (λ n. Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound known.args.inputs known.args.program.old known.args.program.new n)
     omega (known.loop-input.invariant.3 known.args.program.new 0 nothing)
+
+same_motion : (a b : Animation) → a.passed ≡ b.passed → a.lasts ≡ b.lasts → a.reduced ≡ b.reduced → a ≡ b
+same_motion a b p l r = ap (λ x. motion x a.lasts a.reduced) p ∙ ap (λ x. motion b.passed x a.reduced) l
+  ∙ ap (λ x. motion b.passed b.lasts x) r
+
+fresh_is : (m : Animation) (reduced : Bool) (lasts : ℕ) → (reduced ≡ true → m.passed ≡ lasts) → (reduced ≡ false → m.passed ≡ 0)
+  → m.reduced ≡ reduced → m.lasts ≡ lasts → m ≡ fresh reduced lasts
+fresh_is m true lasts on off r l = same_motion m (fresh true lasts) (on refl) l r
+fresh_is m false lasts on off r l = same_motion m (fresh false lasts) (off refl) l r
+
+ticked_is : (ms : ℕ) (old new : Animation) (reduced : Bool) → old.reduced ≡ reduced → (old.reduced ≡ true → new ≡ old)
+  → (old.reduced ≡ false → (new.passed ≡ min old.lasts (old.passed + ms)) × (new.reduced ≡ false)) → new.lasts ≡ old.lasts
+  → new ≡ ticked ms old
+ticked_is ms old new true is_on still passes same =
+  still is_on ∙ sym (ap (λ on. cond on old (motion (min old.lasts (old.passed + ms)) old.lasts false)) is_on)
+ticked_is ms old new false is_off still passes same =
+  let (passed, off) = passes is_off in
+  same_motion new (motion (min old.lasts (old.passed + ms)) old.lasts false) passed same off
+    ∙ sym (ap (λ on. cond on old (motion (min old.lasts (old.passed + ms)) old.lasts false)) is_off)
+
+both : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+both a b one other = ap (λ x. x && b) one ∙ other
+
+not_both : (a b : Bool) → (a ≡ false) ⊎ (b ≡ false) → (a && b) ≡ false
+not_both a b (inl is_no) = ap (λ x. x && b) is_no
+not_both false b (inr is_no) = refl
+not_both true b (inr is_no) = is_no
+
+either : (a b : Bool) → (a ≡ true) ⊎ (b ≡ true) → (a || b) ≡ true
+either a b (inl is_yes) = ap (λ x. x || b) is_yes
+either true b (inr is_yes) = refl
+either false b (inr is_yes) = is_yes
+
+neither : (a b : Bool) → a ≡ false → b ≡ false → (a || b) ≡ false
+neither a b one other = ap (λ x. x || b) one ∙ other
+
+one_way : (zoom : Zoom) (a b : ℕ) → a ≤ b → OneWay zoom a b
+one_way zoom a b later =
+  ( (λ opens.
+      let is_a : shown zoom a ≡ grown zoom.tile zoom.area a = ap (λ o. grown zoom.tile zoom.area (cond o a (1000 - a))) opens in
+      let is_b : shown zoom b ≡ grown zoom.tile zoom.area b = ap (λ o. grown zoom.tile zoom.area (cond o b (1000 - b))) opens in
+      subst (λ r. Holds r (shown zoom a)) (sym is_b) (subst (λ r. Holds (grown zoom.tile zoom.area b) r) (sym is_a)
+        (grows zoom.tile zoom.area a b later)))
+  , (λ closes.
+      let is_a : shown zoom a ≡ grown zoom.tile zoom.area (1000 - a) = ap (λ o. grown zoom.tile zoom.area (cond o a (1000 - a))) closes in
+      let is_b : shown zoom b ≡ grown zoom.tile zoom.area (1000 - b) = ap (λ o. grown zoom.tile zoom.area (cond o b (1000 - b))) closes in
+      subst (λ r. Holds r (shown zoom b)) (sym is_a) (subst (λ r. Holds (grown zoom.tile zoom.area (1000 - a)) r) (sym is_b)
+        (grows zoom.tile zoom.area (1000 - b) (1000 - a) (omega later))))
+  )
+
+-- A zoom runs on only if no new one started, and then time only moved its animation on.
+pub impl-Driver-step-returns-clause-one_way {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄
+  → ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄ → impl-Driver-step-returns-clause-one_way-goal {𝓁}
+impl-Driver-step-returns-clause-one_way generics known = λ z was now kept.
+  let m0 = known.args.self.old.motion in
+  let entered : (m0.passed ≤ known.match-effect.motion.passed) × (known.match-effect.motion.lasts ≡ m0.lasts) =
+    elim known.match-effect.branch [
+      | inl way ↦
+        let u = way.update-motion.ensures in
+        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) (u.never_back (λ bad. grind only bad))
+        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length )
+      | inr (inl way) ↦
+        let u = way.update-motion-in-Steps.ensures in
+        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) (u.never_back (λ bad. grind only bad))
+        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length )
+      | inr (inr (inl way)) ↦
+        let u = way.update-motion-in-Less.ensures in
+        let later : m0.passed ≤ way.update-motion-in-Less.result.passed = elim way.if-less.branch [
+          | inl on ↦ u.never_back (λ bad. grind only (on.event-is, bad))
+          | inr off ↦ omega (u.reduced_off off.event-is).0
+        ] in
+        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) later
+        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length )
+      | inr (inr (inr (inl way))) ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) omega, ap (λ m. m.lasts) way.motion-is)
+      | inr (inr (inr (inr (inl way)))) ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) omega, ap (λ m. m.lasts) way.motion-is)
+      | inr (inr (inr (inr (inr way)))) ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) omega, ap (λ m. m.lasts) way.motion-is)
+    ] in
+  let m2 = known.after-if-is_stale.motion in
+  let settled : (m0.passed ≤ m2.passed) × (m2.lasts ≡ m0.lasts) =
+    elim known.after-if-is_stale.branch [
+      | inl way ↦
+        let u = way.update-motion-then-is_over.ensures in
+        let later : known.match-effect.motion.passed ≤ way.update-motion-then-is_over.result.passed =
+          u.never_back (λ bad. grind only bad) in
+        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) (omega (entered.0, later))
+        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length ∙ entered.1 )
+      | inr way ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) entered.0, ap (λ m. m.lasts) way.motion-is ∙ entered.1)
+    ] in
+  let zoom_is : known.match-animate.zoom ≡ some z = sym (ap (λ d. d.zoom) known.end-self) ∙ now in
+  let motion_is : known.args.self.new.motion ≡ known.match-animate.motion = ap (λ d. d.motion) known.end-self in
+  let goal : (known.match-animate.motion.passed ≡ m2.passed) × (known.match-animate.motion.lasts ≡ m2.lasts) =
+    elim known.match-animate.branch [
+      | inl way ↦ (ap (λ m. m.passed) way.motion-is, ap (λ m. m.lasts) way.motion-is)
+      | inr (inl way) ↦ absurd (grind only (sym way.zoom-is, zoom_is))
+      | inr (inr way) ↦ absurd (elim way.if-is_running-in-Moves.branch [
+          | inl run ↦ elim known.if-is_taken.branch [
+              | inl taken ↦ grind only (taken.scene-is, kept)
+              | inr not ↦ grind only (not.if-is_taken.is, way.is_taken-is, run.is_taken-is)
+            ]
+          | inr stopped ↦ grind only (sym stopped.zoom-is, sym way.zoom-is, zoom_is)
+        ])
+    ] in
+  let lasting = known.ranges.self-invariant.lasting in
+  let later : value m0 ≤ value known.args.self.new.motion =
+    let same : known.args.self.new.motion.lasts ≡ m0.lasts = ap (λ m. m.lasts) motion_is ∙ goal.1 ∙ settled.1 in
+    let further : m0.passed ≤ known.args.self.new.motion.passed =
+      omega (ap (λ m. m.passed) motion_is, goal.0, settled.0) in
+    let up : m0.passed * 1000 / m0.lasts ≤ known.args.self.new.motion.passed * 1000 / m0.lasts =
+      div_up _ _ m0.lasts (omega lasting.0) (omega further) in
+    subst (λ l. value m0 ≤ known.args.self.new.motion.passed * 1000 / l) (sym same) up in
+  one_way z (value m0) (value known.args.self.new.motion) later
+
+-- Each branch of `step` gives what the specification says about that part.
+pub impl-Driver-step-returns-clause-passed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄
+  → ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄ → impl-Driver-step-returns-clause-passed-goal {𝓁}
+impl-Driver-step-returns-clause-passed generics known =
+  let input = known.args.input in
+  let effect = effect_of input in
+  let m0 = known.args.self.old.motion in
+  let p0 = known.args.self.old.palette in
+  let answer = known.update-answer.result.0 in
+  let seen : known.effect_of-effect.result ≡ effect = known.effect_of-effect.ensures.value in
+  -- The animation and the colours when the program gets the input.
+  let entered : (known.match-effect.motion ≡ before_answer effect m0) × (known.match-effect.self-palette ≡ palette_after effect p0) =
+    elim known.match-effect.branch [
+      | inl way ↦
+        let u = way.update-motion.ensures in
+        let is : effect ≡ Ends = sym seen ∙ way.in-Ends.is in
+        let done : way.update-motion.result ≡ finished m0 =
+          same_motion _ _ (u.user_finishes refl).0 u.same_length (u.user_finishes refl).1 in
+        ( subst (λ e. known.match-effect.motion ≡ before_answer e m0) (sym is) (way.motion-is ∙ done)
+        , subst (λ e. known.match-effect.self-palette ≡ palette_after e p0) (sym is) way.self-palette-is )
+      | inr (inl way) ↦
+        let u = way.update-motion-in-Steps.ensures in
+        let ms = way.in-Steps.field-0 in
+        let is : effect ≡ Passing ms = sym seen ∙ way.in-Steps.is in
+        let done : way.update-motion-in-Steps.result ≡ ticked ms m0 =
+          ticked_is ms m0 _ m0.reduced refl (λ on. u.time_stands_still ms refl on) (λ off. u.time_passes ms refl off) u.same_length in
+        ( subst (λ e. known.match-effect.motion ≡ before_answer e m0) (sym is) (way.motion-is ∙ done)
+        , subst (λ e. known.match-effect.self-palette ≡ palette_after e p0) (sym is) way.self-palette-is )
+      | inr (inr (inl way)) ↦
+        let u = way.update-motion-in-Less.ensures in
+        let less = way.in-Less.field-0 in
+        let is : effect ≡ Less less = sym seen ∙ way.in-Less.is in
+        let done : way.update-motion-in-Less.result ≡ less_motion less m0 = elim way.if-less.branch [
+          | inl on ↦
+            let full = u.reduced_on on.event-is in
+            same_motion way.update-motion-in-Less.result (motion m0.lasts m0.lasts true) full.0 u.same_length full.1
+              ∙ sym (ap (λ b. less_motion b m0) on.if-less.is)
+          | inr off ↦
+            let kept = u.reduced_off off.event-is in
+            same_motion way.update-motion-in-Less.result (motion m0.passed m0.lasts false) kept.0 u.same_length kept.1
+              ∙ sym (ap (λ b. less_motion b m0) off.if-less.is)
+        ] in
+        ( subst (λ e. known.match-effect.motion ≡ before_answer e m0) (sym is) (way.motion-is ∙ done)
+        , subst (λ e. known.match-effect.self-palette ≡ palette_after e p0) (sym is) way.self-palette-is )
+      | inr (inr (inr (inl way))) ↦
+        let is : effect ≡ Colours way.in-Colours.field-0 = sym seen ∙ way.in-Colours.is in
+        ( subst (λ e. known.match-effect.motion ≡ before_answer e m0) (sym is) way.motion-is
+        , subst (λ e. known.match-effect.self-palette ≡ palette_after e p0) (sym is) way.self-palette-is )
+      | inr (inr (inr (inr (inl way)))) ↦
+        let is : effect ≡ EndsIfChanged = sym seen ∙ way.in-EndsIfChanged.is in
+        ( subst (λ e. known.match-effect.motion ≡ before_answer e m0) (sym is) way.motion-is
+        , subst (λ e. known.match-effect.self-palette ≡ palette_after e p0) (sym is) way.self-palette-is )
+      | inr (inr (inr (inr (inr way)))) ↦
+        let is : effect ≡ Passes = sym seen ∙ way.in-Passes.is in
+        ( subst (λ e. known.match-effect.motion ≡ before_answer e m0) (sym is) way.motion-is
+        , subst (λ e. known.match-effect.self-palette ≡ palette_after e p0) (sym is) way.self-palette-is )
+    ] in
+  let m1 = before_answer effect m0 in
+  let changed = is_some answer.redraw in
+  let was = is_some known.args.self.old.zoom in
+  let looks = known.is_new_look.result in
+  let changed_is : known.after-match-redraw.is_changed ≡ changed = elim known.after-match-redraw.branch [
+    | inl way ↦ way.is_changed-is ∙ sym (ap (λ r. is_some r) way.in-Some-redraw.is)
+    | inr way ↦ way.is_changed-is ∙ sym (ap (λ r. is_some r) way.in-None-redraw.is)
+  ] in
+  let was_is : known.after-match-zoom.was_zooming ≡ was = elim known.after-match-zoom.branch [
+    | inl way ↦ way.was_zooming-is ∙ sym (ap (λ z. is_some z) way.in-Some.is)
+    | inr way ↦ way.was_zooming-is ∙ sym (ap (λ z. is_some z) way.in-None.is)
+  ] in
+  let stale_is : known.after-if-was_zooming.is_stale ≡ (was && (changed || looks)) = elim known.after-if-was_zooming.branch [
+    | inl way ↦
+      let is_was : was ≡ true = sym was_is ∙ way.if-was_zooming.is in
+      let one_of : (changed ≡ true) ⊎ (looks ≡ true) = elim way.after-if-is_changed.branch [
+        | inl c ↦ inl (sym changed_is ∙ c.if-is_changed.is)
+        | inr c ↦ inr c.if-is_new_look.is
+      ] in
+      way.is_stale-is ∙ sym (both was (changed || looks) is_was (either changed looks one_of))
+    | inr way ↦
+      let not_so : (was && (changed || looks)) ≡ false = not_both was (changed || looks) (elim way.not-then-was_zooming.branch [
+        | inl w ↦ inl (sym was_is ∙ w.if-was_zooming.is)
+        | inr w ↦ inr (neither changed looks (sym changed_is ∙ w.if-is_changed.is) w.if-is_new_look.is)
+      ]) in
+      way.is_stale-is ∙ sym not_so
+  ] in
+  let over_is : known.after-match-effect.is_over ≡ (is_ends_if_changed effect && changed) = elim known.after-match-effect.branch [
+    | inl way ↦
+      let is : effect ≡ EndsIfChanged = sym seen ∙ way.in-EndsIfChanged-effect.is in
+      way.is_over-is ∙ changed_is ∙ sym (ap (λ e. is_ends_if_changed e && changed) is)
+    | inr way ↦
+      let no : is_ends_if_changed effect ≡ false = elim way.in_default.is [
+        | inl w ↦ ap (λ e. is_ends_if_changed e) (sym seen ∙ w.is)
+        | inr (inl w) ↦ ap (λ e. is_ends_if_changed e) (sym seen ∙ w.is)
+        | inr (inr (inl w)) ↦ ap (λ e. is_ends_if_changed e) (sym seen ∙ w.is)
+        | inr (inr (inr (inl w))) ↦ ap (λ e. is_ends_if_changed e) (sym seen ∙ w.is)
+        | inr (inr (inr (inr w))) ↦ ap (λ e. is_ends_if_changed e) (sym seen ∙ w.is)
+      ] in
+      way.is_over-is ∙ sym (not_both (is_ends_if_changed effect) changed (inl no))
+  ] in
+  -- The animation when the program has answered.
+  let m2 = ends_after effect changed looks was m1 in
+  let ends = (was && (changed || looks)) || (is_ends_if_changed effect && changed) in
+  let settled : known.after-if-is_stale.motion ≡ m2 = elim known.after-if-is_stale.branch [
+    | inl way ↦
+      let u = way.update-motion-then-is_over.ensures in
+      let done : way.update-motion-then-is_over.result ≡ finished known.match-effect.motion =
+        same_motion _ _ (u.user_finishes refl).0 u.same_length (u.user_finishes refl).1 in
+      let so : ends ≡ true = either (was && (changed || looks)) (is_ends_if_changed effect && changed) (elim way.after-if-is_stale-2.branch [
+        | inl w ↦ inl (sym stale_is ∙ w.if-is_stale.is)
+        | inr w ↦ inr (sym over_is ∙ w.if-is_over.is)
+      ]) in
+      way.motion-is ∙ done ∙ ap finished entered.0 ∙ sym (ap (λ e. cond e (finished m1) m1) so)
+    | inr way ↦
+      let so : ends ≡ false = neither (was && (changed || looks)) (is_ends_if_changed effect && changed)
+        (sym stale_is ∙ way.if-is_stale.is) (sym over_is ∙ way.if-is_over.is) in
+      way.motion-is ∙ entered.0 ∙ sym (ap (λ e. cond e (finished m1) m1) so)
+  ] in
+  let old_zoom = known.args.self.old.zoom in
+  let ran : known.is_running.result ≡ runs m2 = known.is_running.ensures.value ∙ ap (λ m. runs m) settled in
+  let carried : known.if-is_running.zoom ≡ cond (runs m2) old_zoom none = elim known.if-is_running.branch [
+    | inl way ↦ way.zoom-is ∙ sym (ap (λ b. cond b old_zoom none) (sym ran ∙ way.if-is_running.is))
+    | inr way ↦ way.zoom-is ∙ sym (ap (λ b. cond b old_zoom none) (sym ran ∙ way.if-is_running.is))
+  ] in
+  -- What the answer makes of them.
+  let animate = answer.animate in
+  let after : (known.match-animate.motion ≡ after_answer animate m2)
+      × (known.match-animate.zoom ≡ zoom_after animate old_zoom m2)
+      × (known.match-animate.is_new ≡ is_new animate)
+      × (known.match-animate.is_taken ≡ (is_zoom animate && is_some known.match-animate.zoom)) =
+    elim known.match-animate.branch [
+      | inl way ↦
+        let is : animate ≡ Animate.Nothing = way.in-Nothing.is in
+        ( subst (λ a. known.match-animate.motion ≡ after_answer a m2) (sym is) (way.motion-is ∙ settled)
+        , subst (λ a. known.match-animate.zoom ≡ zoom_after a old_zoom m2) (sym is) (way.zoom-is ∙ carried)
+        , way.is_new-is ∙ sym (ap (λ a. is_new a) is)
+        , way.is_taken-is ∙ sym (ap (λ a. is_zoom a && is_some known.match-animate.zoom) is) )
+      | inr (inl way) ↦
+        let is : animate ≡ Mark = way.in-Mark.is in
+        let u = way.new-motion.ensures in
+        let fresh_one : way.new-motion.result ≡ fresh m2.reduced 300 =
+          let same : known.after-if-is_stale.motion.reduced ≡ m2.reduced = ap (λ m. m.reduced) settled in
+          fresh_is way.new-motion.result m2.reduced 300 (λ on. u.less (same ∙ on)) (λ off. u.normal (same ∙ off))
+            (u.kept.0 ∙ same) u.kept.1 in
+        ( subst (λ a. known.match-animate.motion ≡ after_answer a m2) (sym is) (way.motion-is ∙ fresh_one)
+        , subst (λ a. known.match-animate.zoom ≡ zoom_after a old_zoom m2) (sym is) way.zoom-is
+        , way.is_new-is ∙ sym (ap (λ a. is_new a) is)
+        , way.is_taken-is ∙ sym (ap (λ a. is_zoom a && is_some known.match-animate.zoom) is) )
+      | inr (inr way) ↦
+        let next = way.in-Moves.field-0 in
+        let is : animate ≡ Moves next = way.in-Moves.is in
+        let u = way.new-motion-in-Moves.ensures in
+        let same : known.after-if-is_stale.motion.reduced ≡ m2.reduced = ap (λ m. m.reduced) settled in
+        let fresh_one : way.new-motion-in-Moves.result ≡ fresh m2.reduced 200 =
+          fresh_is way.new-motion-in-Moves.result m2.reduced 200 (λ on. u.less (same ∙ on)) (λ off. u.normal (same ∙ off))
+            (u.kept.0 ∙ same) u.kept.1 in
+        let moves : way.is_running-in-Moves.result ≡ runs (fresh m2.reduced 200) =
+          way.is_running-in-Moves.ensures.value ∙ ap (λ m. runs m) fresh_one in
+        let zoomed : (way.if-is_running-in-Moves.zoom ≡ cond (runs (fresh m2.reduced 200)) (some next) none)
+            × (way.if-is_running-in-Moves.is_taken ≡ (is_some way.if-is_running-in-Moves.zoom)) =
+          elim way.if-is_running-in-Moves.branch [
+            | inl w ↦
+              ( w.zoom-is ∙ sym (ap (λ b. cond b (some next) none) (sym moves ∙ w.if-is_running-in-Moves.is))
+              , w.is_taken-is ∙ sym (ap (λ z. is_some z) w.zoom-is) )
+            | inr w ↦
+              ( w.zoom-is ∙ sym (ap (λ b. cond b (some next) none) (sym moves ∙ w.if-is_running-in-Moves.is))
+              , w.is_taken-is ∙ sym (ap (λ z. is_some z) w.zoom-is) )
+          ] in
+        ( subst (λ a. known.match-animate.motion ≡ after_answer a m2) (sym is) (way.motion-is ∙ fresh_one)
+        , subst (λ a. known.match-animate.zoom ≡ zoom_after a old_zoom m2) (sym is) (way.zoom-is ∙ zoomed.0)
+        , way.is_new-is ∙ sym (ap (λ a. is_new a) is)
+        , way.is_taken-is ∙ zoomed.1 ∙ ap (λ z. is_some z) (sym way.zoom-is)
+            ∙ sym (ap (λ a. is_zoom a && is_some known.match-animate.zoom) is) )
+    ] in
+  let m3 = known.match-animate.motion in
+  let z3 = known.match-animate.zoom in
+  let zooming_is : known.after-match-zoom-2.is_zooming ≡ is_some z3 = elim known.after-match-zoom-2.branch [
+    | inl way ↦ way.is_zooming-is ∙ sym (ap (λ z. is_some z) way.in-Some-zoom.is)
+    | inr way ↦ way.is_zooming-is ∙ sym (ap (λ z. is_some z) way.in-None-zoom.is)
+  ] in
+  let timed : known.if-is_running-2.timer ≡ timer_of (runs m0) (runs m3) (is_new animate) =
+    let now_is : known.is_running-2.result ≡ runs m3 = known.is_running-2.ensures.value in
+    elim known.if-is_running-2.branch [
+      | inl way ↦
+        let now : runs m3 ≡ true = sym now_is ∙ way.if-is_running-2.is in
+        let started : known.if-is_running-2.timer ≡ cond (cond (is_new animate) true (cond (runs m0) false true)) Timer.Start Timer.Keep =
+          elim way.after-if-is_new.branch [
+            | inl w ↦
+              let yes : cond (is_new animate) true (cond (runs m0) false true) ≡ true = elim w.after-if-is_new-then-is_running.branch [
+                | inl n ↦ ap (λ b. cond b true (cond (runs m0) false true)) (sym after.2 ∙ n.if-is_new.is)
+                | inr n ↦
+                  let before : runs m0 ≡ false = sym n.is_running-else-is_new.ensures.value ∙ n.if-not-is_running.is in
+                  ap (λ b. cond b true (cond (runs m0) false true)) (sym after.2 ∙ n.if-is_new.is) ∙ ap (λ b. cond b false true) before
+              ] in
+              way.timer-is ∙ w.timer-is ∙ sym (ap (λ b. cond b Timer.Start Timer.Keep) yes)
+            | inr w ↦
+              let before : runs m0 ≡ true = sym w.is_running-else-is_new.ensures.value ∙ w.if-not-is_running.is in
+              let no : cond (is_new animate) true (cond (runs m0) false true) ≡ false =
+                ap (λ b. cond b true (cond (runs m0) false true)) (sym after.2 ∙ w.if-is_new.is) ∙ ap (λ b. cond b false true) before in
+              way.timer-is ∙ w.timer-is ∙ sym (ap (λ b. cond b Timer.Start Timer.Keep) no)
+          ] in
+        started ∙ sym (ap (λ b. cond b (cond (cond (is_new animate) true (cond (runs m0) false true)) Timer.Start Timer.Keep)
+          (cond (runs m0) Timer.Stop Timer.Keep)) now)
+      | inr way ↦
+        let now : runs m3 ≡ false = sym now_is ∙ way.if-is_running-2.is in
+        let stopped : known.if-is_running-2.timer ≡ cond (runs m0) Timer.Stop Timer.Keep =
+          elim way.if-is_running-else-is_running.branch [
+            | inl w ↦
+              let ran_before : runs m0 ≡ true = sym way.is_running-else-is_running.ensures.value ∙ w.if-is_running-else-is_running.is in
+              way.timer-is ∙ w.timer-is ∙ sym (ap (λ b. cond b Timer.Stop Timer.Keep) ran_before)
+            | inr w ↦
+              let ran_before : runs m0 ≡ false = sym way.is_running-else-is_running.ensures.value ∙ w.if-is_running-else-is_running.is in
+              way.timer-is ∙ w.timer-is ∙ sym (ap (λ b. cond b Timer.Stop Timer.Keep) ran_before)
+          ] in
+        stopped ∙ sym (ap (λ b. cond b (cond (cond (is_new animate) true (cond (runs m0) false true)) Timer.Start Timer.Keep)
+          (cond (runs m0) Timer.Stop Timer.Keep)) now)
+    ] in
+  let taken = is_zoom animate && is_some z3 in
+  let scened : known.if-is_taken.scene ≡ scene_of taken was (is_some z3) = elim known.if-is_taken.branch [
+    | inl way ↦
+      let yes : taken ≡ true = sym after.3 ∙ way.if-is_taken.is in
+      way.scene-is ∙ sym (ap (λ t. cond t Take (cond (was && cond (is_some z3) false true) Free Scene.Keep)) yes)
+    | inr way ↦
+      let no : taken ≡ false = sym after.3 ∙ way.if-is_taken.is in
+      let rest : way.after-if-was_zooming-else-is_taken.scene ≡ cond (was && cond (is_some z3) false true) Free Scene.Keep =
+        elim way.after-if-was_zooming-else-is_taken.branch [
+          | inl w ↦
+            let is_was : was ≡ true = sym was_is ∙ w.if-was_zooming-else-is_taken.is in
+            let gone : cond (is_some z3) false true ≡ true = ap (λ b. cond b false true) (sym zooming_is ∙ w.if-not-is_zooming.is) in
+            w.scene-is ∙ sym (ap (λ b. cond b Free Scene.Keep) (both was (cond (is_some z3) false true) is_was gone))
+          | inr w ↦
+            let so : (was && cond (is_some z3) false true) ≡ false = not_both was (cond (is_some z3) false true)
+              (elim w.not-then-was_zooming-else-is_taken.branch [
+                | inl n ↦ inl (sym was_is ∙ n.if-was_zooming-else-is_taken.is)
+                | inr n ↦ inr (ap (λ b. cond b false true) (sym zooming_is ∙ n.if-not-is_zooming.is))
+              ]) in
+            w.scene-is ∙ sym (ap (λ b. cond b Free Scene.Keep) so)
+        ] in
+      way.scene-is ∙ rest ∙ sym (ap (λ t. cond t Take (cond (was && cond (is_some z3) false true) Free Scene.Keep)) no)
+  ] in
+  let new_palette = known.match-effect.self-palette in
+  let looks_true : looks ≡ true → new_palette ≡ p0 → ⊥ = λ yes same.
+    let no : known.is_same_palette.result ≡ false = grind only (known.is_new_look.is, yes) in
+    known.is_same_palette.ensures.different no same in
+  let looks_false : looks ≡ false → new_palette ≡ p0 = λ no.
+    let yes : known.is_same_palette.result ≡ true = grind only (known.is_new_look.is, no) in
+    known.is_same_palette.ensures.same yes in
+  let drawn : Redrawn answer.redraw known.args.self.old known.args.self.new known.match-redraw-2.redraw =
+    let z_new : known.args.self.new.zoom ≡ z3 = ap (λ d. d.zoom) known.end-self in
+    let motion_new : known.args.self.new.motion ≡ m3 = ap (λ d. d.motion) known.end-self in
+    let palette_new : known.args.self.new.palette ≡ new_palette = ap (λ d. d.palette) known.end-self in
+    let either_zooms = is_some known.args.self.old.zoom || is_some known.args.self.new.zoom in
+    elim known.match-redraw-2.branch [
+      | inl way ↦
+        let area = way.in-Some-redraw-2.field-0 in
+        let is : answer.redraw ≡ some area = way.in-Some-redraw-2.is in
+        let whole : known.match-redraw-2.redraw ≡ cond either_zooms All (Area area) = elim way.after-if-was_zooming-in-Some.branch [
+          | inl w ↦
+            let yes : either_zooms ≡ true = either was (is_some known.args.self.new.zoom) (elim w.after-if-was_zooming-in-Some-2.branch [
+              | inl n ↦ inl (sym was_is ∙ n.if-was_zooming-in-Some.is)
+              | inr n ↦ inr (ap (λ z. is_some z) z_new ∙ sym zooming_is ∙ n.if-is_zooming.is)
+            ]) in
+            way.redraw-is ∙ w.redraw-is ∙ sym (ap (λ b. cond b All (Area area)) yes)
+          | inr w ↦
+            let no : either_zooms ≡ false = neither was (is_some known.args.self.new.zoom) (sym was_is ∙ w.if-was_zooming-in-Some.is)
+              (ap (λ z. is_some z) z_new ∙ sym zooming_is ∙ w.if-is_zooming.is) in
+            way.redraw-is ∙ w.redraw-is ∙ sym (ap (λ b. cond b All (Area area)) no)
+        ] in
+        subst (λ r. Redrawn r known.args.self.old known.args.self.new known.match-redraw-2.redraw) (sym is) whole
+      | inr way ↦
+        let is : answer.redraw ≡ none = way.in-None-redraw-2.is in
+        let new_value : way.value.result ≡ value known.args.self.new.motion =
+          way.value.ensures.share ∙ sym (ap (λ m. value m) motion_new) in
+        let old_value : way.value-in-None.result ≡ value m0 = way.value-in-None.ensures.share in
+        let said : Redrawn none known.args.self.old known.args.self.new known.match-redraw-2.redraw =
+          elim way.after-if-value-value.branch [
+            | inl w ↦ inr ( way.redraw-is ∙ w.redraw-is, λ same_value same_palette. elim w.after-if-value-value-in-None.branch [
+                | inl n ↦ n.if-value-value.is (new_value ∙ same_value ∙ sym old_value)
+                | inr n ↦ n.is_same_palette-else-value-value.ensures.different n.if-not-is_same_palette.is (sym palette_new ∙ same_palette)
+              ])
+            | inr w ↦ inl ( way.redraw-is ∙ w.redraw-is, sym new_value ∙ w.if-value-value.is ∙ old_value
+              , palette_new ∙ w.is_same_palette-else-value-value.ensures.same w.if-not-is_same_palette.is )
+          ] in
+        subst (λ r. Redrawn r known.args.self.old known.args.self.new known.match-redraw-2.redraw) (sym is) said
+    ] in
+  let end_motion : known.args.self.new.motion ≡ m3 = ap (λ d. d.motion) known.end-self in
+  let end_zoom : known.args.self.new.zoom ≡ z3 = ap (λ d. d.zoom) known.end-self in
+  let end_palette : known.args.self.new.palette ≡ new_palette = ap (λ d. d.palette) known.end-self in
+  let follows : Follows input answer known.args.self.old known.args.self.new
+      (record { redraw = known.match-redraw-2.redraw; timer = known.if-is_running-2.timer; scene = known.if-is_taken.scene; }) =
+    ( looks
+    , (λ yes same. looks_true yes (sym end_palette ∙ same))
+    , (λ no. end_palette ∙ looks_false no)
+    , end_motion ∙ after.0
+    , end_zoom ∙ after.1
+    , end_palette ∙ entered.1
+    , timed ∙ sym (ap (λ m. timer_of (runs m0) (runs m) (is_new animate)) end_motion)
+    , scened ∙ sym (ap (λ z. scene_of (is_zoom animate && is_some z) was (is_some z)) end_zoom)
+    , drawn ) in
+  (answer, known.update-answer.ensures.passed, follows)

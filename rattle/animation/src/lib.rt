@@ -1,22 +1,22 @@
 #![targets("x86_64-linux")]
 #![total]
 
-//! A small animation state machine. The edge supplies events, and the pure code supplies the next value.
+//! How far an animation is by the clock. The edge says how much time has passed, and the pure code says where the animation stands.
+//! A slow frame makes it coarser, never longer: the place comes from the time, not from the number of steps.
 
-/// The value of an animation, from 0 to 1000.
+/// An animation of `lasts` milliseconds, of which `passed` are over.
 #[derive(Clone, Copy)]
 pub struct Animation {
-    pub value: u32,
-    pub step: u32,
+    pub passed: u32,
+    pub lasts: u32,
     pub reduced: bool,
-    pub active: bool,
 }
 
 /// What the edge can send to the animation.
 #[derive(Clone, Copy)]
 pub enum Event {
-    /// One timer step.
-    Tick,
+    /// So many milliseconds have passed.
+    Passed(u32),
     /// A new user event interrupts the animation.
     User,
     /// The system asks for less motion.
@@ -25,74 +25,75 @@ pub enum Event {
     ReducedOff,
 }
 
+/// The longest animation, in milliseconds.
+pub const LONGEST: u32 = 10_000;
+/// The value of an animation that is over.
 pub const FULL: u32 = 1000;
-const STEP: u32 = 100;
 
-/// Makes an animation. Reduced motion starts at the final value and never runs.
-pub fn new(reduced: bool) -> Animation
-    ensures reduced { reduced ≡ true → (result.value ≡ 1000) × (result.active ≡ false) }
-    ensures normal { reduced ≡ false → (result.value ≡ 0) × (result.active ≡ true) }
-    ensures keeps_reduced { result.reduced ≡ reduced }
-    ensures fixed_step { result.step ≡ 100 }
-    ensures valid { result.value ≤ 1000 }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+/// Makes an animation of `lasts` milliseconds. With reduced motion it starts at its end.
+/// Steps: constant.
+pub fn new(reduced: bool, lasts: u32) -> Animation
+    requires { (1 ≤ lasts) × (lasts ≤ 10000) }
+    ensures less { reduced ≡ true → result.passed ≡ lasts }
+    ensures normal { reduced ≡ false → result.passed ≡ 0 }
+    ensures kept { (result.reduced ≡ reduced) × (result.lasts ≡ lasts) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
-    if reduced {
-        Animation { value: FULL, step: STEP, reduced: true, active: false }
-    } else {
-        Animation { value: 0, step: STEP, reduced: false, active: true }
-    }
+    Animation { passed: if reduced { lasts } else { 0 }, lasts, reduced }
 }
 
-/// Does one event. A user event finishes the current animation, and reduced motion finishes it at once.
+/// Does one event. Time moves the animation on, a user event finishes it, and reduced motion finishes it at once.
+/// Steps: constant.
 pub fn update(state: Animation, event: Event) -> Animation
-    requires { state.value ≤ 1000 }
-    requires { state.step ≡ 100 }
-    ensures valid { result.value ≤ 1000 }
-    ensures fixed_step { result.step ≡ 100 }
-    ensures tick_stopped { event ≡ types.Event.Tick → state.active ≡ false → result ≡ state }
-    ensures tick_reduced { event ≡ types.Event.Tick → state.reduced ≡ true → result ≡ state }
-    ensures tick_advances {
-        event ≡ types.Event.Tick → state.active ≡ true → state.reduced ≡ false → state.value < 900
-          → (result.value ≡ state.value + 100) × (result.active ≡ true) × (result.reduced ≡ false)
+    requires { (1 ≤ state.lasts) × (state.lasts ≤ 10000) }
+    requires { state.passed ≤ state.lasts }
+    ensures valid { result.passed ≤ result.lasts }
+    ensures same_length { result.lasts ≡ state.lasts }
+    ensures never_back { (event ≡ types.Event.ReducedOff → ⊥) → state.passed ≤ result.passed }
+    ensures time_stands_still { (ms : ℕ) → event ≡ types.Event.Passed ms → state.reduced ≡ true → result ≡ state }
+    ensures time_passes {
+        (ms : ℕ) → event ≡ types.Event.Passed ms → state.reduced ≡ false
+          → (result.passed ≡ min state.lasts (state.passed + ms)) × (result.reduced ≡ false)
     }
-    ensures tick_finishes {
-        event ≡ types.Event.Tick → state.active ≡ true → state.reduced ≡ false → 900 ≤ state.value
-          → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ false)
-    }
-    ensures user_finishes {
-        event ≡ types.Event.User → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ state.reduced)
-    }
-    ensures reduced_on {
-        event ≡ types.Event.ReducedOn → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ true)
-    }
-    ensures reduced_off {
-        event ≡ types.Event.ReducedOff → (result.value ≡ state.value) × (result.active ≡ state.active) × (result.reduced ≡ false)
-    }
+    ensures user_finishes { event ≡ types.Event.User → (result.passed ≡ state.lasts) × (result.reduced ≡ state.reduced) }
+    ensures reduced_on { event ≡ types.Event.ReducedOn → (result.passed ≡ state.lasts) × (result.reduced ≡ true) }
+    ensures reduced_off { event ≡ types.Event.ReducedOff → (result.passed ≡ state.passed) × (result.reduced ≡ false) }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     match event {
-        Event::Tick => {
-            if !state.active || state.reduced {
+        Event::Passed(ms) => {
+            if state.reduced {
                 return state;
             }
-            let next = state.value + 100;
-            if next >= 1000 {
-                Animation { value: FULL, step: state.step, reduced: state.reduced, active: false }
-            } else {
-                Animation { value: next, step: state.step, reduced: state.reduced, active: true }
-            }
+            let left = state.lasts - state.passed;
+            let passed = if ms < left { state.passed + ms } else { state.lasts };
+            Animation { passed, lasts: state.lasts, reduced: false }
         }
-        Event::User => Animation { value: FULL, step: state.step, reduced: state.reduced, active: false },
-        Event::ReducedOn => Animation { value: FULL, step: state.step, reduced: true, active: false },
-        Event::ReducedOff => Animation { value: state.value, step: state.step, reduced: false, active: state.active },
+        Event::User => Animation { passed: state.lasts, lasts: state.lasts, reduced: state.reduced },
+        Event::ReducedOn => Animation { passed: state.lasts, lasts: state.lasts, reduced: true },
+        Event::ReducedOff => Animation { passed: state.passed, lasts: state.lasts, reduced: false },
     }
 }
 
-/// The value that the renderer uses for this state.
-pub fn view(state: Animation) -> u32
-    ensures { result ≡ state.value }
+/// Where the animation stands, from 0 to 1000: the share of its time that has passed.
+/// Steps: constant.
+pub fn value(state: Animation) -> u32
+    requires { (1 ≤ state.lasts) × (state.lasts ≤ 10000) }
+    requires { state.passed ≤ state.lasts }
+    ensures share { result ≡ state.passed * 1000 / state.lasts }
+    ensures bounded { result ≤ 1000 }
+    ensures over { state.passed ≡ state.lasts → result ≡ 1000 }
+    ensures not_over { state.passed < state.lasts → result < 1000 }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
-    state.value
+    state.passed * FULL / state.lasts
+}
+
+/// Whether time still moves the animation.
+/// Steps: constant.
+pub fn is_running(state: Animation) -> bool
+    ensures { result ≡ ltb state.passed state.lasts }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    state.passed < state.lasts
 }
