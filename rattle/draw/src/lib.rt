@@ -5,6 +5,7 @@
 //! about what is drawn. A renderer draws the commands one after the other.
 
 use buffer::FrameList;
+use steps::Steps;
 use layout::Rect;
 
 ghost { from Rattle.buffer.specs use frame_items };
@@ -142,69 +143,68 @@ impl Picture {
     }
 
     /// Adds words to the texts.
-    /// Steps: one for each byte.
     /// Memory: a unit for each byte.
-    pub fn say(&mut self, words: &[u8])
+    pub fn say(&mut self, words: &[u8]) -> Steps
         requires room { length self.old.texts.items + length words.now ≤ self.old.texts.capacity }
         ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ words.now) }
         ensures capacity {
             (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
         }
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length words.now }
+        ensures fast { result ≡ length words.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        words::push_ascii(&mut self.texts, words).forget();
+        words::push_ascii(&mut self.texts, words)
     }
 
     /// Adds a number to the texts.
-    /// Steps: one for each digit.
     /// Memory: a unit for each digit.
-    pub fn say_number(&mut self, number: u64)
+    pub fn say_number(&mut self, number: u64) -> Steps
         requires room { length self.old.texts.items + 20 ≤ self.old.texts.capacity }
         ensures { (self.new.commands.items ≡ self.old.commands.items) × AddsNumber number self.old.texts.items self.new.texts.items }
         ensures capacity {
             (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
         }
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 20 }
+        ensures fast { result + 2 * length self.old.texts.items ≡ 2 * length self.new.texts.items }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        words::push_number(&mut self.texts, number).forget();
+        words::push_number(&mut self.texts, number)
     }
 
     /// Adds a size to the texts.
-    /// Steps: those of `words::push_size`.
     /// Memory: that of `words::push_size`.
-    pub fn say_size(&mut self, bytes: u64)
+    pub fn say_size(&mut self, bytes: u64) -> Steps
         requires room { length self.old.texts.items + 26 ≤ self.old.texts.capacity }
         ensures { (self.new.commands.items ≡ self.old.commands.items) × AddsSize bytes self.old.texts.items self.new.texts.items }
         ensures capacity {
             (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
         }
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 26 }
+        ensures fast { result ≤ 23 }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        words::push_size(&mut self.texts, bytes).forget();
+        words::push_size(&mut self.texts, bytes)
     }
 
     /// Adds units of UTF-16, such as a name, to the texts.
-    /// Steps: one for each unit.
     /// Memory: a unit for each unit.
-    pub fn say_units(&mut self, units: &[u16])
+    pub fn say_units(&mut self, units: &[u16]) -> Steps
         requires room { length self.old.texts.items + length units.now ≤ self.old.texts.capacity }
         ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ units.now) }
         ensures capacity {
             (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
         }
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length units.now }
+        ensures fast { result ≡ length units.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        self.texts.extend_from_slice(units).forget();
+        self.texts.extend_from_slice(units)
     }
 
     /// Adds what stands in the working room from `from` on to the texts.
-    /// Steps: one for each unit.
     /// Memory: a unit for each unit.
-    pub fn say_room(&mut self, from: usize)
+    pub fn say_room(&mut self, from: usize) -> Steps
         requires { from ≤ 32768 }
         requires room { length self.old.texts.items + (32768 - from) ≤ self.old.texts.capacity }
         ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ from_on from self.old.room) }
@@ -212,9 +212,10 @@ impl Picture {
         ensures capacity {
             (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
         }
+        ensures fast { result ≡ 32768 - from }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        self.texts.extend_from_slice(&self.room[from..]).forget();
+        self.texts.extend_from_slice(&self.room[from..])
     }
 }
 

@@ -115,3 +115,9 @@ name = "invert_loses_high_byte"
 meaning = "inversion changes the high byte of a colour"
 old = "    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216"
 new = "    low + middle * 256 + high * 65536"
+
+[[bug]]
+name = "number_made_twice"
+meaning = "the picture is right, but the number is also written into a list of its own first"
+old = "words::push_number(&mut self.texts, number)"
+new = "let mut other = FrameList::new(0u16, 20);\n        let wasted = words::push_number(&mut other, number);\n        let mut steps = words::push_number(&mut self.texts, number);\n        steps.add(wasted);\n        steps"
