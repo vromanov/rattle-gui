@@ -113,3 +113,9 @@ name = "draws_beyond"
 meaning = "an old command after the last new one is cleared"
 old = "        count\n    }"
 new = "        if count < out.len() && count > 0 {\n            out[count] = out[0];\n        }\n        count\n    }"
+
+[[bug]]
+name = "no_children"
+meaning = "no element can hold another one"
+old = "        let count = self.nodes.len();\n        if count == 0 {"
+new = "        if node.depth > 0 {\n            return false;\n        }\n        let count = self.nodes.len();\n        if count == 0 {"

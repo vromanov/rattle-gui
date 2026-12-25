@@ -1,7 +1,7 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.scene.types use Area, Command, Node
 from RattleIntegers.Integer use ℤ, ◌<ℤ◌, ◌≤ℤ◌
-from native.List use get_elem?
+from native.List use get_elem?, length
 from std.Bool use Bool, false, true
 from std.List use List
 from std.Logic use ◌⊎◌
@@ -80,3 +80,8 @@ DrawnSoFar nodes focus i count out =
   × ((k l : ℕ) (one other : Command) → k < l → l < count → get_elem? out k ≡ some one → get_elem? out l ≡ some other
      → one.index < other.index)
   × ((j : ℕ) → j < i → Seen nodes j → (k : ℕ) × (it : Command) × (k < count) × (get_elem? out k ≡ some it) × (it.index ≡ j))
+
+-- A node that no element could hold: the first one must be outermost, and each other one at most one deeper than the last.
+abbrev pub Orphan : List Node → Node → Type 0
+Orphan nodes node = ((length nodes ≡ 0) × (0 < node.depth))
+  ⊎ ((last : Node) × (get_elem? nodes (length nodes - 1) ≡ some last) × (last.depth + 1 < node.depth))

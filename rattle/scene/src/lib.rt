@@ -89,7 +89,7 @@ impl Scene {
     pub fn add(&mut self, node: Node) -> bool
         ensures added { result ≡ true → self.new.nodes ≡ self.old.nodes ++ [ node ] }
         ensures refused { result ≡ false → self.new ≡ self.old }
-        ensures only_orphans { result ≡ false → 0 < node.depth }
+        ensures only_orphans { result ≡ false → specs.Orphan self.old.nodes node }
     {
         let count = self.nodes.len();
         if count == 0 {
