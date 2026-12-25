@@ -1,0 +1,31 @@
+-- A rectangle that has more of its way behind it holds the one that has less of it.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.engine.specs use Holds, grown, lowered, raised
+from Rattle.layout.types use Rect
+from native.Nat use div-mul-le_self, le-div_iff_mul-le, mul-le-mul_left
+from std.Path use ◌≡◌
+
+pub div_up : (a b k : ℕ) → 0 < k → a ≤ b → a / k ≤ b / k
+div_up a b k some_k less = (le-div_iff_mul-le some_k).1 (omega (div-mul-le_self a k, less))
+
+lowered_down : (from to a b : ℕ) → a ≤ b → lowered from to b ≤ lowered from to a
+lowered_down from to a b less =
+  let more : (from - to) * a / 1000 ≤ (from - to) * b / 1000 = div_up _ _ 1000 omega (mul-le-mul_left (from - to) less) in
+  omega more
+
+raised_up : (from to a b : ℕ) → a ≤ b → raised from to a ≤ raised from to b
+raised_up from to a b less =
+  let more : (to - from) * a / 1000 ≤ (to - from) * b / 1000 = div_up _ _ 1000 omega (mul-le-mul_left (to - from) less) in
+  omega more
+
+pub grows : (tile area : Rect) (a b : ℕ) → a ≤ b → Holds (grown tile area b) (grown tile area a)
+grows tile area a b less =
+  let left = lowered_down tile.x area.x a b less in
+  let top = lowered_down tile.y area.y a b less in
+  let right = raised_up (tile.x + tile.width) (area.x + area.width) a b less in
+  let bottom = raised_up (tile.y + tile.height) (area.y + area.height) a b less in
+  let low_a : lowered tile.x area.x a ≤ raised (tile.x + tile.width) (area.x + area.width) a = omega in
+  let low_b : lowered tile.x area.x b ≤ raised (tile.x + tile.width) (area.x + area.width) b = omega in
+  let high_a : lowered tile.y area.y a ≤ raised (tile.y + tile.height) (area.y + area.height) a = omega in
+  let high_b : lowered tile.y area.y b ≤ raised (tile.y + tile.height) (area.y + area.height) b = omega in
+  (left, omega (right, low_a, low_b), top, omega (bottom, high_a, high_b))

@@ -212,6 +212,12 @@ pub struct Screen {
     delete_object: Function,
     delete_dc: Function,
     copy: Function,
+    blend_copy: Function,
+    get_dc: Function,
+    release_dc: Function,
+    counter: Function,
+    /// How many steps the counter makes in a second.
+    frequency: u64,
     brush_colour: Function,
     text_colour: Function,
     back_mode: Function,
@@ -227,6 +233,7 @@ impl Screen {
         let user = Library::load("user32.dll").unwrap();
         let gdi = Library::load("gdi32.dll").unwrap();
         let kernel = Library::load("kernel32.dll").unwrap();
+        let images = Library::load("msimg32.dll").unwrap();
         let (class, title) = (wide("DiskMap"), wide(title));
         unsafe {
             if let Some(aware) = user.function("SetProcessDpiAwarenessContext") {
@@ -251,6 +258,8 @@ impl Screen {
                 None => 96,
             };
             user.get("ShowWindow").call(&[window, 5]);
+            let mut frequency: u64 = 0;
+            kernel.get("QueryPerformanceFrequency").call(&[&mut frequency as *mut u64 as usize]);
             Some(Screen {
                 get_message: user.get("GetMessageW"),
                 translate_message: user.get("TranslateMessage"),
@@ -274,6 +283,11 @@ impl Screen {
                 delete_object: gdi.get("DeleteObject"),
                 delete_dc: gdi.get("DeleteDC"),
                 copy: gdi.get("BitBlt"),
+                blend_copy: images.get("AlphaBlend"),
+                get_dc: user.get("GetDC"),
+                release_dc: user.get("ReleaseDC"),
+                counter: kernel.get("QueryPerformanceCounter"),
+                frequency,
                 brush_colour: gdi.get("SetDCBrushColor"),
                 text_colour: gdi.get("SetTextColor"),
                 back_mode: gdi.get("SetBkMode"),
@@ -409,9 +423,21 @@ impl Screen {
     }
 
     pub fn canvas(&self, paint: &Paint, width: u32, height: u32, font: &Font) -> Canvas {
+        self.canvas_like(paint.dc, width, height, font)
+    }
+
+    /// A canvas outside of a paint.
+    pub fn window_canvas(&self, width: u32, height: u32, font: &Font) -> Canvas {
+        let window = unsafe { self.get_dc.call(&[self.window]) };
+        let canvas = self.canvas_like(window, width, height, font);
+        unsafe { self.release_dc.call(&[self.window, window]) };
+        canvas
+    }
+
+    fn canvas_like(&self, screen: usize, width: u32, height: u32, font: &Font) -> Canvas {
         unsafe {
-            let dc = self.create_dc.call(&[paint.dc]);
-            let bitmap = self.create_bitmap.call(&[paint.dc, width as usize, height as usize]);
+            let dc = self.create_dc.call(&[screen]);
+            let bitmap = self.create_bitmap.call(&[screen, width as usize, height as usize]);
             let old_bitmap = self.select.call(&[dc, bitmap]);
             let old_font = self.select.call(&[dc, font.handle]);
             self.back_mode.call(&[dc, 1]);
@@ -422,6 +448,38 @@ impl Screen {
     /// Shows the canvas in the window.
     pub fn show(&self, paint: &Paint, canvas: &Canvas, width: u32, height: u32) {
         unsafe { self.copy.call(&[paint.dc, 0, 0, width as usize, height as usize, canvas.dc, 0, 0, 0x00cc0020]) };
+    }
+
+    /// Copies `[left, top, right, bottom]` of one canvas to the same place of another.
+    pub fn copy_area(&self, onto: &Canvas, area: &[u32; 4], from: &Canvas) {
+        let [left, top, right, bottom] = *area;
+        unsafe {
+            self.copy.call(&[
+                onto.dc, left as usize, top as usize, (right - left) as usize, (bottom - top) as usize, from.dc, left as usize,
+                top as usize, 0x00cc0020,
+            ]);
+        }
+    }
+
+    /// Mixes `source` of one canvas, stretched to fill it, into `into` of another: `alpha` of 255 parts of each colour
+    /// are those of `from`, and the rest stay what `onto` had. Both rectangles are `[left, top, right, bottom]`.
+    pub fn blend(&self, onto: &Canvas, into: &[u32; 4], from: &Canvas, source: &[u32; 4], alpha: u32) {
+        // BLENDFUNCTION, four bytes that go by value: AC_SRC_OVER, no flags, this much for every pixel, and no alpha of
+        // the pixel's own.
+        let function = (alpha.min(255) as usize) << 16;
+        unsafe {
+            self.blend_copy.call(&[
+                onto.dc, into[0] as usize, into[1] as usize, (into[2] - into[0]) as usize, (into[3] - into[1]) as usize, from.dc,
+                source[0] as usize, source[1] as usize, (source[2] - source[0]) as usize, (source[3] - source[1]) as usize, function,
+            ]);
+        }
+    }
+
+    /// The milliseconds of a clock that only goes on.
+    pub fn milliseconds(&self) -> u64 {
+        let mut counted: u64 = 0;
+        unsafe { self.counter.call(&[&mut counted as *mut u64 as usize]) };
+        (counted as u128 * 1000 / self.frequency.max(1) as u128) as u64
     }
 
     pub fn give_back_canvas(&self, canvas: Canvas) {

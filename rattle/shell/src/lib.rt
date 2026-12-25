@@ -6,9 +6,13 @@
 
 use draw::{colour, fill_colour, font_pixels, look_of, palette, Command, Palette, Picture, Theme};
 use engine::messages::{class_of, dpi_of, input_of, Class, FRAME_TIMER};
-use engine::{frame, Driver, Input, Orders, Program, Redraw, Timer, FRAME_EACH, NEWS_EACH};
+use engine::{frame, Driver, Input, Moving, Orders, Program, Redraw, Scene, Timer, FRAME_EACH, NEWS_EACH};
 use layout::Rect;
-use lent::{Font, Screen};
+use lent::{Canvas, Font, Screen};
+
+/// The two pictures of a zoom: what the window showed before it, and the new one once it is drawn. Each is a bitmap as large as
+/// the window, with 4 bytes for each pixel. A canvas has no `Drop`, so a picture that isn't given back doesn't compile.
+type Scenes = Option<(Canvas, Option<Canvas>)>;
 
 fn corners(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.x + area.width, area.y + area.height]
@@ -24,7 +28,57 @@ fn sized<N: Drop>(screen: &Screen, dpi: u32) -> Input<N> {
     Input::Sized { width, height, dpi }
 }
 
-fn obey(screen: &Screen, orders: Orders) {
+/// Draws what the program's view put into the picture onto a canvas.
+fn draw(screen: &Screen, canvas: &Canvas, driver: &Driver, picture: &Picture, large: &Font, small: &Font) {
+    let texts = picture.texts.as_slice();
+    let (colours, strength) = (driver.palette(), driver.strength());
+    for &command in picture.commands.as_slice() {
+        match command {
+            Command::Fill { area, colour: fill, unmarked } => {
+                screen.fill(canvas, &corners(area), fill_colour(colours, fill, unmarked, strength));
+            }
+            Command::Write { area, style, from, to } => {
+                let written = look_of(style);
+                let font = if written.is_large { large } else { small };
+                screen.write(canvas, &corners(area), &texts[from..to], font, colour(colours, written.colour), written.place);
+            }
+        }
+    }
+}
+
+/// Gives back the pictures of a zoom.
+fn forget(screen: &Screen, scenes: Scenes) {
+    if let Some((before, after)) = scenes {
+        screen.give_back_canvas(before);
+        if let Some(after) = after {
+            screen.give_back_canvas(after);
+        }
+    }
+}
+
+/// Keeps what the window shows now. The picture is still that one: nothing was painted since the input.
+fn take(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, small: &Font) -> Scenes {
+    let (width, height) = screen.size();
+    let before = screen.window_canvas(width, height, large);
+    draw(screen, &before, driver, picture, large, small);
+    Some((before, None))
+}
+
+/// Does what the driver asks for, and gives the pictures that are kept then. `since` is the clock at the last step.
+fn obey(
+    screen: &Screen, driver: &Driver, orders: Orders, picture: &Picture, large: &Font, small: &Font, scenes: Scenes, since: &mut u64,
+) -> Scenes {
+    let scenes = match orders.scene {
+        Scene::Keep => scenes,
+        Scene::Take => {
+            forget(screen, scenes);
+            take(screen, driver, picture, large, small)
+        }
+        Scene::Free => {
+            forget(screen, scenes);
+            None
+        }
+    };
     match orders.redraw {
         Redraw::Nothing => {}
         Redraw::Area(area) => screen.repaint_area(corners(area)),
@@ -32,33 +86,54 @@ fn obey(screen: &Screen, orders: Orders) {
     }
     match orders.timer {
         Timer::Keep => {}
-        Timer::Start => screen.start_timer_at(FRAME_TIMER, FRAME_EACH),
+        Timer::Start => {
+            *since = screen.milliseconds();
+            screen.start_timer_at(FRAME_TIMER, FRAME_EACH);
+        }
         Timer::Stop => screen.stop_timer_at(FRAME_TIMER),
     }
+    scenes
 }
 
-/// Draws what the program's view put into the picture. The window is validated also when there is nothing to draw.
-fn paint(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, small: &Font) {
+/// Puts the two pictures of a zoom together: the new one outside of the area, and on the area one of them with the other
+/// mixed in on top.
+fn compose(screen: &Screen, canvas: &Canvas, moving: Moving, before: &Canvas, after: &Canvas) {
+    let (width, height) = screen.size();
+    let area = corners(moving.area);
+    let (behind, on_top) = if moving.opens { (before, after) } else { (after, before) };
+    screen.copy_area(canvas, &[0, 0, width, height], after);
+    screen.copy_area(canvas, &area, behind);
+    screen.blend(canvas, &corners(moving.onto), on_top, &area, moving.alpha);
+}
+
+/// Draws the picture, or the zoom that runs. The window is validated also when there is nothing to draw.
+fn paint(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, small: &Font, scenes: Scenes) -> Scenes {
     let (width, height) = screen.size();
     let paint = screen.begin();
     let canvas = screen.canvas(&paint, width, height, large);
-    let texts = picture.texts.as_slice();
-    let (colours, strength) = (driver.palette(), driver.strength());
-    for &command in picture.commands.as_slice() {
-        match command {
-            Command::Fill { area, colour: fill, fades } => {
-                screen.fill(&canvas, &corners(area), fill_colour(colours, fill, fades, strength));
-            }
-            Command::Write { area, style, from, to } => {
-                let written = look_of(style);
-                let font = if written.is_large { large } else { small };
-                screen.write(&canvas, &corners(area), &texts[from..to], font, colour(colours, written.colour), written.place);
-            }
+    let scenes = match (driver.moving(), scenes) {
+        (Some(moving), Some((before, after))) => {
+            // The program's state does not change while a zoom runs, so the new picture is drawn once.
+            let after = match after {
+                Some(after) => after,
+                None => {
+                    let after = screen.canvas(&paint, width, height, large);
+                    draw(screen, &after, driver, picture, large, small);
+                    after
+                }
+            };
+            compose(screen, &canvas, moving, &before, &after);
+            Some((before, Some(after)))
         }
-    }
+        (_, scenes) => {
+            draw(screen, &canvas, driver, picture, large, small);
+            scenes
+        }
+    };
     screen.show(&paint, &canvas, width, height);
     screen.give_back_canvas(canvas);
     screen.end(paint);
+    scenes
 }
 
 /// Opens a window for the program and returns when it is closed. `news` is asked each `NEWS_EACH` milliseconds what the thread
@@ -70,6 +145,8 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
     let mut large = screen.font(font_pixels(true, dpi));
     let mut small = screen.font(font_pixels(false, dpi));
     let mut picture = Picture::new(4, 512);
+    let mut scenes: Scenes = None;
+    let mut since = screen.milliseconds();
     screen.start_timer(NEWS_EACH);
     while screen.wait() {
         while let Some(event) = screen.event() {
@@ -77,20 +154,20 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                 Class::Paint => {
                     let (orders, steps) = driver.feed(&mut program, vec![sized(&screen, dpi)]);
                     steps.forget();
-                    obey(&screen, orders);
+                    scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                     let (drawn, steps) = frame(&program, &mut picture);
                     steps.forget();
                     if !drawn {
                         picture.clear();
                     }
-                    paint(&screen, &driver, &picture, &large, &small);
+                    scenes = paint(&screen, &driver, &picture, &large, &small, scenes);
                 }
                 Class::Settings => {
                     screen.follow_theme();
                     let inputs = vec![Input::LessMotion(screen.reduced_motion()), Input::Theme(look(&screen))];
                     let (orders, steps) = driver.feed(&mut program, inputs);
                     steps.forget();
-                    obey(&screen, orders);
+                    scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                 }
                 Class::Scale => {
                     let new_dpi = dpi_of(event.wparam);
@@ -102,7 +179,7 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                     small = screen.font(font_pixels(false, dpi));
                     let (orders, steps) = driver.feed(&mut program, vec![sized(&screen, dpi)]);
                     steps.forget();
-                    obey(&screen, orders);
+                    scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                 }
                 Class::News => {
                     let mut inputs = vec![sized(&screen, dpi)];
@@ -111,14 +188,19 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                     }
                     let (orders, steps) = driver.feed(&mut program, inputs);
                     steps.forget();
-                    obey(&screen, orders);
+                    scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                 }
                 Class::Other => {
-                    let input = input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi);
+                    let now = screen.milliseconds();
+                    let passed = now.saturating_sub(since).min(u32::MAX as u64) as u32;
+                    let input = input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi, passed);
                     if let Some(input) = input {
+                        if let Input::Tick { .. } = input {
+                            since = now;
+                        }
                         let (orders, steps) = driver.feed(&mut program, vec![input]);
                         steps.forget();
-                        obey(&screen, orders);
+                        scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                     }
                 }
             }
@@ -126,6 +208,7 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
     }
     screen.stop_timer();
     screen.stop_timer_at(FRAME_TIMER);
+    forget(&screen, scenes);
     screen.give_back_font(large);
     screen.give_back_font(small);
 }

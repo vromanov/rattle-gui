@@ -1,61 +1,67 @@
 # Deliberate bugs. Each `old` occurs once in `src/lib.rt`.
 
 [[bug]]
-name = "new_ignores_reduced"
-meaning = "reduced motion still starts at zero"
-old = "if reduced {"
-new = "if false {"
+name = "less_still_moves"
+meaning = "with less motion a new animation starts at its beginning"
+old = "Animation { passed: if reduced { lasts } else { 0 }, lasts, reduced }"
+new = "Animation { passed: 0, lasts, reduced }"
 
 [[bug]]
-name = "new_starts_full"
-meaning = "normal motion starts at the final value"
-old = "Animation { value: 0, step: STEP, reduced: false, active: true }"
-new = "Animation { value: FULL, step: STEP, reduced: false, active: true }"
+name = "starts_at_the_end"
+meaning = "a lazy answer: nothing ever moves"
+old = "Animation { passed: if reduced { lasts } else { 0 }, lasts, reduced }"
+new = "Animation { passed: lasts, lasts, reduced }"
 
 [[bug]]
-name = "tick_never_finishes"
-meaning = "the last tick never reaches the final value"
-old = "if next >= 1000 {"
-new = "if next > 1000 {"
+name = "counts_frames"
+meaning = "a slow frame makes the animation longer"
+old = "let passed = if ms < left { state.passed + ms } else { state.lasts };"
+new = "let passed = if 15 < left { state.passed + 15 } else { state.lasts };"
 
 [[bug]]
-name = "tick_skips_step"
-meaning = "one tick advances by two steps"
-old = "let next = state.value + 100;"
-new = "let next = state.value + 200;"
+name = "runs_past_the_end"
+meaning = "a slow frame carries the animation past its end"
+old = "let passed = if ms < left { state.passed + ms } else { state.lasts };"
+new = "let passed = state.passed.saturating_add(ms);"
+
+[[bug]]
+name = "time_moves_reduced"
+meaning = "time changes an animation although the system asks for less motion"
+old = "            if state.reduced {\n                return state;\n            }\n"
+new = ""
 
 [[bug]]
 name = "user_does_not_finish"
-meaning = "a user event leaves the animation running"
-old = "Event::User => Animation { value: FULL, step: state.step, reduced: state.reduced, active: false },"
+meaning = "an input leaves the animation where it is"
+old = "Event::User => Animation { passed: state.lasts, lasts: state.lasts, reduced: state.reduced },"
 new = "Event::User => state,"
 
 [[bug]]
-name = "reduced_on_keeps_running"
-meaning = "reduced motion leaves the animation running"
-old = "Event::ReducedOn => Animation { value: FULL, step: state.step, reduced: true, active: false },"
-new = "Event::ReducedOn => Animation { value: FULL, step: state.step, reduced: true, active: true },"
+name = "less_keeps_the_place"
+meaning = "asking for less motion leaves the animation half way"
+old = "Event::ReducedOn => Animation { passed: state.lasts, lasts: state.lasts, reduced: true },"
+new = "Event::ReducedOn => Animation { passed: state.passed, lasts: state.lasts, reduced: true },"
 
 [[bug]]
-name = "reduced_off_restarts"
-meaning = "allowing motion restarts a finished animation"
-old = "Event::ReducedOff => Animation { value: state.value, step: state.step, reduced: false, active: state.active },"
-new = "Event::ReducedOff => Animation { value: 0, step: state.step, reduced: false, active: true },"
+name = "less_is_stuck"
+meaning = "motion never comes back"
+old = "Event::ReducedOff => Animation { passed: state.passed, lasts: state.lasts, reduced: false },"
+new = "Event::ReducedOff => state,"
 
 [[bug]]
-name = "tick_ignores_reduced"
-meaning = "a tick advances while reduced motion is on"
-old = "if !state.active || state.reduced {"
-new = "if !state.active {"
+name = "value_is_the_time"
+meaning = "the place of the animation is in milliseconds"
+old = "    state.passed * FULL / state.lasts\n"
+new = "    state.passed\n"
 
 [[bug]]
-name = "tick_marks_early_finish"
-meaning = "a tick finishes before the last step"
-old = "Animation { value: next, step: state.step, reduced: state.reduced, active: true }"
-new = "Animation { value: next, step: state.step, reduced: state.reduced, active: false }"
+name = "never_over"
+meaning = "a lazy answer: nothing runs"
+old = "    state.passed < state.lasts\n"
+new = "    false\n"
 
 [[bug]]
-name = "view_changes_value"
-meaning = "the renderer gets a different value"
-old = "pub fn view(state: Animation) -> u32\n    ensures { result ≡ state.value }"
-new = "pub fn view(state: Animation) -> u32\n    ensures { result ≡ 0 }"
+name = "takes_memory"
+meaning = "the right place, but it takes memory"
+old = "    state.passed * FULL / state.lasts\n"
+new = "    let kept = vec![state.passed];\n    kept[0] * FULL / state.lasts\n"

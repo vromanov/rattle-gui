@@ -14,8 +14,14 @@ pub mod messages;
 ghost { from Rattle.layout.types use Rect as ScreenRect };
 ghost { from Rattle.draw.types use Picture as Shown };
 
-/// The animation moves once in so many milliseconds.
-pub const FRAME_EACH: u32 = 30;
+/// The window is drawn anew so often while something moves, in milliseconds.
+pub const FRAME_EACH: u32 = 15;
+
+/// A fill that gets a mark comes in so many milliseconds.
+pub const MARK_TAKES: u32 = 300;
+
+/// A zoom takes so many milliseconds.
+pub const ZOOM_TAKES: u32 = 200;
 
 /// A thread that works is asked so often for its news, in milliseconds.
 pub const NEWS_EACH: u32 = 100;
@@ -46,9 +52,27 @@ pub enum Input<N: Drop> {
     Theme(Palette),
     /// Whether the system asks for less motion.
     LessMotion(bool),
-    /// One step of the animation.
-    Tick,
+    /// Time has passed while something moves: so many milliseconds since the step before.
+    Tick { passed: u32 },
     News(N),
+}
+
+/// Something that grows out of `tile` until it fills `area`, or that shrinks from `area` back into `tile`. A program says only
+/// from where to where, and the engine moves the picture.
+#[derive(Clone, Copy)]
+pub struct Zoom {
+    pub area: Rect,
+    pub tile: Rect,
+    pub opens: bool,
+}
+
+/// What comes into view with an animation that starts anew.
+#[derive(Clone, Copy)]
+pub enum Animate {
+    Nothing,
+    /// The fills that have a mark.
+    Mark,
+    Moves(Zoom),
 }
 
 /// What a program says after an input.
@@ -56,8 +80,7 @@ pub enum Input<N: Drop> {
 pub struct Answer {
     /// The area that has to be drawn again. `None`: nothing changed.
     pub redraw: Option<Rect>,
-    /// The change comes into view with an animation that starts anew.
-    pub animate: bool,
+    pub animate: Animate,
 }
 
 /// What the program has to say: how an input changes it, and what it looks like. It gets its inputs from the driver.
@@ -93,7 +116,8 @@ pub trait Program<N: Drop> {
         ensures no_redraw { result.0.redraw ≡ None → self.new ≡ self.old }
         ensures redraw_needed { (area : ScreenRect) → result.0.redraw ≡ Some area → self.new ≡ self.old → ⊥ }
         ensures covers { (area : ScreenRect) → result.0.redraw ≡ Some area → changed_in self.old self.new area }
-        ensures animates { result.0.animate ≡ true → result.0.redraw ≡ None → ⊥ }
+        ensures animates { (result.0.animate ≡ types.Animate.Nothing → ⊥) → result.0.redraw ≡ None → ⊥ }
+        ensures zooms { (zoom : types.Zoom) → result.0.animate ≡ types.Animate.Moves zoom → specs.CanZoom zoom.tile zoom.area }
         ensures fast { result.1 ≤ update_bound self.old input self.new };
 
     /// Makes the picture large enough for `view`. `false` if no picture can be.
@@ -129,10 +153,55 @@ pub enum Timer {
     Stop,
 }
 
+/// What the window has to do with the picture of before, which a zoom needs.
+#[derive(Clone, Copy)]
+pub enum Scene {
+    /// Leave it as it is.
+    Keep,
+    /// A zoom starts: keep what the window shows now. A scene that was kept before is not needed any more.
+    Take,
+    /// No zoom runs any more: give the memory back.
+    Free,
+}
+
 #[derive(Clone, Copy)]
 pub struct Orders {
     pub redraw: Redraw,
     pub timer: Timer,
+    pub scene: Scene,
+}
+
+/// How a zoom stands. Over `area` lies one of the two pictures, the one of before and the new one, and over that the other
+/// one, as large as `onto`, mixed with what lies under it. A zoom that opens has the new one on top, and it gets stronger
+/// as it grows. One that closes has the old one there, and it fades as it shrinks.
+#[derive(Clone, Copy)]
+pub struct Moving {
+    pub area: Rect,
+    pub onto: Rect,
+    /// How much of a colour is that of the one on top, from 0 to 255. The rest is that of what lies under it.
+    pub alpha: u32,
+    pub opens: bool,
+}
+
+/// The rectangle that has `part` thousandths of the way from `tile` to `area` behind it.
+/// Steps: constant.
+pub fn grown(tile: Rect, area: Rect, part: u32) -> Rect
+    requires { specs.CanZoom tile area }
+    requires { part ≤ 1000 }
+    ensures { result ≡ specs.grown tile area part }
+    ensures inside { specs.Holds area result }
+    ensures holds { specs.Holds result tile }
+    ensures at_start { part ≡ 0 → result ≡ tile }
+    ensures at_end { part ≡ 1000 → result ≡ area }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let left = tile.x - ((tile.x - area.x) as u64 * part as u64 / 1000) as u32;
+    let top = tile.y - ((tile.y - area.y) as u64 * part as u64 / 1000) as u32;
+    let beside = (area.x + area.width) - (tile.x + tile.width);
+    let below = (area.y + area.height) - (tile.y + tile.height);
+    let right = tile.x + tile.width + (beside as u64 * part as u64 / 1000) as u32;
+    let bottom = tile.y + tile.height + (below as u64 * part as u64 / 1000) as u32;
+    Rect { x: left, y: top, width: right - left, height: bottom - top }
 }
 
 /// Two orders, one after the other, as one. Two areas become the whole window.
@@ -151,7 +220,12 @@ pub fn join(first: Orders, second: Orders) -> Orders
         Timer::Start => Timer::Start,
         Timer::Stop => Timer::Stop,
     };
-    Orders { redraw, timer }
+    let scene = match second.scene {
+        Scene::Keep => first.scene,
+        Scene::Take => Scene::Take,
+        Scene::Free => Scene::Free,
+    };
+    Orders { redraw, timer, scene }
 }
 
 /// What a kind of input does to the animation before the program sees it.
@@ -161,7 +235,8 @@ enum Effect {
     Ends,
     /// The same, but only if the program says that something changed.
     EndsIfChanged,
-    Steps,
+    /// So many milliseconds have passed.
+    Steps(u32),
     Less(bool),
     Colours(Palette),
     Passes,
@@ -179,7 +254,7 @@ fn effect_of<N: Drop>(input: &Input<N>) -> Effect
         Input::Sized { .. } => Effect::EndsIfChanged,
         Input::Theme(palette) => Effect::Colours(palette),
         Input::LessMotion(less) => Effect::Less(less),
-        Input::Tick => Effect::Steps,
+        Input::Tick { passed } => Effect::Steps(passed),
         Input::News(_) => Effect::Passes,
     }
 }
@@ -189,29 +264,61 @@ fn effect_of<N: Drop>(input: &Input<N>) -> Effect
 pub struct Driver {
     motion: Animation,
     palette: Palette,
-    ghost bounded: { motion.value ≤ 1000 },
-    ghost stepped: { motion.step ≡ 100 },
-    ghost still: { motion.reduced ≡ true → motion.active ≡ false },
+    /// The zoom that runs.
+    zoom: Option<Zoom>,
+    ghost bounded: { motion.passed ≤ motion.lasts },
+    ghost lasting: { (1 ≤ motion.lasts) × (motion.lasts ≤ 10000) },
+    ghost still: { motion.reduced ≡ true → motion.passed ≡ motion.lasts },
+    ghost zooming: { (z : types.Zoom) → zoom ≡ Some z → specs.CanZoom z.tile z.area × (motion.passed < motion.lasts) },
 }
 
 impl Driver {
     /// No animation runs yet, so no timer either.
     /// Steps: constant.
     pub fn new(reduced: bool, palette: Palette) -> Driver
-        ensures { (result.motion.value ≡ 1000) × (result.motion.active ≡ false) × (result.motion.reduced ≡ reduced) × (result.palette ≡ palette) }
+        ensures {
+            (result.motion.passed ≡ result.motion.lasts) × (result.motion.reduced ≡ reduced) × (result.zoom ≡ None)
+            × (result.palette ≡ palette)
+        }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        let motion = animation::update(animation::new(reduced), animation::Event::User);
-        Driver { motion, palette }
+        let motion = animation::update(animation::new(reduced, MARK_TAKES), animation::Event::User);
+        Driver { motion, palette, zoom: None }
     }
 
-    /// How far the animation is, from 0 to 1000. A renderer mixes what fades with it.
+    /// How strong the fills with a mark are, from 0 to 1000. A renderer mixes them with it. Under a zoom they are full.
     /// Steps: constant.
     pub fn strength(&self) -> u32
-        ensures { (result ≡ self.now.motion.value) × (result ≤ 1000) }
+        ensures { result ≡ specs.strength self.now.zoom self.now.motion }
+        ensures bounded { result ≤ 1000 }
+        ensures still { self.now.motion.reduced ≡ true → result ≡ 1000 }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
-        animation::view(self.motion)
+        if let Some(_) = self.zoom {
+            return animation::FULL;
+        }
+        animation::value(self.motion)
+    }
+
+    /// How the zoom stands, if one runs. With none, the window shows what `view` gives. At its start it shows exactly the
+    /// picture of before: a zoom that opens has nothing of the new one yet, and one that closes has the old one over all.
+    /// Steps: constant.
+    pub fn moving(&self) -> Option<Moving>
+        ensures { result ≡ specs.moving self.now.zoom self.now.motion }
+        ensures still { self.now.motion.reduced ≡ true → result ≡ None }
+        ensures inside { (moving : types.Moving) → result ≡ Some moving → specs.Holds moving.area moving.onto }
+        ensures mixes { (moving : types.Moving) → result ≡ Some moving → moving.alpha ≤ 255 }
+        ensures from_before {
+            (moving : types.Moving) → result ≡ Some moving → specs.value self.now.motion ≡ 0
+            → (moving.opens ≡ true → moving.alpha ≡ 0) × (moving.opens ≡ false → (moving.alpha ≡ 255) × (moving.onto ≡ moving.area))
+        }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(zoom) = self.zoom else { return None };
+        let value = animation::value(self.motion);
+        let part = if zoom.opens { value } else { animation::FULL - value };
+        let onto = grown(zoom.tile, zoom.area, part);
+        Some(Moving { area: zoom.area, onto, alpha: part * 255 / 1000, opens: zoom.opens })
     }
 
     /// Steps: constant.
@@ -229,61 +336,104 @@ impl Driver {
             (answer : types.Answer) × P-Program.updates program.old input program.new answer
             × specs.Follows input answer self.old self.new result.0
         }
-        ensures timer { specs.running self.old.motion.active result.0.timer ≡ self.new.motion.active }
+        ensures timer { specs.running (specs.runs self.old.motion) result.0.timer ≡ specs.runs self.new.motion }
         ensures nothing {
             result.0.redraw ≡ types.Redraw.Nothing
-            → (program.new ≡ program.old) × (self.new.motion.value ≡ self.old.motion.value) × (self.new.palette ≡ self.old.palette)
+            → (program.new ≡ program.old) × (specs.value self.new.motion ≡ specs.value self.old.motion)
+              × (self.new.palette ≡ self.old.palette) × (self.new.zoom ≡ self.old.zoom)
         }
         ensures something {
             (result.0.redraw ≡ types.Redraw.Nothing → ⊥)
-            → program.new ≡ program.old → self.new.motion.value ≡ self.old.motion.value → self.new.palette ≡ self.old.palette → ⊥
+            → program.new ≡ program.old → specs.value self.new.motion ≡ specs.value self.old.motion
+            → self.new.palette ≡ self.old.palette → ⊥
         }
         ensures area { (area : ScreenRect) → result.0.redraw ≡ types.Redraw.Area area → P-Program.changed_in program.old program.new area }
-        ensures ends { specs.ends_always input ≡ true → self.new.motion.active ≡ true → self.new.motion.value ≡ 0 }
+        ensures ends { specs.ends_always input ≡ true → specs.runs self.new.motion ≡ true → self.new.motion.passed ≡ 0 }
         ensures less {
-            input ≡ types.Input.LessMotion true → (self.new.motion.active ≡ false) × (self.new.motion.value ≡ 1000)
+            input ≡ types.Input.LessMotion true → (self.new.zoom ≡ None) × (specs.value self.new.motion ≡ 1000)
+        }
+        ensures still {
+            self.new.motion.reduced ≡ true → (self.new.zoom ≡ None) × (specs.value self.new.motion ≡ 1000)
+        }
+        ensures starts { result.0.scene ≡ types.Scene.Take → self.new.motion.passed ≡ 0 }
+        ensures one_way {
+            (z : types.Zoom) → self.old.zoom ≡ Some z → self.new.zoom ≡ Some z → result.0.scene ≡ types.Scene.Keep
+            → specs.OneWay z (specs.value self.old.motion) (specs.value self.new.motion)
         }
         ensures fast { result.1 ≤ P-Program.update_bound program.old input program.new }
     {
         let effect = effect_of(&input);
         let before = self.motion;
         let old_palette = self.palette;
+        let was_zooming = if let Some(_) = self.zoom { true } else { false };
+        let mut motion = self.motion;
         match effect {
-            Effect::Ends => self.motion = animation::update(self.motion, animation::Event::User),
-            Effect::Steps => self.motion = animation::update(self.motion, animation::Event::Tick),
+            Effect::Ends => motion = animation::update(motion, animation::Event::User),
+            Effect::Steps(passed) => motion = animation::update(motion, animation::Event::Passed(passed)),
             Effect::Less(less) => {
                 let event = if less { animation::Event::ReducedOn } else { animation::Event::ReducedOff };
-                self.motion = animation::update(self.motion, event);
+                motion = animation::update(motion, event);
             }
             Effect::Colours(palette) => self.palette = palette,
             Effect::EndsIfChanged => {}
             Effect::Passes => {}
         }
         let (answer, steps) = program.update(input);
-        if let Effect::EndsIfChanged = effect {
-            if let Some(_) = answer.redraw {
-                self.motion = animation::update(self.motion, animation::Event::User);
+        let is_changed = if let Some(_) = answer.redraw { true } else { false };
+        // The two pictures of a zoom are no longer true once the program or the colours changed.
+        let is_new_look = !draw::is_same_palette(self.palette, old_palette);
+        let is_stale = was_zooming && (is_changed || is_new_look);
+        let is_over = if let Effect::EndsIfChanged = effect { is_changed } else { false };
+        if is_stale || is_over {
+            motion = animation::update(motion, animation::Event::User);
+        }
+        let mut zoom = if animation::is_running(motion) { self.zoom } else { None };
+        let mut is_new = false;
+        let mut is_taken = false;
+        match answer.animate {
+            Animate::Nothing => {}
+            Animate::Mark => {
+                motion = animation::new(motion.reduced, MARK_TAKES);
+                zoom = None;
+                is_new = true;
+            }
+            Animate::Moves(next) => {
+                motion = animation::new(motion.reduced, ZOOM_TAKES);
+                is_new = true;
+                if animation::is_running(motion) {
+                    zoom = Some(next);
+                    is_taken = true;
+                } else {
+                    zoom = None;
+                }
             }
         }
-        if answer.animate {
-            self.motion = animation::new(self.motion.reduced);
-        }
-        let timer = if self.motion.active {
-            if answer.animate || !before.active { Timer::Start } else { Timer::Keep }
+        self.motion = motion;
+        self.zoom = zoom;
+        let is_zooming = if let Some(_) = zoom { true } else { false };
+        let timer = if animation::is_running(motion) {
+            if is_new || !animation::is_running(before) { Timer::Start } else { Timer::Keep }
         } else {
-            if before.active { Timer::Stop } else { Timer::Keep }
+            if animation::is_running(before) { Timer::Stop } else { Timer::Keep }
+        };
+        let scene = if is_taken {
+            Scene::Take
+        } else if was_zooming && !is_zooming {
+            Scene::Free
+        } else {
+            Scene::Keep
         };
         let redraw = match answer.redraw {
-            Some(area) => Redraw::Area(area),
+            Some(area) => if was_zooming || is_zooming { Redraw::All } else { Redraw::Area(area) },
             None => {
-                if self.motion.value != before.value || !draw::is_same_palette(self.palette, old_palette) {
+                if animation::value(motion) != animation::value(before) || !draw::is_same_palette(self.palette, old_palette) {
                     Redraw::All
                 } else {
                     Redraw::Nothing
                 }
             }
         };
-        (Orders { redraw, timer }, steps)
+        (Orders { redraw, timer, scene }, steps)
     }
 
     /// Passes inputs on in their order, each once, and gives the orders of all of them together.
@@ -292,17 +442,17 @@ impl Driver {
         ensures fed {
             specs.Fed (λ old input new. (answer : types.Answer) × P-Program.updates old input new answer) inputs program.old program.new
         }
-        ensures timer { specs.running self.old.motion.active result.0.timer ≡ self.new.motion.active }
+        ensures timer { specs.running (specs.runs self.old.motion) result.0.timer ≡ specs.runs self.new.motion }
         ensures nothing {
             result.0.redraw ≡ types.Redraw.Nothing
-            → (program.new ≡ program.old) × (self.new.motion.value ≡ self.old.motion.value) × (self.new.palette ≡ self.old.palette)
+            → (program.new ≡ program.old) × (specs.value self.new.motion ≡ specs.value self.old.motion) × (self.new.palette ≡ self.old.palette)
         }
         ensures fast {
             specs.Spent (specs.Answered P-Program.updates) P-Program.update_bound inputs program.old program.new result.1
         }
     {
         let mut steps = Steps::none();
-        let mut all = Orders { redraw: Redraw::Nothing, timer: Timer::Keep };
+        let mut all = Orders { redraw: Redraw::Nothing, timer: Timer::Keep, scene: Scene::Keep };
         for input in inputs {
             steps.one();
             let (orders, stepped) = self.step(program, input);

@@ -4,13 +4,13 @@
 name = "input_twice"
 meaning = "the program gets one input two times"
 old = "let (answer, steps) = program.update(input);"
-new = "let (_, first) = program.update(Input::Tick);\n        first.forget();\n        let (answer, steps) = program.update(input);"
+new = "let (_, first) = program.update(Input::Tick { passed: 0 });\n        first.forget();\n        let (answer, steps) = program.update(input);"
 
 [[bug]]
 name = "input_dropped"
 meaning = "the program gets another input than the one that came"
 old = "let (answer, steps) = program.update(input);"
-new = "let (answer, steps) = program.update(Input::Tick);"
+new = "let (answer, steps) = program.update(Input::Tick { passed: 0 });"
 
 [[bug]]
 name = "moved_does_not_end"
@@ -33,13 +33,13 @@ new = "let event = animation::Event::ReducedOff;"
 [[bug]]
 name = "timer_never_starts"
 meaning = "the animation gets no steps"
-old = "if answer.animate || !before.active { Timer::Start } else { Timer::Keep }"
+old = "if is_new || !animation::is_running(before) { Timer::Start } else { Timer::Keep }"
 new = "Timer::Keep"
 
 [[bug]]
 name = "timer_never_stops"
 meaning = "an idle window wakes up for ever"
-old = "if before.active { Timer::Stop } else { Timer::Keep }"
+old = "if animation::is_running(before) { Timer::Stop } else { Timer::Keep }"
 new = "Timer::Keep"
 
 [[bug]]
@@ -57,14 +57,14 @@ new = "                    Redraw::Nothing\n                } else {"
 [[bug]]
 name = "area_becomes_all"
 meaning = "the program's area is not kept"
-old = "Some(area) => Redraw::Area(area),"
-new = "Some(area) => Redraw::All,"
+old = "Redraw::All } else { Redraw::Area(area) },"
+new = "Redraw::All } else { Redraw::All },"
 
 [[bug]]
 name = "step_does_nothing"
 meaning = "a lazy step keeps the input"
 old = "        let effect = effect_of(&input);\n"
-new = "        return (Orders { redraw: Redraw::Nothing, timer: Timer::Keep }, Steps::none());\n        let effect = effect_of(&input);\n"
+new = "        return (Orders { redraw: Redraw::Nothing, timer: Timer::Keep, scene: Scene::Keep }, Steps::none());\n        let effect = effect_of(&input);\n"
 
 [[bug]]
 name = "feed_skips_all"
@@ -165,3 +165,107 @@ name = "room_made_twice"
 meaning = "the right frame, but its room is made twice"
 old = "    let (fits, mut steps) = program.make_room(out);\n"
 new = "    let (fits, mut steps) = program.make_room(out);\n    let (_, again) = program.make_room(out);\n    steps.add(again);\n"
+
+[[bug]]
+name = "grown_leaves_area"
+meaning = "the growing rectangle goes beyond the area"
+old = "let right = tile.x + tile.width + (beside as u64 * part as u64 / 1000) as u32;"
+new = "let right = tile.x + tile.width + (beside as u64 * part as u64 / 500) as u32;"
+
+[[bug]]
+name = "grown_stays_a_tile"
+meaning = "a lazy answer: the rectangle never moves"
+old = "    let left = tile.x - ((tile.x - area.x) as u64 * part as u64 / 1000) as u32;\n"
+new = "    if true {\n        return tile;\n    }\n    let left = tile.x - ((tile.x - area.x) as u64 * part as u64 / 1000) as u32;\n"
+
+# The zoom.
+
+[[bug]]
+name = "less_click_does_nothing"
+meaning = "with less motion a click changes nothing on the screen"
+old = "Some(area) => if was_zooming || is_zooming { Redraw::All }"
+new = "Some(area) => if motion.reduced { Redraw::Nothing } else if was_zooming || is_zooming { Redraw::All }"
+
+[[bug]]
+name = "less_first_frame_is_old"
+meaning = "with less motion a zoom starts anyway, so the first frame is still the picture before"
+old = "                if animation::is_running(motion) {\n                    zoom = Some(next);"
+new = "                if true {\n                    zoom = Some(next);"
+
+[[bug]]
+name = "zoom_never_starts"
+meaning = "a lazy answer: nothing ever zooms"
+old = "                    zoom = Some(next);\n                    is_taken = true;\n"
+new = "                    zoom = None;\n"
+
+[[bug]]
+name = "scene_never_taken"
+meaning = "the window has no picture of before to zoom over"
+old = "                    is_taken = true;\n"
+new = ""
+
+[[bug]]
+name = "scene_never_freed"
+meaning = "the pictures of a zoom stay in memory"
+old = "            Scene::Free\n        } else {"
+new = "            Scene::Keep\n        } else {"
+
+[[bug]]
+name = "change_keeps_zoom"
+meaning = "a zoom runs on over a picture that is no longer true"
+old = "let is_stale = was_zooming && (is_changed || is_new_look);"
+new = "let is_stale = false;"
+
+[[bug]]
+name = "theme_keeps_zoom"
+meaning = "a zoom shows the colours of the old theme"
+old = "let is_stale = was_zooming && (is_changed || is_new_look);"
+new = "let is_stale = was_zooming && is_changed;"
+
+[[bug]]
+name = "zoom_counts_frames"
+meaning = "a slow frame makes the zoom longer"
+old = "Effect::Steps(passed) => motion = animation::update(motion, animation::Event::Passed(passed)),"
+new = "Effect::Steps(_) => motion = animation::update(motion, animation::Event::Passed(15)),"
+
+[[bug]]
+name = "closing_grows"
+meaning = "going back makes the old map grow"
+old = "let part = if zoom.opens { value } else { animation::FULL - value };"
+new = "let part = value;"
+
+[[bug]]
+name = "first_frame_is_not_before"
+meaning = "the first frame of an opening already shows the new map"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: 255,"
+
+[[bug]]
+name = "back_never_fades"
+meaning = "the old map stays opaque to the end, so the tile changes its colour at once"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: if zoom.opens { part * 255 / 1000 } else { 255 },"
+
+[[bug]]
+name = "colours_leap"
+meaning = "the new map is opaque after its first tenth"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: if part < 100 { part * 255 / 1000 } else { 255 },"
+
+[[bug]]
+name = "weight_out_of_range"
+meaning = "the one on top counts for more than all of a colour"
+old = "alpha: part * 255 / 1000,"
+new = "alpha: part,"
+
+[[bug]]
+name = "marks_fade_under_zoom"
+meaning = "the marks of the two pictures are not full"
+old = "            return animation::FULL;\n"
+new = "            return 0;\n"
+
+[[bug]]
+name = "join_loses_scene"
+meaning = "a scene that the first input asked for is forgotten"
+old = "Scene::Keep => first.scene,"
+new = "Scene::Keep => Scene::Keep,"

@@ -6,18 +6,19 @@ from native.Bool use eqb
 from native.List use drop, get_elem?, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
-abbrev pub filled : Rect → (colour : ℕ) → (fades : Bool) → Command
-filled area colour fades = Fill area colour fades
+abbrev pub filled : Rect → (colour unmarked : ℕ) → Command
+filled area colour unmarked = Fill area colour unmarked
 
 abbrev pub written : Rect → Style → (from to : ℕ) → Command
 written area style from to = Write area style from to
 
 -- A text that is written is a part of the texts, of which there are `count` units.
 abbrev pub Sound : ℕ → Command → Type 0
-Sound count (Fill area colour fades) = ⊤
+Sound count (Fill area colour unmarked) = ⊤
 Sound count (Write area style from to) = (from ≤ to) × (to ≤ count)
 
 abbrev pub AllSound : ℕ → List Command → Type 0
@@ -59,9 +60,22 @@ abbrev pub mix : (from to strength : ℕ) → ℕ
 mix from to strength = part (from % 256) (to % 256) strength + part (from / 256 % 256) (to / 256 % 256) strength * 256
   + part (from / 65536 % 256) (to / 65536 % 256) strength * 65536
 
-abbrev pub fill_colour : Palette → (fill : ℕ) → (fades : Bool) → (strength : ℕ) → ℕ
-fill_colour palette fill fades strength =
-  cond fades (mix (colour palette fill) (background palette) strength) (colour palette fill)
+abbrev pub fill_colour : Palette → (fill unmarked strength : ℕ) → ℕ
+fill_colour palette fill unmarked strength =
+  cond (eqb fill unmarked) (colour palette fill) (mix (colour palette fill) (colour palette unmarked) strength)
+
+-- The screen shows the three parts of a colour, so two colours look the same if these are the same.
+abbrev pub SameColour : ℕ → ℕ → Type 0
+SameColour one other = (one % 256 ≡ other % 256) × (one / 256 % 256 ≡ other / 256 % 256) × (one / 65536 % 256 ≡ other / 65536 % 256)
+
+-- `x` lies between `a` and `b`, which can be in either order.
+abbrev pub Amid : (a b x : ℕ) → Type 0
+Amid a b x = ((a ≤ x) × (x ≤ b)) ⊎ ((b ≤ x) × (x ≤ a))
+
+-- Each part of a colour lies between those of two others.
+abbrev pub Between : (a b x : ℕ) → Type 0
+Between a b x = Amid (a % 256) (b % 256) (x % 256) × Amid (a / 256 % 256) (b / 256 % 256) (x / 256 % 256)
+  × Amid (a / 65536 % 256) (b / 65536 % 256) (x / 65536 % 256)
 
 abbrev pub look : (is_large : Bool) → (colour place : ℕ) → Look
 look is_large c place = record { is_large = is_large; colour = c; place = place; }

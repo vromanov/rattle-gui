@@ -93,13 +93,13 @@ fn key_of(wparam: usize, is_shift: bool) -> Option<Key>
 }
 
 /// The input that a message is. `None` if it is none. `is_shift` says whether Shift was down, and `dpi` how large the screen's dots
-/// are: the message of a new size says neither.
+/// are: the message of a new size says neither. `passed` is how many milliseconds went by since the last step of the animation.
 /// Steps: constant.
-pub fn input_of<N: Drop>(message: u32, wparam: usize, lparam: usize, is_shift: bool, dpi: u32) -> Option<Input<N>>
+pub fn input_of<N: Drop>(message: u32, wparam: usize, lparam: usize, is_shift: bool, dpi: u32, passed: u32) -> Option<Input<N>>
     ensures {
-        result ≡ specs.input_of message wparam (lparam % 65536) (lparam / 65536 % 65536) is_shift dpi
+        result ≡ specs.input_of message wparam (lparam % 65536) (lparam / 65536 % 65536) is_shift dpi passed
     }
-    spec { λ run. limited_to (λ _ _ _ _ _ _. no_effects) this-clauses run }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
 {
     let low = lparam % 65536;
     let high = lparam / 65536 % 65536;
@@ -112,7 +112,7 @@ pub fn input_of<N: Drop>(message: u32, wparam: usize, lparam: usize, is_shift: b
     } else if message == WM_RBUTTONDOWN {
         Some(Input::Asked { x: signed(low), y: signed(high) })
     } else if message == WM_TIMER && wparam == FRAME_TIMER {
-        Some(Input::Tick)
+        Some(Input::Tick { passed })
     } else if message == WM_KEYDOWN {
         match key_of(wparam, is_shift) {
             Some(key) => Some(Input::Key(key)),

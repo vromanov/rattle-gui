@@ -1,9 +1,9 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.animation.types use Animation
 from Rattle.draw.types use Palette
-from Rattle.engine.types use All, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
+from Rattle.engine.types use All, Animate, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
   Input, Keep, Key, Key-Type, Less, LessMotion, Moved, News, Nothing, Orders, Passes, Pressed, Redraw, Sized, Start, Steps, Stop, Tab, Theme,
-  Tick, Timer
+  Tick, Timer, Free, Mark, Moves, Moving, Scene, Take, Zoom
 from Rattle.engine.types use messages-Class, Other, Paint, Scale, Settings
 from Rattle.layout.types use Rect
 from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
@@ -23,7 +23,7 @@ effect_of (Key key) = Ends
 effect_of (Sized width height dpi) = EndsIfChanged
 effect_of (Theme palette) = Colours palette
 effect_of (LessMotion less) = Less less
-effect_of Tick = Steps
+effect_of (Tick passed) = Steps passed
 effect_of (News news) = Passes
 
 abbrev pub ends_always : {N : Type 0} → Input N → Bool
@@ -34,65 +34,128 @@ ends_always (Key key) = true
 ends_always (Sized width height dpi) = false
 ends_always (Theme palette) = false
 ends_always (LessMotion less) = false
-ends_always Tick = false
+ends_always (Tick passed) = false
 ends_always (News news) = false
 
-abbrev pub animation : (value step : ℕ) → (reduced active : Bool) → Animation
-animation value step reduced active = record { value = value; step = step; reduced = reduced; active = active; }
+-- `b` lies in `a`.
+abbrev pub Holds : Rect → Rect → Type 0
+Holds a b = (a.x ≤ b.x) × (b.x + b.width ≤ a.x + a.width) × (a.y ≤ b.y) × (b.y + b.height ≤ a.y + a.height)
+
+-- A zoom can move between these two: the tile lies in the area, and the far corner of the area is a number of a window.
+abbrev pub CanZoom : (tile area : Rect) → Type 0
+CanZoom tile area = Holds area tile × (area.x + area.width < 2 ^ 32) × (area.y + area.height < 2 ^ 32)
+
+abbrev pub rect : (x y width height : ℕ) → Rect
+rect x y width height = record { x = x; y = y; width = width; height = height; }
+
+-- A side of a rectangle that has `part` thousandths of its way behind it.
+abbrev pub lowered : (from to part : ℕ) → ℕ
+lowered from to part = from - (from - to) * part / 1000
+
+abbrev pub raised : (from to part : ℕ) → ℕ
+raised from to part = from + (to - from) * part / 1000
+
+abbrev pub grown : (tile area : Rect) → (part : ℕ) → Rect
+grown tile area part = rect (lowered tile.x area.x part) (lowered tile.y area.y part)
+  (raised (tile.x + tile.width) (area.x + area.width) part - lowered tile.x area.x part)
+  (raised (tile.y + tile.height) (area.y + area.height) part - lowered tile.y area.y part)
+
+-- Where the picture on top of a zoom stands: one that opens grows, and one that closes shrinks.
+abbrev pub shown : Zoom → (value : ℕ) → Rect
+shown zoom value = grown zoom.tile zoom.area (cond zoom.opens value (1000 - value))
+
+-- How much of a colour is that of the picture on top, from 0 to 255: the more, the larger it is.
+abbrev pub solid : Zoom → (value : ℕ) → ℕ
+solid zoom value = cond zoom.opens value (1000 - value) * 255 / 1000
+
+-- From the value `a` to the value `b`, a zoom that opens only grows and gets stronger, and one that closes only shrinks
+-- and fades.
+abbrev pub OneWay : Zoom → (a b : ℕ) → Type 0
+OneWay zoom a b = (zoom.opens ≡ true → Holds (shown zoom b) (shown zoom a) × (solid zoom a ≤ solid zoom b))
+  × (zoom.opens ≡ false → Holds (shown zoom a) (shown zoom b) × (solid zoom b ≤ solid zoom a))
+
+abbrev pub motion : (passed lasts : ℕ) → (reduced : Bool) → Animation
+motion passed lasts reduced = record { passed = passed; lasts = lasts; reduced = reduced; }
+
+abbrev pub runs : Animation → Bool
+runs m = ltb m.passed m.lasts
+
+abbrev pub value : Animation → ℕ
+value m = m.passed * 1000 / m.lasts
 
 -- A user's action finishes the animation at once.
 abbrev pub finished : Animation → Animation
-finished motion = animation 1000 motion.step motion.reduced false
+finished m = motion m.lasts m.lasts m.reduced
 
-abbrev pub fresh : (reduced : Bool) → Animation
-fresh reduced = cond reduced (animation 1000 100 true false) (animation 0 100 false true)
+abbrev pub fresh : (reduced : Bool) → (lasts : ℕ) → Animation
+fresh reduced lasts = motion (cond reduced lasts 0) lasts reduced
 
-abbrev pub ticked : Animation → Animation
-ticked motion = cond (cond motion.active motion.reduced true) motion
-  (cond (ltb (motion.value + 100) 1000) (animation (motion.value + 100) motion.step motion.reduced true)
-    (animation 1000 motion.step motion.reduced false))
+abbrev pub ticked : (ms : ℕ) → Animation → Animation
+ticked ms m = cond m.reduced m (motion (min m.lasts (m.passed + ms)) m.lasts false)
 
 abbrev pub less_motion : (less : Bool) → Animation → Animation
-less_motion less motion = cond less (animation 1000 motion.step true false)
-  (animation motion.value motion.step false motion.active)
+less_motion less m = cond less (motion m.lasts m.lasts true) (motion m.passed m.lasts false)
 
 -- What the animation is when the program gets the input.
 abbrev pub before_answer : Effect → Animation → Animation
-before_answer Ends motion = finished motion
-before_answer EndsIfChanged motion = motion
-before_answer Steps motion = ticked motion
-before_answer (Less less) motion = less_motion less motion
-before_answer (Colours palette) motion = motion
-before_answer Passes motion = motion
+before_answer Ends m = finished m
+before_answer EndsIfChanged m = m
+before_answer (Steps ms) m = ticked ms m
+before_answer (Less less) m = less_motion less m
+before_answer (Colours palette) m = m
+before_answer Passes m = m
 
-abbrev pub is_some : Option Rect → Bool
+abbrev pub is_some : {A : Type 0} → Option A → Bool
 is_some none = false
-is_some (some area) = true
+is_some (some item) = true
 
-abbrev pub ends_after : Effect → (changed : Bool) → Animation → Animation
-ends_after EndsIfChanged changed motion = cond changed (finished motion) motion
-ends_after Ends changed motion = motion
-ends_after Steps changed motion = motion
-ends_after (Less less) changed motion = motion
-ends_after (Colours palette) changed motion = motion
-ends_after Passes changed motion = motion
-
--- The animation after the program's answer.
-abbrev pub after_answer : Effect → Answer → Animation → Animation
-after_answer effect answer motion =
-  cond answer.animate (fresh (ends_after effect (is_some answer.redraw) motion).reduced)
-    (ends_after effect (is_some answer.redraw) motion)
+abbrev pub is_ends_if_changed : Effect → Bool
+is_ends_if_changed EndsIfChanged = true
+is_ends_if_changed Ends = false
+is_ends_if_changed (Steps ms) = false
+is_ends_if_changed (Less less) = false
+is_ends_if_changed (Colours palette) = false
+is_ends_if_changed Passes = false
 
 abbrev pub palette_after : Effect → Palette → Palette
 palette_after Ends palette = palette
 palette_after EndsIfChanged palette = palette
-palette_after Steps palette = palette
+palette_after (Steps ms) palette = palette
 palette_after (Less less) palette = palette
 palette_after (Colours new) palette = new
 palette_after Passes palette = palette
 
-abbrev pub timer_of : (was now animate : Bool) → Timer
-timer_of was now animate = cond now (cond (cond animate true (cond was false true)) Start Keep) (cond was Stop Keep)
+-- What changed the screen under a zoom ends it, and so does a new size.
+abbrev pub ends_after : Effect → (changed looks_new was_zooming : Bool) → Animation → Animation
+ends_after effect changed looks_new was_zooming m =
+  cond ((was_zooming && (changed || looks_new)) || (is_ends_if_changed effect && changed)) (finished m) m
+
+-- The animation after the program's answer, from the one that it found.
+abbrev pub after_answer : Animate → Animation → Animation
+after_answer Nothing m = m
+after_answer Mark m = fresh m.reduced 300
+after_answer (Moves zoom) m = fresh m.reduced 200
+
+abbrev pub zoom_after : Animate → Option Zoom → Animation → Option Zoom
+zoom_after Nothing old m = cond (runs m) old none
+zoom_after Mark old m = none
+zoom_after (Moves next) old m = cond (runs (fresh m.reduced 200)) (some next) none
+
+abbrev pub is_zoom : Animate → Bool
+is_zoom Nothing = false
+is_zoom Mark = false
+is_zoom (Moves zoom) = true
+
+abbrev pub is_new : Animate → Bool
+is_new Nothing = false
+is_new Mark = true
+is_new (Moves zoom) = true
+
+abbrev pub scene_of : (taken was now : Bool) → Scene
+scene_of taken was now = cond taken Take (cond (was && cond now false true) Free Keep)
+
+abbrev pub timer_of : (was now new : Bool) → Timer
+timer_of was now new = cond now (cond (cond new true (cond was false true)) Start Keep) (cond was Stop Keep)
 
 -- Whether a timer runs after an order.
 abbrev pub running : (was : Bool) → Timer → Bool
@@ -100,19 +163,41 @@ running was Keep = was
 running was Start = true
 running was Stop = false
 
--- The program's area is drawn again. With none, the whole window is drawn if the theme or the animation changed, and else nothing.
+-- The program's area is drawn again, and the whole window if a zoom runs or ran. With no area, the whole window is drawn if the
+-- theme or the animation changed, and else nothing.
 abbrev pub Redrawn : Option Rect → Driver → Driver → Redraw → Type 0
-Redrawn (some area) old new redraw = redraw ≡ Area area
-Redrawn none old new redraw = ((redraw ≡ Nothing) × (new.motion.value ≡ old.motion.value) × (new.palette ≡ old.palette))
-  ⊎ ((redraw ≡ All) × (new.motion.value ≡ old.motion.value → new.palette ≡ old.palette → ⊥))
+Redrawn (some area) old new redraw = redraw ≡ cond (is_some old.zoom || is_some new.zoom) All (Area area)
+Redrawn none old new redraw = ((redraw ≡ Nothing) × (value new.motion ≡ value old.motion) × (new.palette ≡ old.palette))
+  ⊎ ((redraw ≡ All) × (value new.motion ≡ value old.motion → new.palette ≡ old.palette → ⊥))
 
--- All that the driver does with one input, given the program's answer.
+-- The animation when the program has answered, before its answer starts a new one.
+abbrev pub answered : {N : Type 0} → Input N → Answer → Driver → (looks_new : Bool) → Animation
+answered input answer old looks_new =
+  ends_after (effect_of input) (is_some answer.redraw) looks_new (is_some old.zoom) (before_answer (effect_of input) old.motion)
+
+-- All that the driver does with one input, given the program's answer. `looks_new` says whether the colours changed.
 abbrev pub Follows : {N : Type 0} → Input N → Answer → Driver → Driver → Orders → Type 0
-Follows input answer old new orders =
-  (new.motion ≡ after_answer (effect_of input) answer (before_answer (effect_of input) old.motion))
+Follows input answer old new orders = (looks_new : Bool)
+  × (looks_new ≡ true → new.palette ≡ old.palette → ⊥) × (looks_new ≡ false → new.palette ≡ old.palette)
+  × (new.motion ≡ after_answer answer.animate (answered input answer old looks_new))
+  × (new.zoom ≡ zoom_after answer.animate old.zoom (answered input answer old looks_new))
   × (new.palette ≡ palette_after (effect_of input) old.palette)
-  × (orders.timer ≡ timer_of old.motion.active new.motion.active answer.animate)
+  × (orders.timer ≡ timer_of (runs old.motion) (runs new.motion) (is_new answer.animate))
+  × (orders.scene ≡ scene_of (is_zoom answer.animate && is_some new.zoom) (is_some old.zoom) (is_some new.zoom))
   × Redrawn answer.redraw old new orders.redraw
+
+abbrev pub strength : Option Zoom → Animation → ℕ
+strength none m = value m
+strength (some zoom) m = 1000
+
+abbrev pub moving : Option Zoom → Animation → Option Moving
+moving none m = none
+moving (some zoom) m = some (record {
+    area = zoom.area;
+    onto = shown zoom (value m);
+    alpha = solid zoom (value m);
+    opens = zoom.opens;
+  })
 
 abbrev pub join_redraw : Redraw → Redraw → Redraw
 join_redraw Nothing other = other
@@ -126,8 +211,17 @@ join_timer first Keep = first
 join_timer first Start = Start
 join_timer first Stop = Stop
 
+abbrev pub join_scene : Scene → Scene → Scene
+join_scene first Keep = first
+join_scene first Take = Take
+join_scene first Free = Free
+
 abbrev pub join : Orders → Orders → Orders
-join first second = record { redraw = join_redraw first.redraw second.redraw; timer = join_timer first.timer second.timer; }
+join first second = record {
+  redraw = join_redraw first.redraw second.redraw;
+  timer = join_timer first.timer second.timer;
+  scene = join_scene first.scene second.scene;
+}
 
 -- The inputs were passed on in their order, each once.
 abbrev pub Fed : {P I : Type 0} → (P → I → P → Type 0) → List I → P → P → Type 0
@@ -166,10 +260,10 @@ abbrev pub key_input : {N : Type 0} → Option Key-Type → Option (Input N)
 key_input none = none
 key_input (some key) = some (Key key)
 
-abbrev pub input_of : {N : Type 0} → (message wparam low high : ℕ) → (shift : Bool) → (dpi : ℕ) → Option (Input N)
-input_of message wparam low high shift dpi = cond (eqb message 5) (some (Sized low high dpi))
+abbrev pub input_of : {N : Type 0} → (message wparam low high : ℕ) → (shift : Bool) → (dpi passed : ℕ) → Option (Input N)
+input_of message wparam low high shift dpi passed = cond (eqb message 5) (some (Sized low high dpi))
   (cond (eqb message 512) (some (Moved (signed low) (signed high)))
   (cond (eqb message 513) (some (Pressed (signed low) (signed high)))
   (cond (eqb message 516) (some (Asked (signed low) (signed high)))
-  (cond (eqb message 275 && eqb wparam 2) (some Tick)
+  (cond (eqb message 275 && eqb wparam 2) (some (Tick passed))
   (cond (eqb message 256) (key_input (key_of wparam shift)) none)))))

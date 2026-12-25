@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.buffer.contracts use FrameList-read-Hidden
 from Rattle.engine.crate.given use impl-Driver-feed-given
 from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.engine.specs use Answered, Fed, Spent, running
+from Rattle.engine.specs use Answered, Fed, Spent, running, runs, value
 from Rattle.steps.contracts use Steps-read-Hidden
 from Rattle.engine.types use Answer, Nothing
 from std.Path use ◌≡◌
@@ -17,9 +17,9 @@ impl-Driver-feed generics = record {
   loop-input = λ now. ((final : generics.P.Value)
       → Fed (λ old input new. (answer : Answer) × generics.P-Program.updates old input new answer) now.input-iterator now.program.old final
       → Fed (λ old input new. (answer : Answer) × generics.P-Program.updates old input new answer) now.args.inputs now.args.program.old final)
-    × (running now.args.self.old.motion.active now.all.timer ≡ now.self.old.motion.active)
+    × (running (runs now.args.self.old.motion) now.all.timer ≡ runs now.self.old.motion)
     × (now.all.redraw ≡ Nothing → (now.program.old ≡ now.args.program.old)
-      × (now.self.old.motion.value ≡ now.args.self.old.motion.value) × (now.self.old.palette ≡ now.args.self.old.palette))
+      × (value now.self.old.motion ≡ value now.args.self.old.motion) × (now.self.old.palette ≡ now.args.self.old.palette))
     × ((final : generics.P.Value) (more : ℕ)
       → Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound now.input-iterator now.program.old final more
       → Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound now.args.inputs now.args.program.old final
