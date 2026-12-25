@@ -18,8 +18,12 @@ fn corners(area: Rect) -> [u32; 4] {
     [area.x, area.y, area.x + area.width, area.y + area.height]
 }
 
-fn look(screen: &Screen) -> Palette {
-    let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
+fn look(screen: &Screen, given: &Option<Theme>) -> Palette {
+    let theme = match given {
+        Some(Theme::Light) => Theme::Light,
+        Some(Theme::Dark) => Theme::Dark,
+        None => if screen.dark_mode() { Theme::Dark } else { Theme::Light },
+    };
     palette(theme, screen.accent())
 }
 
@@ -139,9 +143,17 @@ fn paint(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, smal
 /// Opens a window for the program and returns when it is closed. `news` is asked each `NEWS_EACH` milliseconds what the thread
 /// that works for the program has to tell. It can read the program, which says what the person did there. That timer also
 /// wakes the loop for messages that Windows sends without queuing them.
-pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl FnMut(&P) -> Option<N>) {
+pub fn run<N: Drop, P: Program<N>>(title: &str, program: P, news: impl FnMut(&P) -> Option<N>) {
+    run_as(title, None, program, news);
+}
+
+/// Like `run`, with the colours of `theme` in place of the ones that Windows is set to, if it is given. A test takes its
+/// pictures of both themes so, without changing the person's setting.
+pub fn run_as<N: Drop, P: Program<N>>(
+    title: &str, theme: Option<Theme>, mut program: P, mut news: impl FnMut(&P) -> Option<N>,
+) {
     let screen = Screen::open(title).expect("Windows opened no window");
-    let mut driver = Driver::new(screen.reduced_motion(), look(&screen));
+    let mut driver = Driver::new(screen.reduced_motion(), look(&screen, &theme));
     let mut dpi = screen.dpi;
     let mut large = screen.font(font_pixels(true, dpi));
     let mut small = screen.font(font_pixels(false, dpi));
@@ -165,7 +177,7 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                 }
                 Class::Settings => {
                     screen.follow_theme();
-                    let inputs = vec![Input::LessMotion(screen.reduced_motion()), Input::Theme(look(&screen))];
+                    let inputs = vec![Input::LessMotion(screen.reduced_motion()), Input::Theme(look(&screen, &theme))];
                     let (orders, steps) = driver.feed(&mut program, inputs);
                     steps.forget();
                     scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
