@@ -25,7 +25,7 @@ pub enum Event {
     ReducedOff,
 }
 
-const FULL: u32 = 1000;
+pub const FULL: u32 = 1000;
 const STEP: u32 = 100;
 
 /// Makes an animation. Reduced motion starts at the final value and never runs.

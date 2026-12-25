@@ -123,6 +123,7 @@ pub struct Screen {
     draw_text: Function,
     set_timer: Function,
     kill_timer: Function,
+    system_parameters: Function,
     create_font: Function,
     create_dc: Function,
     create_bitmap: Function,
@@ -187,6 +188,7 @@ impl Screen {
                 draw_text: user.get("DrawTextW"),
                 set_timer: user.get("SetTimer"),
                 kill_timer: user.get("KillTimer"),
+                system_parameters: user.get("SystemParametersInfoW"),
                 create_font: gdi.get("CreateFontW"),
                 create_dc: gdi.get("CreateCompatibleDC"),
                 create_bitmap: gdi.get("CreateCompatibleBitmap"),
@@ -282,11 +284,26 @@ impl Screen {
 
     /// `WM_TIMER` comes each `milliseconds`.
     pub fn start_timer(&self, milliseconds: u32) {
-        unsafe { self.set_timer.call(&[self.window, 1, milliseconds as usize, 0]) };
+        self.start_timer_at(1, milliseconds);
+    }
+
+    pub fn start_timer_at(&self, id: usize, milliseconds: u32) {
+        unsafe { self.set_timer.call(&[self.window, id, milliseconds as usize, 0]) };
     }
 
     pub fn stop_timer(&self) {
-        unsafe { self.kill_timer.call(&[self.window, 1]) };
+        self.stop_timer_at(1);
+    }
+
+    pub fn stop_timer_at(&self, id: usize) {
+        unsafe { self.kill_timer.call(&[self.window, id]) };
+    }
+
+    /// The system setting for animation of user actions. `SPI_GETANIMATION` and `ANIMATIONINFO`.
+    pub fn reduced_motion(&self) -> bool {
+        let mut info: [u32; 2] = [8, 1];
+        let result = unsafe { self.system_parameters.call(&[0x48, 8, info.as_mut_ptr() as usize, 0]) };
+        result != 0 && info[1] == 0
     }
 
     /// Asks for `WM_PAINT`.
