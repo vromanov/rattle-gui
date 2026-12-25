@@ -124,6 +124,7 @@ pub struct Screen {
     set_timer: Function,
     kill_timer: Function,
     system_parameters: Function,
+    get_key_state: Function,
     create_font: Function,
     create_dc: Function,
     create_bitmap: Function,
@@ -189,6 +190,7 @@ impl Screen {
                 set_timer: user.get("SetTimer"),
                 kill_timer: user.get("KillTimer"),
                 system_parameters: user.get("SystemParametersInfoW"),
+                get_key_state: user.get("GetKeyState"),
                 create_font: gdi.get("CreateFontW"),
                 create_dc: gdi.get("CreateCompatibleDC"),
                 create_bitmap: gdi.get("CreateCompatibleBitmap"),
@@ -297,6 +299,11 @@ impl Screen {
 
     pub fn stop_timer_at(&self, id: usize) {
         unsafe { self.kill_timer.call(&[self.window, id]) };
+    }
+
+    /// Whether Shift is down when the current keyboard message was generated.
+    pub fn shift_down(&self) -> bool {
+        (unsafe { self.get_key_state.call(&[0x10]) } as u16 & 0x8000) != 0
     }
 
     /// The system setting for animation of user actions. `SPI_GETANIMATION` and `ANIMATIONINFO`.
