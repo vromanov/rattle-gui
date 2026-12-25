@@ -3,6 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.crate.given use cut-given, descend-given, find-given, place_with-given, tile_with_sums-given
+from Prim.Native.Nat use log2
 from Rattle.layout.specs use Down, Has, Kept, Placing, at, sum_to
 from Rattle.layout.types use Rect
 from RattleOwnership.References use RefValue
@@ -29,7 +30,8 @@ place_with = record {
     Placing (at now.sums.now) now.start now.end now.window now.args.out.old now.waiting.old now.top now.low now.high now.area
       now.out.old
     × (length now.waiting.old ≡ length now.args.waiting.old)
-    × (now.high + now.top ≤ now.end);
+    × (now.high + now.top ≤ now.end)
+    × (now.steps ≤ (now.low - now.start + now.top) * (1 + log2 (2 * (now.end - now.start))) + (now.low - now.start));
   loop-high-measure = λ now. 2 * (now.end - now.low) - now.top;
 }
 
@@ -41,20 +43,23 @@ tile_with_sums = record {
     × (now.sum ≡ sum_to now.sizes.now now.i)
     × (now.sum ≤ now.i * 2 ^ 64)
     × ((j x : ℕ) → j ≤ now.i → get_elem? now.sums.old j ≡ some x → x ≡ sum_to now.sizes.now j)
-    × Kept (length now.sizes.now + 1) now.args.sums.old now.sums.old;
+    × Kept (length now.sizes.now + 1) now.args.sums.old now.sums.old
+    × (now.steps ≡ now.i);
   loop-i-measure = λ now. length now.sizes - now.i;
 }
 
 -- No rectangle before `i` has the point.
 abbrev pub find {𝓁} : find-given {𝓁, _}
 find = record {
-  loop-i = λ now. (j : ℕ) (r : Rect) → j < now.i → get_elem? now.rects.now j ≡ some r → Has r now.x now.y → ⊥;
+  loop-i = λ now. ((j : ℕ) (r : Rect) → j < now.i → get_elem? now.rects.now j ≡ some r → Has r now.x now.y → ⊥)
+    × (now.steps ≡ now.i) × (now.i ≤ length now.rects.now);
   loop-i-measure = λ now. length now.rects - now.i;
 }
 
 -- The point stays in the area of the items from `low` to `high`, and that is where these items are in any such list.
 abbrev pub descend {𝓁} : descend-given {𝓁, _}
 descend = record {
-  loop-high = λ now. Down now.sums.now now.window now.x now.y now.cuts now.low now.high now.area;
+  loop-high = λ now. Down now.sums.now now.window now.x now.y now.cuts now.low now.high now.area
+    × (now.looks ≤ now.cuts * log2 (2 * (length now.sums.now - 1)));
   loop-high-measure = λ now. now.high - now.low;
 }

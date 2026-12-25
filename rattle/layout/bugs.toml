@@ -91,14 +91,14 @@ new = "    sums[0] = sum;\n    if sizes.len() + 1 < sums.len() {\n        sums[s
 [[bug]]
 name = "out_written_past_the_end"
 meaning = "the first place after the rectangles gets one too"
-old = "\n    out[low] = area;\n}"
-new = "\n    out[low] = area;\n    if end < out.len() {\n        out[end] = area;\n    }\n}"
+old = "\n    out[low] = area;\n    steps\n}"
+new = "\n    out[low] = area;\n    if end < out.len() {\n        out[end] = area;\n    }\n    steps\n}"
 
 [[bug]]
 name = "empty_items_cut_one_by_one"
 meaning = "items of size 0 lose one at a time instead of half, so the tree is as deep as there are items"
-old = "at: low + (high - low) / 2, looks: 0"
-new = "at: low + 1, looks: 0"
+old = "return (low + (high - low) / 2, Steps::none());"
+new = "return (low + 1, Steps::none());"
 
 [[bug]]
 name = "down_edge"
@@ -109,26 +109,26 @@ new = "if x - area.x <= width {"
 [[bug]]
 name = "down_finds_nothing"
 meaning = "the lazy answer: no item is ever under the mouse"
-old = "    Some(descend(&sums[..count + 1], Rect { x: 0, y: 0, width, height }, x, y).item)"
-new = "    None"
+old = "    let (item, mut steps, looks) = descend(&sums[..count + 1], Rect { x: 0, y: 0, width, height }, x, y);\n    steps.add(looks);\n    (Some(item), steps)"
+new = "    (None, Steps::none())"
 
 [[bug]]
 name = "down_cuts_elsewhere"
 meaning = "the search halves the number of items, where the layout halves their weight"
-old = "let middle = cut(sums, low, high).at;\n        let part"
+old = "let (middle, looked) = cut(sums, low, high);\n        looks.add(looked);\n        let part"
 new = "let middle = low + (high - low) / 2;\n        let part"
 
 [[bug]]
 name = "down_takes_two_steps"
 meaning = "each cut costs two steps"
-old = "        cuts += 1;"
-new = "        cuts += 2;"
+old = "        cuts.one();"
+new = "        cuts.one();\n        cuts.one();"
 
 [[bug]]
 name = "down_allocates"
 meaning = "each move of the mouse copies the sums to the heap"
-old = "    let mut area = window;\n    let mut cuts = 0;"
-new = "    let _copy = sums.to_vec();\n    let mut area = window;\n    let mut cuts = 0;"
+old = "    let mut area = window;\n    let mut cuts = Steps::none();"
+new = "    let _copy = sums.to_vec();\n    let mut area = window;\n    let mut cuts = Steps::none();"
 
 [[bug]]
 name = "half_rounded_down"
@@ -153,3 +153,9 @@ name = "waiting_short_for_many"
 meaning = "up to 128 items get a list of 64"
 old = "} else if high - low <= 64 {"
 new = "} else if high - low <= 128 {"
+
+[[bug]]
+name = "small_window_laid_twice"
+meaning = "the rectangles are right, but a window of up to 16 items is cut up two times"
+old = "        place_with(sums, low, high, area, out, &mut [none; 16])"
+new = "        let mut both = place_with(sums, low, high, area, out, &mut [none; 16]);\n        let again = place_with(sums, low, high, area, out, &mut [none; 16]);\n        both.add(again);\n        both"

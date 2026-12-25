@@ -1,6 +1,7 @@
-from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.layout.types use Rect, Waiting
 from native.List use drop, get_elem?, get_or, length, take
+pub from Prim.Native.Nat use log2
 from RattleGenerated.Prelude use cond, eqb, ltb, max
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
@@ -133,6 +134,19 @@ depth_in (Laid.stacked _ _ _ _ _ _ _ _ first second) = 1 + max (depth_in first) 
 -- `1 + log2 items + 2 * log2 (2 * weight + 1)`.
 abbrev pub deepest : (weight items : ℕ) → ℕ
 deepest weight items = 2 * items * ((2 * weight + 1) * (2 * weight + 1))
+
+-- The most steps of a layout of `count` items. It has one cut fewer than items. Each cut takes a round to make it, a round to
+-- write one item, and at most `log2 (2 * count)` looks at sums.
+abbrev pub cutting : ℕ → ℕ
+cutting count = (count - 1) * (2 + log2 (2 * count))
+
+-- A round for each size, to sum them, and those of the layout.
+abbrev pub tiling : ℕ → ℕ
+tiling count = count + cutting count
+
+-- The most steps of a search by the cuts: no more cuts than lie above the deepest item, each a round and its looks.
+abbrev pub going_down : (weight count : ℕ) → ℕ
+going_down weight count = min (count - 1) (log2 (deepest weight count)) * (1 + log2 (2 * count))
 
 -- The rectangles of all `count` items. No items have none.
 abbrev pub LaidOut : (ℕ → ℕ) → ℕ → Rect → List Rect → Type 0
