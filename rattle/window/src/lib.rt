@@ -235,6 +235,12 @@ impl Window {
             (j : ℕ) → Seen self.now.elements.nodes j
             → (k : ℕ) × (it : Drawn) × (k < result) × (item_at out.new k ≡ Some it) × (it.index ≡ j)
         }
+        ensures in_order {
+            (k l : ℕ) (one other : Drawn) → k < l → l < result → item_at out.new k ≡ Some one
+            → item_at out.new l ≡ Some other → one.index < other.index
+        }
+        ensures rest { (k : ℕ) → result ≤ k → item_at out.new k ≡ item_at out.old k }
+        ensures fits { (result ≤ length self.now.elements.nodes) × (length out.new ≡ length out.old) }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         self.elements.draw(self.focus, out)

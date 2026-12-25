@@ -77,3 +77,9 @@ name = "click_is_tab"
 meaning = "a click moves the focus on and presses nothing"
 old = "Event::Click { x, y } => self.click(x, y),"
 new = "Event::Click { .. } => self.tab(),"
+
+[[bug]]
+name = "count_too_large"
+meaning = "the number of commands counts one that was not written"
+old = "self.elements.draw(self.focus, out)\n"
+new = "self.elements.draw(self.focus, out).saturating_add(1)\n"
