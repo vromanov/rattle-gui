@@ -27,8 +27,8 @@ new = "        self.commands.clear();"
 [[bug]]
 name = "fill_never_fades"
 meaning = "the mark of a fill is lost"
-old = "self.commands.push(Command::Fill { area, colour, fades });"
-new = "self.commands.push(Command::Fill { area, colour, fades: false });"
+old = "self.commands.push(Command::Fill { area, colour, unmarked });"
+new = "self.commands.push(Command::Fill { area, colour, unmarked: colour });"
 
 [[bug]]
 name = "write_loses_text"
@@ -74,8 +74,14 @@ new = "let low = (to % 256 * strength + from % 256 * (FULL - strength)) / FULL;"
 
 [[bug]]
 name = "all_fills_fade"
-meaning = "what is not marked fades too"
-old = "if fades { mix(themed, background(palette), strength) } else { themed }"
+meaning = "what is not marked is mixed too"
+old = "if fill == unmarked { themed } else { mix(themed, colour(palette, unmarked), strength) }"
+new = "mix(themed, background(palette), strength)"
+
+[[bug]]
+name = "mark_from_background"
+meaning = "the marked fill starts from the background of the window, so a tile that gets the mouse vanishes first"
+old = "mix(themed, colour(palette, unmarked), strength)"
 new = "mix(themed, background(palette), strength)"
 
 [[bug]]

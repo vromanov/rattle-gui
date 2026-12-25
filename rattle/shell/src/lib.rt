@@ -46,8 +46,8 @@ fn paint(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, smal
     let (colours, strength) = (driver.palette(), driver.strength());
     for &command in picture.commands.as_slice() {
         match command {
-            Command::Fill { area, colour: fill, fades } => {
-                screen.fill(&canvas, &corners(area), fill_colour(colours, fill, fades, strength));
+            Command::Fill { area, colour: fill, unmarked } => {
+                screen.fill(&canvas, &corners(area), fill_colour(colours, fill, unmarked, strength));
             }
             Command::Write { area, style, from, to } => {
                 let written = look_of(style);

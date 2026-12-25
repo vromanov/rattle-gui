@@ -4,11 +4,12 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.draw.crate.needs use impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
-  mix-overflow_add-result-2-goal
-from Rattle.draw.specs use AllSound, Sound, filled, part, written
+  mix-overflow_add-result-2-goal,
+  fill_colour-returns-clause-between-goal
+from Rattle.draw.specs use AllSound, Amid, Between, Sound, colour, filled, mix, part, written
 from Rattle.draw.types use Command
 from native.List use get_elem?, length
-from native.Nat use mul-le-mul_right
+from native.Nat use mul-add, mul-le-mul_right
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
@@ -39,7 +40,7 @@ one_command count commands now new is_now sound all i command at_i =
 pub impl-Picture-fill-invariant_of-self {𝓁} : impl-Picture-fill-invariant_of-self-goal {𝓁}
 impl-Picture-fill-invariant_of-self known = record {
     sound = one_command (length known.args.self.old.texts.items) known.args.self.old.commands.items _
-      (filled known.args.area known.args.colour known.args.fades) known.push.ensures.value tt known.ranges.self-invariant.sound;
+      (filled known.args.area known.args.colour known.args.unmarked) known.push.ensures.value tt known.ranges.self-invariant.sound;
     room_length = known.ranges.self-invariant.room_length;
   }
 
@@ -71,3 +72,63 @@ mix-overflow_add-result-2 known =
   let high : known.high.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.high.is)
     (part_small (from / 65536 % 256) (to / 65536 % 256) strength omega omega known.requires) in
   omega (low, middle, high)
+
+-- `c` weighed by the strength and by the rest of 1000 is `c` a thousand times.
+whole_of : (c strength : ℕ) → strength ≤ 1000 → c * strength + c * (1000 - strength) ≡ c * 1000
+whole_of c strength within =
+  let all : strength + (1000 - strength) ≡ 1000 = omega within in
+  sym (mul-add c strength (1000 - strength)) ∙ ap (λ n. c * n) all
+
+-- A mix of two parts of a colour lies between the two.
+part_between : (from to strength : ℕ) → strength ≤ 1000 → Amid to from (part from to strength)
+part_between from to strength within =
+  let cases : (to ≤ from) ⊎ (from ≤ to) = omega in elim cases [
+    | inl down ↦
+      let one : to * strength ≤ from * strength = mul-le-mul_right strength down in
+      let other : to * (1000 - strength) ≤ from * (1000 - strength) = mul-le-mul_right (1000 - strength) down in
+      let low : to * 1000 ≤ from * strength + to * (1000 - strength) = omega (one, whole_of to strength within) in
+      let high : from * strength + to * (1000 - strength) ≤ from * 1000 = omega (other, whole_of from strength within) in
+      inl (omega low, omega high)
+    | inr up ↦
+      let one : from * strength ≤ to * strength = mul-le-mul_right strength up in
+      let other : from * (1000 - strength) ≤ to * (1000 - strength) = mul-le-mul_right (1000 - strength) up in
+      let low : from * 1000 ≤ from * strength + to * (1000 - strength) = omega (other, whole_of from strength within) in
+      let high : from * strength + to * (1000 - strength) ≤ to * 1000 = omega (one, whole_of to strength within) in
+      inr (omega low, omega high)
+  ]
+
+mix_between : (from to strength : ℕ) → strength ≤ 1000 → Between to from (mix from to strength)
+mix_between from to strength within =
+  let low = part (from % 256) (to % 256) strength in
+  let middle = part (from / 256 % 256) (to / 256 % 256) strength in
+  let high = part (from / 65536 % 256) (to / 65536 % 256) strength in
+  let low_small : low ≤ 255 = part_small (from % 256) (to % 256) strength omega omega within in
+  let middle_small : middle ≤ 255 = part_small (from / 256 % 256) (to / 256 % 256) strength omega omega within in
+  let high_small : high ≤ 255 = part_small (from / 65536 % 256) (to / 65536 % 256) strength omega omega within in
+  let is_mix : mix from to strength ≡ low + middle * 256 + high * 65536 = refl in
+  let one : mix from to strength % 256 ≡ low = omega (is_mix, low_small) in
+  let two : mix from to strength / 256 % 256 ≡ middle = omega (is_mix, low_small, middle_small) in
+  let three : mix from to strength / 65536 % 256 ≡ high = omega (is_mix, low_small, middle_small, high_small) in
+  ( subst (Amid (to % 256) (from % 256)) (sym one) (part_between (from % 256) (to % 256) strength within)
+  , subst (Amid (to / 256 % 256) (from / 256 % 256)) (sym two) (part_between (from / 256 % 256) (to / 256 % 256) strength within)
+  , subst (Amid (to / 65536 % 256) (from / 65536 % 256)) (sym three) (part_between (from / 65536 % 256) (to / 65536 % 256) strength within))
+
+itself : (colour : ℕ) → Between colour colour colour
+itself colour = (inl (omega, omega), inl (omega, omega), inl (omega, omega))
+
+pub fill_colour-returns-clause-between {𝓁} : fill_colour-returns-clause-between-goal {𝓁}
+fill_colour-returns-clause-between known =
+  let themed = colour known.args.palette known.args.fill in
+  let before = colour known.args.palette known.args.unmarked in
+  elim known.if-fill-unmarked.branch [
+    | inl way ↦
+      let is_themed : known.if-fill-unmarked.value ≡ themed = way.value-is ∙ known.colour-themed.ensures.value in
+      let same : before ≡ themed = ap (colour known.args.palette) (sym way.if-fill-unmarked.is) in
+      subst (λ x. Between before themed x) (sym is_themed) (subst (λ a. Between a themed themed) (sym same) (itself themed))
+    | inr way ↦
+      let is_mix : known.if-fill-unmarked.value ≡ mix themed before known.args.strength =
+        way.value-is ∙ way.mix.ensures.value
+          ∙ ap (λ from. mix from way.colour.result known.args.strength) known.colour-themed.ensures.value
+          ∙ ap (λ to. mix themed to known.args.strength) way.colour.ensures.value in
+      subst (λ x. Between before themed x) (sym is_mix) (mix_between themed before known.args.strength known.requires)
+  ]
