@@ -10,6 +10,8 @@ use windows::{Function, Library, next_event, wide, window_procedure};
 
 pub use windows::Event;
 
+pub mod volume;
+
 /// SWP_NOZORDER | SWP_NOACTIVATE.
 const QUIETLY: usize = 0x14;
 
