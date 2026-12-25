@@ -193,6 +193,7 @@ impl Window {
             → Active self.old.elements.nodes j → ⊥
         }
         ensures none { (j : ℕ) → self.old.focus ≡ None → self.new.focus ≡ None → Active self.old.elements.nodes j → ⊥ }
+        ensures lands { (i : ℕ) → self.new.focus ≡ Some i → Active self.old.elements.nodes i }
         ensures same_elements { self.new.elements ≡ self.old.elements }
         ensures no_redraw { result.0 ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result.0 ≡ true → self.new ≡ self.old → ⊥ }

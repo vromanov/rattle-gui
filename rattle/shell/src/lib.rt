@@ -137,8 +137,9 @@ fn paint(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, smal
 }
 
 /// Opens a window for the program and returns when it is closed. `news` is asked each `NEWS_EACH` milliseconds what the thread
-/// that works for the program has to tell. That timer also wakes the loop for messages that Windows sends without queuing them.
-pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl FnMut() -> Option<N>) {
+/// that works for the program has to tell. It can read the program, which says what the person did there. That timer also
+/// wakes the loop for messages that Windows sends without queuing them.
+pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl FnMut(&P) -> Option<N>) {
     let screen = Screen::open(title).expect("Windows opened no window");
     let mut driver = Driver::new(screen.reduced_motion(), look(&screen));
     let mut dpi = screen.dpi;
@@ -183,7 +184,7 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                 }
                 Class::News => {
                     let mut inputs = vec![sized(&screen, dpi)];
-                    if let Some(told) = news() {
+                    if let Some(told) = news(&program) {
                         inputs.push(Input::News(told));
                     }
                     let (orders, steps) = driver.feed(&mut program, inputs);
