@@ -1,8 +1,9 @@
 #![targets("x86_64-windows")]
 
-//! Every function of Windows that the disk map calls. Nothing here decides anything, and nothing has a proof.
+//! The functions of Windows that the disk map calls, but for those that list a folder. Nothing here decides anything, and nothing
+//! has a proof.
 //!
-//! What Windows lends has a type without `Drop`: `Search`, `Font`, `Paint` and `Canvas`. A program that forgets to give one back,
+//! What Windows lends has a type without `Drop`: `Font`, `Paint` and `Canvas`. A program that forgets to give one back,
 //! or returns before it does, is refused by the compiler.
 
 use windows::{Function, Library, next_event, wide, window_procedure};
@@ -12,58 +13,22 @@ pub use windows::Event;
 /// SWP_NOZORDER | SWP_NOACTIVATE.
 const QUIETLY: usize = 0x14;
 
-/// A folder that is being listed.
-pub struct Search {
-    handle: usize,
-}
-
-/// Windows' functions for listing a folder. None of them writes to the disk.
+/// Windows' function for the whole path of a folder. It does not write to the disk. The functions that list a folder, with their
+/// contracts, are in `listing`.
 #[derive(Clone, Copy)]
 pub struct Files {
-    create: Function,
-    information: Function,
-    last_error: Function,
-    close: Function,
     full_path: Function,
 }
 
 impl Files {
     pub fn open() -> Files {
         let kernel = Library::load("kernel32.dll").unwrap();
-        Files {
-            create: kernel.get("CreateFileW"),
-            information: kernel.get("GetFileInformationByHandleEx"),
-            last_error: kernel.get("GetLastError"),
-            close: kernel.get("CloseHandle"),
-            full_path: kernel.get("GetFullPathNameW"),
-        }
+        Files { full_path: kernel.get("GetFullPathNameW") }
     }
 
     /// Writes the whole path of `path`, which ends with a zero, and gives its length. A number of `out.len()` or more: it has no room.
     pub fn full_path(&self, path: &[u16], out: &mut [u16]) -> usize {
         unsafe { self.full_path.call(&[path.as_ptr() as usize, out.len(), out.as_mut_ptr() as usize, 0]) as u32 as usize }
-    }
-
-    /// Opens `path` for listing a folder. The call gets a zero-terminated copy.
-    pub fn folder(&self, path: &[u16]) -> Option<Search> {
-        let mut terminated = Vec::with_capacity(path.len() + 1);
-        terminated.extend_from_slice(path);
-        terminated.push(0);
-        let handle = unsafe { self.create.call(&[terminated.as_ptr() as usize, 1, 7, 0, 3, 0x02000000, 0]) };
-        if handle == 0xffff_ffff_ffff_ffff { None } else { Some(Search { handle }) }
-    }
-
-    /// Fills `buffer` with `FileFullDirectoryInfo`. Gives zero, or the error of the call that failed.
-    pub fn read(&self, search: &Search, buffer: &mut [u16]) -> u32 {
-        let result = unsafe {
-            self.information.call(&[search.handle, 14, buffer.as_mut_ptr() as usize, buffer.len() * 2])
-        };
-        if result as u32 == 0 { unsafe { self.last_error.call(&[]) as u32 } } else { 0 }
-    }
-
-    pub fn close(&self, search: Search) {
-        let Search { handle } = search;
-        unsafe { self.close.call(&[handle]) };
     }
 }
 
