@@ -37,6 +37,40 @@ pub fn theme_setting() -> (u32, u32) {
     (status, light)
 }
 
+/// Where the disk map keeps the one value that it writes, below `HKEY_CURRENT_USER`.
+pub const SETTINGS: &str = "Software\\Disk map";
+
+/// The name of that value: the way to read a volume.
+const SCAN: &str = "Scan";
+
+/// What `RegGetValueW` answers for the value `Scan` below `key` of the current user: its status, and the number that it
+/// wrote. `rights::remembered` says what they mean.
+pub fn scan_setting(key: &str) -> (u32, u32) {
+    let advapi = Library::load("advapi32.dll").unwrap();
+    let (key, name) = (wide(key), wide(SCAN));
+    let mut number: u32 = 0;
+    let mut size: u32 = 4;
+    let status = unsafe {
+        advapi.get("RegGetValueW").call(&[
+            HKEY_CURRENT_USER, key.as_ptr() as usize, name.as_ptr() as usize, ONLY_A_NUMBER, 0,
+            &mut number as *mut u32 as usize, &mut size as *mut u32 as usize,
+        ]) as u32
+    };
+    (status, number)
+}
+
+/// Writes `number` as the value `Scan` below `key`, which is made if it isn't there. Gives Windows' status, 0 for done.
+pub fn keep_scan_setting(key: &str, number: u32) -> u32 {
+    let advapi = Library::load("advapi32.dll").unwrap();
+    let (key, name) = (wide(key), wide(SCAN));
+    // REG_DWORD.
+    unsafe {
+        advapi.get("RegSetKeyValueW").call(&[
+            HKEY_CURRENT_USER, key.as_ptr() as usize, name.as_ptr() as usize, 4, &number as *const u32 as usize, 4,
+        ]) as u32
+    }
+}
+
 /// Windows' function for the whole path of a folder. It does not write to the disk. The functions that list a folder, with their
 /// contracts, are in `listing`.
 #[derive(Clone, Copy)]
