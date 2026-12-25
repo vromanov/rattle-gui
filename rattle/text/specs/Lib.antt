@@ -1,7 +1,9 @@
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, min, max
+from native.Bool use eqb, leb
 from RattleGenerated.Prelude use cond, ltb, ⊤, Bool
-from native.List use drop, get_elem?, length, take
+from native.List use drop, get_elem?, get_or, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 from Rattle.core.specs.Sequences.Slice use between
@@ -22,31 +24,80 @@ Utf16 (c ∷ rest) =
   cond (ltb c 0x10000) [ c ]
     [ 0xD800 + (c - 0x10000) / 1024, 0xDC00 + (c - 0x10000) % 1024 ] ++ Utf16 rest
 
--- How many characters fit in the place, when the edge supplies `char_width`.
-abbrev pub FitCapacity : ℕ → ℕ → ℕ
-FitCapacity place char_width = place / char_width
+-- The numbers never fall below `floor` or below the one before.
+abbrev pub RisingFrom : ℕ → List ℕ → Type 0
+RisingFrom floor [] = ⊤
+RisingFrom floor (end ∷ rest) = (floor ≤ end) × RisingFrom end rest
 
--- The whole text, or a prefix and one ellipsis.
-abbrev pub FitText : List ℕ → ℕ → ℕ → List ℕ
-FitText text place char_width =
-  cond (ltb (length text) (FitCapacity place char_width + 1))
-    text
-    (take (FitCapacity place char_width - 1) text ++ [ 0x2026 ])
+-- Where each letter ends: where its last UTF-16 unit does.
+abbrev pub LetterEnds : List ℕ → List ℕ → List ℕ
+LetterEnds [] units = []
+LetterEnds (c ∷ rest) units =
+  get_or units (Utf16Len c - 1) 0 ∷ LetterEnds rest (drop (Utf16Len c) units)
 
-abbrev pub FitTruncated : List ℕ → ℕ → ℕ → Bool
-FitTruncated text place char_width = ltb (FitCapacity place char_width) (length text)
+-- The border before letter `i` of a text that begins at `begins`.
+abbrev pub Border : ℕ → List ℕ → ℕ → ℕ
+Border begins ends zero = begins
+Border begins [] (suc i) = begins
+Border begins (end ∷ rest) (suc i) = Border end rest i
 
--- Lines are contiguous ranges of the original scalar sequence. Fuel counts the remaining lines.
-abbrev pub WrapFuel : ℕ → List ℕ → ℕ → ℕ → List Line
-WrapFuel start text capacity zero = []
-WrapFuel start [] capacity (suc fuel) = []
-WrapFuel start (c ∷ rest) capacity (suc fuel) =
-  let count = min capacity (length (c ∷ rest)) in
-  record { start = start; len = count } ∷
-    WrapFuel (start + count) (drop count (c ∷ rest)) capacity fuel
+-- The width of a whole text.
+abbrev pub Last : ℕ → List ℕ → ℕ
+Last floor [] = floor
+Last floor (end ∷ rest) = Last end rest
 
-abbrev pub Wrap : List ℕ → ℕ → ℕ → List Line
-Wrap text place char_width = WrapFuel 0 text (FitCapacity place char_width) (length text)
+abbrev pub Width : List ℕ → ℕ
+Width ends = Last 0 ends
+
+-- How many letters end before `limit` or at it.
+abbrev pub Fitting : ℕ → List ℕ → ℕ
+Fitting limit [] = 0
+Fitting limit (end ∷ rest) = cond (leb end limit) (suc (Fitting limit rest)) 0
+
+-- The whole text, or the longest beginning that fits with an ellipsis, or nothing.
+abbrev pub FitText : List ℕ → List ℕ → ℕ → ℕ → List ℕ
+FitText text ends place ellipsis = cond (leb (Width ends) place) text
+  (cond (leb ellipsis place) (take (Fitting (place - ellipsis) ends) text ++ [ 0x2026 ]) [])
+
+abbrev pub Distance : ℕ → ℕ → ℕ
+Distance one other = (one - other) + (other - one)
+
+-- The borders up to the middle of the next letter.
+abbrev pub CaretAt : ℕ → List ℕ → ℕ → ℕ
+CaretAt begins [] offset = 0
+CaretAt begins (end ∷ rest) offset = cond (leb (offset * 2) (begins + end)) 0 (suc (CaretAt end rest offset))
+
+-- No letter has the width 0.
+abbrev pub NoneEmpty : ℕ → List ℕ → Type 0
+NoneEmpty begins [] = ⊤
+NoneEmpty begins (end ∷ rest) = (begins < end) × NoneEmpty end rest
+
+-- The position behind the last space, or 0 if there is none.
+abbrev pub AfterSpace : List ℕ → ℕ
+AfterSpace [] = 0
+AfterSpace (c ∷ rest) = cond (ltb 0 (AfterSpace rest)) (suc (AfterSpace rest)) (cond (eqb c 32) 1 0)
+
+-- The length of the next line, when `fitting` of the letters that are left fit.
+abbrev pub LineLength : List ℕ → ℕ → ℕ
+LineLength left fitting = cond (leb (length left) fitting) (length left)
+  (cond (ltb 0 (AfterSpace (take fitting left))) (AfterSpace (take fitting left)) (max fitting 1))
+
+-- How many of the letters from `start` on fit into the place.
+abbrev pub FitsFrom : List ℕ → ℕ → ℕ → ℕ
+FitsFrom ends place start = Fitting (Border 0 ends start + place) (drop start ends)
+
+abbrev pub LengthAt : List ℕ → List ℕ → ℕ → ℕ → ℕ
+LengthAt text ends place start = LineLength (drop start text) (FitsFrom ends place start)
+
+-- Fuel counts the lines that can still come.
+abbrev pub WrapFuel : List ℕ → List ℕ → ℕ → ℕ → ℕ → List Line
+WrapFuel text ends place start zero = []
+WrapFuel text ends place start (suc fuel) = cond (leb (length text) start) []
+  (record { start = start; len = LengthAt text ends place start }
+    ∷ WrapFuel text ends place (start + LengthAt text ends place start) fuel)
+
+abbrev pub Wrap : List ℕ → List ℕ → ℕ → List Line
+Wrap text ends place = WrapFuel text ends place 0 (length text)
 
 -- The characters in one line, and in all the lines made so far.
 abbrev pub LineText : List ℕ → Line → List ℕ
@@ -56,14 +107,17 @@ abbrev pub LinesText : List ℕ → List Line → List ℕ
 LinesText text [] = []
 LinesText text (line ∷ rest) = LineText text line ++ LinesText text rest
 
--- Every line fits in the capacity supplied by the edge.
-abbrev pub LinesWithin : ℕ → List Line → Type 0
-LinesWithin capacity [] = ⊤
-LinesWithin capacity (line ∷ rest) = line.len ≤ capacity × LinesWithin capacity rest
+-- A line is not empty, and it fits the place, unless it is a single letter.
+abbrev pub LineFits : List ℕ → ℕ → Line → Type 0
+LineFits ends place line = (0 < line.len)
+  × ((Border 0 ends (line.start + line.len) - Border 0 ends line.start ≤ place) ⊎ (line.len ≡ 1))
 
-abbrev pub WrapProperties : List ℕ → ℕ → ℕ → List Line → Type 0
-WrapProperties text place char_width lines =
-  (LinesText text lines ≡ text) × LinesWithin (FitCapacity place char_width) lines
+abbrev pub LinesFit : List ℕ → ℕ → List Line → Type 0
+LinesFit ends place [] = ⊤
+LinesFit ends place (line ∷ rest) = LineFits ends place line × LinesFit ends place rest
+
+abbrev pub WrapProperties : List ℕ → List ℕ → ℕ → List Line → Type 0
+WrapProperties text ends place lines = (LinesText text lines ≡ text) × LinesFit ends place lines
 
 -- The caret produced by one selection key.
 abbrev pub KeyCaret : Key → ℕ → ℕ → ℕ

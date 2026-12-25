@@ -1,7 +1,9 @@
 #![targets("x86_64-linux")]
 #![total]
 
-//! Text as Unicode scalars, with pure width arguments and UTF-16 encoding at the edge.
+//! Text as Unicode scalars, with UTF-16 encoding at the edge. The font of a window is proportional, so the edge measures where
+//! each letter ends, and what depends on widths takes these ends as an argument. A letter is one scalar, so no function cuts a
+//! surrogate pair in half.
 
 /// The text shown after fitting, and whether it was shortened.
 #[derive(Drop)]
@@ -47,7 +49,8 @@ pub fn utf16_len(character: u32) -> usize
 }
 
 /// Encodes Unicode scalars as UTF-16 units. A scalar above `0xFFFF` becomes a surrogate pair.
-/// Steps: one for each input scalar. Memory: one or two units for each scalar.
+/// Steps: one for each input scalar.
+/// Memory: one or two units for each scalar.
 pub fn encode(text: &[u32]) -> Vec<u16>
     requires { specs.Unicode text.now }
     ensures { result ≡ specs.Utf16 text.now }
@@ -66,60 +69,194 @@ pub fn encode(text: &[u32]) -> Vec<u16>
 }
 
 /// Gives the whole text back on demand.
-/// Steps: one for each character. Memory: one copy of the text.
+/// Steps: one for each character.
+/// Memory: one copy of the text.
 pub fn whole(text: &[u32]) -> Vec<u32>
     ensures { result ≡ text.now }
 {
     text.to_vec()
 }
 
-/// Fits text into a place whose width and character width come from the edge.
-/// A shortened text ends with one ellipsis. The whole text remains available through `whole`.
-/// Steps: one for each returned character. Memory: one copy of the returned text.
-pub fn fit(text: &[u32], place: usize, char_width: usize) -> Fit
-    requires { 0 < char_width × char_width ≤ place }
-    ensures text { result.text ≡ specs.FitText text.now place char_width }
-    ensures truncated { result.truncated ≡ specs.FitTruncated text.now place char_width }
+/// Where each letter of a text ends, counted from the start of the text. It never falls.
+#[derive(Drop)]
+pub struct Ends {
+    at: Vec<u32>,
+    ghost rising: { specs.RisingFrom 0 at },
+}
+
+impl Ends {
+    /// The ends of the letters of `text`. `units` says where each of its UTF-16 units ends, as `GetTextExtentExPointW` gives it:
+    /// a letter ends where its last unit does. `None` if there is not one number for each unit, or if the numbers fall.
+    /// Steps: one for each letter.
+    /// Memory: a number for each letter.
+    pub fn of(text: &[u32], units: &[u32]) -> Option<Ends>
+        ensures taken {
+            (ends : types.Ends) → result ≡ Some ends
+            → (ends.at ≡ specs.LetterEnds text.now units.now) × (length ends.at ≡ length text.now)
+              × (length units.now ≡ length (specs.Utf16 text.now)) × specs.RisingFrom 0 units.now
+        }
+        ensures refused { result ≡ None → length units.now ≡ length (specs.Utf16 text.now) → specs.RisingFrom 0 units.now → ⊥ }
+    {
+        let mut at = Vec::new();
+        let mut unit = 0;
+        let mut last = 0;
+        let mut i = 0;
+        while i < text.len() {
+            let width = utf16_len(text[i]);
+            if units.len() - unit < width {
+                return None;
+            }
+            if width == 2 {
+                if units[unit] < last {
+                    return None;
+                }
+                last = units[unit];
+                unit += 1;
+            }
+            let end = units[unit];
+            if end < last {
+                return None;
+            }
+            last = end;
+            unit += 1;
+            at.push(end);
+            i += 1;
+        }
+        if unit != units.len() {
+            return None;
+        }
+        Some(Ends { at })
+    }
+
+    /// How many letters there are.
+    /// Steps: constant.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.at }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.at.len()
+    }
+
+    /// Where the caret stands: at the border before letter `caret`, or behind the last one.
+    /// Steps: constant.
+    pub fn place(&self, caret: usize) -> u32
+        requires { caret ≤ length self.now.at }
+        ensures { result ≡ specs.Border 0 self.now.at caret }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        if caret == 0 { 0 } else { self.at[caret - 1] }
+    }
+
+    /// The border between two letters that is nearest to `offset`. Halfway through a letter, the border before it.
+    /// Steps: one for each letter before the caret.
+    pub fn caret_at(&self, offset: u32) -> usize
+        ensures placed { result ≡ specs.CaretAt 0 self.now.at offset }
+        ensures inside { result ≤ length self.now.at }
+        ensures nearest {
+            (j : ℕ) → j ≤ length self.now.at
+            → specs.Distance (specs.Border 0 self.now.at result) offset ≤ specs.Distance (specs.Border 0 self.now.at j) offset
+        }
+        ensures back {
+            (caret : ℕ) → caret ≤ length self.now.at → specs.NoneEmpty 0 self.now.at → offset ≡ specs.Border 0 self.now.at caret
+            → result ≡ caret
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut caret = 0;
+        let mut begins = 0;
+        while caret < self.at.len() {
+            let end = self.at[caret];
+            if offset as u64 * 2 <= begins as u64 + end as u64 {
+                break;
+            }
+            begins = end;
+            caret += 1;
+        }
+        caret
+    }
+}
+
+/// Fits a text into a place. A text that is too wide keeps the longest beginning that fits together with an ellipsis, which is
+/// `ellipsis` wide. If not even the ellipsis fits, nothing is shown. The whole text remains available through `whole`.
+/// Steps: one for each returned letter.
+/// Memory: one copy of the returned text.
+pub fn fit(text: &[u32], ends: &Ends, place: u32, ellipsis: u32) -> Fit
+    requires { length ends.now.at ≡ length text.now }
+    ensures text { result.text ≡ specs.FitText text.now ends.now.at place ellipsis }
+    ensures truncated { result.truncated ≡ ltb place (specs.Width ends.now.at) }
+    ensures within {
+        result.truncated ≡ true → ellipsis ≤ place
+        → specs.Border 0 ends.now.at (length result.text - 1) + ellipsis ≤ place
+    }
+    ensures longest {
+        (j : ℕ) → result.truncated ≡ true → j ≤ length text.now → specs.Border 0 ends.now.at j + ellipsis ≤ place
+        → j + 1 ≤ length result.text
+    }
+    ensures nothing { result.truncated ≡ true → place < ellipsis → result.text ≡ [] }
 {
-    let capacity = place / char_width;
-    if text.len() <= capacity {
+    let count = text.len();
+    if count == 0 || ends.at[count - 1] <= place {
         return Fit { text: text.to_vec(), truncated: false };
     }
-    let mut out = text[..capacity - 1].to_vec();
+    if ellipsis > place {
+        return Fit { text: Vec::new(), truncated: true };
+    }
+    let limit = place - ellipsis;
+    let mut kept = 0;
+    while kept < count && ends.at[kept] <= limit {
+        kept += 1;
+    }
+    let mut out = text[..kept].to_vec();
     out.push(0x2026);
     Fit { text: out, truncated: true }
 }
 
-/// Splits text into lines of at most `place / char_width` characters.
-/// Every input character occurs in exactly one line, in its original order.
-/// Steps: one for each line. Memory: one `Line` for each line.
-pub fn wrap(text: &[u32], place: usize, char_width: usize) -> Vec<Line>
-    requires { 0 < char_width × char_width ≤ place }
-    ensures { result ≡ specs.Wrap text.now place char_width }
-    ensures properties { specs.WrapProperties text.now place char_width result }
+/// Splits a text into lines of a place. A line ends after its last space if it has one, else inside the word, and the last line
+/// takes all that is left. A single letter that is wider than the place gets a line of its own.
+/// Every letter occurs in exactly one line, in its original order.
+/// Steps: at most two for each letter, because the letters behind a line's last space all go into the next line.
+/// Memory: one `Line` for each line.
+pub fn wrap(text: &[u32], ends: &Ends, place: u32) -> Vec<Line>
+    requires { length ends.now.at ≡ length text.now }
+    ensures { result ≡ specs.Wrap text.now ends.now.at place }
+    ensures properties { specs.WrapProperties text.now ends.now.at place result }
 {
-    let capacity = place / char_width;
+    let count = text.len();
     let mut lines = Vec::new();
     let mut start = 0;
-    while start < text.len() {
-        let remaining = text.len() - start;
-        let count = if remaining < capacity { remaining } else { capacity };
-        lines.push(Line { start, len: count });
-        start += count;
+    while start < count {
+        let begins = if start == 0 { 0 } else { ends.at[start - 1] };
+        let mut next = start;
+        let mut after_space = start;
+        while next < count && ends.at[next] - begins <= place {
+            if text[next] == 32 {
+                after_space = next + 1;
+            }
+            next += 1;
+        }
+        let stop = if next == count {
+            count
+        } else if after_space > start {
+            after_space
+        } else if next > start {
+            next
+        } else {
+            start + 1
+        };
+        lines.push(Line { start, len: stop - start });
+        start = stop;
     }
     lines
 }
 
-/// Starts a selection at a mouse offset. The edge supplies `char_width`.
-/// Steps: constant. Memory: none.
-pub fn select_at(text_len: usize, offset: usize, char_width: usize) -> Selection
-    requires { 0 < char_width }
-    ensures placed { (result.anchor ≡ min (offset / char_width) text_len) × (result.caret ≡ min (offset / char_width) text_len) }
-    ensures valid { (result.anchor ≤ text_len) × (result.caret ≤ text_len) }
-    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+/// Starts a selection at a click `offset` from the start of the text: the caret goes to the nearest border between two letters.
+/// Steps: those of `Ends::caret_at`. Memory: none.
+pub fn select_at(ends: &Ends, offset: u32) -> Selection
+    ensures placed { (result.anchor ≡ specs.CaretAt 0 ends.now.at offset) × (result.caret ≡ specs.CaretAt 0 ends.now.at offset) }
+    ensures valid { (result.anchor ≤ length ends.now.at) × (result.caret ≤ length ends.now.at) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
-    let position = offset / char_width;
-    let at = if position < text_len { position } else { text_len };
+    let at = ends.caret_at(offset);
     Selection { anchor: at, caret: at }
 }
 

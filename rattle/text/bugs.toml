@@ -13,28 +13,112 @@ old = '            out.push((0xDC00 + rest % 1024) as u16);'
 new = '            out.push((0xDC00 + rest % 1024 + 1) as u16);'
 
 [[bug]]
+name = "of_refuses_all"
+meaning = "no text gets its letter ends"
+old = '''        Some(Ends { at })
+'''
+new = '''        None
+'''
+
+[[bug]]
+name = "of_takes_falling"
+meaning = "a list of ends that falls is taken"
+old = '''            if end < last {
+                return None;'''
+new = '''            if end < 0 {
+                return None;'''
+
+[[bug]]
+name = "of_takes_long"
+meaning = "a list with a number too many is taken"
+old = '''        if unit != units.len() {'''
+new = '''        if unit > units.len() {'''
+
+[[bug]]
+name = "of_pair_first_unit"
+meaning = "a letter of two units ends where its first unit does"
+old = '''            let end = units[unit];'''
+new = '''            let end = units[unit + 1 - width];'''
+
+[[bug]]
+name = "place_off_by_one"
+meaning = "the caret stands behind the letter in front of it"
+old = '''if caret == 0 { 0 } else { self.at[caret - 1] }'''
+new = '''if caret == 0 { 0 } else { self.at[caret / 2] }'''
+
+[[bug]]
+name = "caret_at_start_of_letter"
+meaning = "a click goes to the border in front of the letter, not to the nearest"
+old = '''if offset as u64 * 2 <= begins as u64 + end as u64 {'''
+new = '''if (offset as u64) < end as u64 {'''
+
+[[bug]]
+name = "caret_at_uncounted"
+meaning = "a click behind the text puts the caret behind it"
+old = '''        let mut caret = 0;
+        let mut begins = 0;
+        while caret < self.at.len() {'''
+new = '''        let mut caret = 0;
+        let mut begins = 0;
+        while caret < self.at.len() + 1 {'''
+
+[[bug]]
+name = "fit_no_room_for_ellipsis"
+meaning = "the ellipsis is put behind a place full of letters"
+old = '''    let limit = place - ellipsis;'''
+new = '''    let limit = place;'''
+
+[[bug]]
+name = "fit_one_short"
+meaning = "a shortened text drops a letter that fits"
+old = '''    while kept < count && ends.at[kept] <= limit {'''
+new = '''    while kept < count && ends.at[kept] < limit {'''
+
+[[bug]]
+name = "fit_ellipsis_alone"
+meaning = "an ellipsis is shown in a place that is too narrow for it"
+old = '''    if ellipsis > place {'''
+new = '''    if ellipsis > place && place == 0 {'''
+
+[[bug]]
 name = "fit_wrong_ellipsis"
 meaning = "a shortened text ends with the wrong mark"
-old = '    out.push(0x2026);'
-new = '    out.push(0x2027);'
+old = '''    out.push(0x2026);'''
+new = '''    out.push(0x2027);'''
 
 [[bug]]
 name = "wrap_lost_last"
-meaning = "the last character is not put in a line"
-old = '    while start < text.len() {'
-new = '    while start + 1 < text.len() {'
+meaning = "the last letter is not put in a line"
+old = '''    while start < count {'''
+new = '''    while start + 1 < count {'''
 
 [[bug]]
 name = "wrap_too_wide"
 meaning = "a line can be wider than its place"
-old = '        let count = if remaining < capacity { remaining } else { capacity };'
-new = '        let count = remaining;'
+old = '''        while next < count && ends.at[next] - begins <= place {'''
+new = '''        while next < count {'''
 
 [[bug]]
-name = "select_at_uncapped"
-meaning = "a click behind the text puts the selection behind it"
-old = '    let at = if position < text_len { position } else { text_len };'
-new = '    let at = position;'
+name = "wrap_cuts_words"
+meaning = "a line is cut inside a word although it has a space"
+old = '''        } else if after_space > start {
+            after_space
+'''
+new = '''        } else if after_space > next {
+            after_space
+'''
+
+[[bug]]
+name = "wrap_nothing"
+meaning = "no line is made"
+old = '''    while start < count {'''
+new = '''    while start < count && count == 0 {'''
+
+[[bug]]
+name = "select_at_start"
+meaning = "every click selects the start of the text"
+old = '''    let at = ends.caret_at(offset);'''
+new = '''    let at = 0;'''
 
 [[bug]]
 name = "select_key_home_stays"
@@ -57,5 +141,6 @@ new = '    out.extend_from_slice(&text[0..0]);'
 [[bug]]
 name = "selection_allocates"
 meaning = "a mouse selection allocates a copy"
-old = '    let position = offset / char_width;'
-new = "    let _copy = [0u32; 1].to_vec();\n    let position = offset / char_width;"
+old = '''    let at = ends.caret_at(offset);'''
+new = '''    let _copy = [0u32; 1].to_vec();
+    let at = ends.caret_at(offset);'''

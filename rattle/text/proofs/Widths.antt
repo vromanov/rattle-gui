@@ -1,0 +1,400 @@
+-- Lists of letter ends that rise: where the borders are, what fits, where the caret goes and where lines break.
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, max, min
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next
+from Rattle.text.specs use AfterSpace, Border, CaretAt, Distance, FitsFrom, Fitting, Last, LengthAt, LetterEnds, LineLength,
+  LinesFit, LinesText, NoneEmpty, RisingFrom, Utf16, Utf16Len, WrapFuel
+from Rattle.text.types use Line
+from native.Nat use max-eq_left, min-le_left
+from native.Bool use eqb, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, drop-drop, drop_of_length-le, get_elem?, get_or, length, length-drop, length-take, take, take-append-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub utf16_step : (c : ℕ) (rest : List ℕ) → length (Utf16 (c ∷ rest)) ≡ Utf16Len c + length (Utf16 rest)
+utf16_step c rest = by (ltb c 0x10000) refl
+  where
+    by : (small : Bool) → ltb c 0x10000 ≡ small → length (Utf16 (c ∷ rest)) ≡ Utf16Len c + length (Utf16 rest)
+    by true is = grind (is)
+    by false is = grind (is)
+
+-- The end of letter `i` is the border behind it, and the border before it is not behind that.
+pub border_step : (b : ℕ) (at : List ℕ) (i e : ℕ) → get_elem? at i ≡ some e → Border b at (suc i) ≡ e
+border_step b [] i e found = absurd (omega (at_bound [] i found))
+border_step b (x ∷ rest) zero e found = let same : x ≡ e = grind only (found) in same
+border_step b (x ∷ rest) (suc i) e found = border_step x rest i e found
+
+pub rising_next : (b : ℕ) (at : List ℕ) (i e : ℕ) → RisingFrom b at → get_elem? at i ≡ some e → Border b at i ≤ e
+rising_next b [] i e _ found = absurd (omega (at_bound [] i found))
+rising_next b (x ∷ rest) zero e rising found =
+  let same : x ≡ e = grind only (found) in omega (rising.0, same)
+rising_next b (x ∷ rest) (suc i) e rising found = rising_next x rest i e rising.1 found
+
+pub border_mono : (b : ℕ) (at : List ℕ) (i j : ℕ) → RisingFrom b at → i ≤ j → j ≤ length at → Border b at i ≤ Border b at j
+border_mono b [] zero zero _ _ _ = omega
+border_mono b [] zero (suc j) _ _ _ = omega
+border_mono b [] (suc i) zero _ low _ = absurd (omega low)
+border_mono b [] (suc i) (suc j) _ _ _ = omega
+border_mono b (x ∷ rest) zero zero _ _ _ = omega
+border_mono b (x ∷ rest) zero (suc j) rising _ bound =
+  let higher : x ≤ Border x rest j = border_mono x rest zero j rising.1 omega (omega bound) in
+  omega (rising.0, higher)
+border_mono b (x ∷ rest) (suc i) zero _ low _ = absurd (omega low)
+border_mono b (x ∷ rest) (suc i) (suc j) rising low bound = border_mono x rest i j rising.1 (omega low) (omega bound)
+
+pub rising_snoc : (floor : ℕ) (xs : List ℕ) (e : ℕ) → RisingFrom floor xs → Last floor xs ≤ e → RisingFrom floor (xs ++ [ e ])
+rising_snoc floor [] e _ above = (above, tt)
+rising_snoc floor (x ∷ rest) e rising above = (rising.0, rising_snoc x rest e rising.1 above)
+
+pub last_snoc : (floor : ℕ) (xs : List ℕ) (e : ℕ) → Last floor (xs ++ [ e ]) ≡ e
+last_snoc floor [] e = refl
+last_snoc floor (x ∷ rest) e = last_snoc x rest e
+
+pub last_border : (floor : ℕ) (xs : List ℕ) → Last floor xs ≡ Border floor xs (length xs)
+last_border floor [] = refl
+last_border floor (x ∷ rest) = last_border x rest
+
+pub fitting_length : (limit : ℕ) (at : List ℕ) → Fitting limit at ≤ length at
+fitting_length limit [] = omega
+fitting_length limit (x ∷ rest) = by (fitting_length limit rest) (leb x limit) refl
+  where
+    by : Fitting limit rest ≤ length rest → (yes : Bool) → leb x limit ≡ yes → Fitting limit (x ∷ rest) ≤ length (x ∷ rest)
+    by shorter true is =
+      let more : Fitting limit (x ∷ rest) ≡ suc (Fitting limit rest) = ap (λ b. cond b (suc (Fitting limit rest)) 0) is in
+      omega (more, shorter)
+    by _ false is =
+      let none : Fitting limit (x ∷ rest) ≡ 0 = ap (λ b. cond b (suc (Fitting limit rest)) 0) is in
+      omega none
+
+-- The letters that fit end inside the limit.
+pub fitting_within : (b limit : ℕ) (at : List ℕ) → b ≤ limit → Border b at (Fitting limit at) ≤ limit
+fitting_within b limit [] inside = inside
+fitting_within b limit (x ∷ rest) inside = by (λ low. fitting_within x limit rest low) (leb x limit) refl
+  where
+    by : (x ≤ limit → Border x rest (Fitting limit rest) ≤ limit) → (yes : Bool) → leb x limit ≡ yes
+      → Border b (x ∷ rest) (Fitting limit (x ∷ rest)) ≤ limit
+    by deeper true is =
+      let more : Fitting limit (x ∷ rest) ≡ suc (Fitting limit rest) = ap (λ b. cond b (suc (Fitting limit rest)) 0) is in
+      subst (λ n. Border b (x ∷ rest) n ≤ limit) (sym more) (deeper ((leb-eq-true_iff x limit).0 is))
+    by _ false is =
+      let none : Fitting limit (x ∷ rest) ≡ 0 = ap (λ b. cond b (suc (Fitting limit rest)) 0) is in
+      subst (λ n. Border b (x ∷ rest) n ≤ limit) (sym none) inside
+
+pub fitting_longest : (b limit : ℕ) (at : List ℕ) (j : ℕ) → RisingFrom b at → j ≤ length at → Border b at j ≤ limit
+  → j ≤ Fitting limit at
+fitting_longest b limit at zero _ _ _ = omega
+fitting_longest b limit [] (suc j) _ bound _ = absurd (omega bound)
+fitting_longest b limit (x ∷ rest) (suc j) rising bound inside =
+  let higher : x ≤ Border x rest j = border_mono x rest zero j rising.1 omega (omega bound) in
+  let fits : leb x limit ≡ true = (leb-eq-true_iff x limit).1 (omega (higher, inside)) in
+  let more : Fitting limit (x ∷ rest) ≡ suc (Fitting limit rest) = ap (λ b. cond b (suc (Fitting limit rest)) 0) fits in
+  omega (more, fitting_longest x limit rest j rising.1 (omega bound) inside)
+
+pub caret_length : (b : ℕ) (at : List ℕ) (offset : ℕ) → CaretAt b at offset ≤ length at
+caret_length b [] offset = omega
+caret_length b (x ∷ rest) offset = by (caret_length x rest offset) (leb (offset * 2) (b + x)) refl
+  where
+    by : CaretAt x rest offset ≤ length rest → (before : Bool) → leb (offset * 2) (b + x) ≡ before
+      → CaretAt b (x ∷ rest) offset ≤ length (x ∷ rest)
+    by _ true is =
+      let here : CaretAt b (x ∷ rest) offset ≡ 0 = ap (λ y. cond y 0 (suc (CaretAt x rest offset))) is in
+      omega here
+    by shorter false is =
+      let after : CaretAt b (x ∷ rest) offset ≡ suc (CaretAt x rest offset) = ap (λ y. cond y 0 (suc (CaretAt x rest offset))) is in
+      omega (after, shorter)
+
+-- Before the middle of the first letter, the border before it is the nearest one.
+first_nearest : (b x : ℕ) (rest : List ℕ) (offset other : ℕ) → RisingFrom b (x ∷ rest) → other ≤ length (x ∷ rest)
+  → offset * 2 ≤ b + x → Distance b offset ≤ Distance (Border b (x ∷ rest) other) offset
+first_nearest b x rest offset zero _ _ _ = omega
+first_nearest b x rest offset (suc other) rising inside half =
+  let higher : x ≤ Border x rest other = border_mono x rest zero other rising.1 omega (omega inside) in
+  omega (higher, rising.0, half)
+
+-- Behind it, the nearest one of the rest is nearer than the border before the first letter too.
+later_nearest : (b x : ℕ) (rest : List ℕ) (offset caret other : ℕ) → RisingFrom b (x ∷ rest) → other ≤ length (x ∷ rest)
+  → b + x < offset * 2
+  → ((k : ℕ) → k ≤ length rest → Distance (Border x rest caret) offset ≤ Distance (Border x rest k) offset)
+  → Distance (Border x rest caret) offset ≤ Distance (Border b (x ∷ rest) other) offset
+later_nearest b x rest offset caret zero rising _ past nearest =
+  let at_end : Distance (Border x rest caret) offset ≤ Distance x offset = nearest zero omega in
+  omega (at_end, rising.0, past)
+later_nearest b x rest offset caret (suc other) _ inside _ nearest = nearest other (omega inside)
+
+-- No border is nearer to the offset than the one of the caret.
+pub caret_nearest : (b : ℕ) (at : List ℕ) (offset j : ℕ) → RisingFrom b at → j ≤ length at
+  → Distance (Border b at (CaretAt b at offset)) offset ≤ Distance (Border b at j) offset
+caret_nearest b [] offset zero _ _ = omega
+caret_nearest b [] offset (suc j) _ bound = absurd (omega bound)
+caret_nearest b (x ∷ rest) offset j rising bound =
+  by (λ k inside. caret_nearest x rest offset k rising.1 inside) (leb (offset * 2) (b + x)) refl
+  where
+    by : ((k : ℕ) → k ≤ length rest
+        → Distance (Border x rest (CaretAt x rest offset)) offset ≤ Distance (Border x rest k) offset)
+      → (before : Bool) → leb (offset * 2) (b + x) ≡ before
+      → Distance (Border b (x ∷ rest) (CaretAt b (x ∷ rest) offset)) offset ≤ Distance (Border b (x ∷ rest) j) offset
+    by _ true is =
+      let here : CaretAt b (x ∷ rest) offset ≡ 0 = ap (λ y. cond y 0 (suc (CaretAt x rest offset))) is in
+      let half : offset * 2 ≤ b + x = (leb-eq-true_iff (offset * 2) (b + x)).0 is in
+      subst (λ caret. Distance (Border b (x ∷ rest) caret) offset ≤ Distance (Border b (x ∷ rest) j) offset) (sym here)
+        (first_nearest b x rest offset j rising bound half)
+    by nearest false is =
+      let after : CaretAt b (x ∷ rest) offset ≡ suc (CaretAt x rest offset) = ap (λ y. cond y 0 (suc (CaretAt x rest offset))) is in
+      let past : b + x < offset * 2 = (leb-eq-false_iff (offset * 2) (b + x)).0 is in
+      subst (λ caret. Distance (Border b (x ∷ rest) caret) offset ≤ Distance (Border b (x ∷ rest) j) offset) (sym after)
+        (later_nearest b x rest offset (CaretAt x rest offset) j rising bound past nearest)
+
+-- From a border back to its caret: the same one, if no letter is empty.
+pub caret_back : (b : ℕ) (at : List ℕ) (caret : ℕ) → RisingFrom b at → NoneEmpty b at → caret ≤ length at
+  → CaretAt b at (Border b at caret) ≡ caret
+caret_back b [] zero _ _ _ = refl
+caret_back b [] (suc caret) _ _ bound = absurd (omega bound)
+caret_back b (x ∷ rest) zero rising _ _ =
+  let before : leb (b * 2) (b + x) ≡ true = (leb-eq-true_iff (b * 2) (b + x)).1 (omega rising.0) in
+  ap (λ y. cond y 0 (suc (CaretAt x rest b))) before
+caret_back b (x ∷ rest) (suc caret) rising full bound =
+  let offset = Border x rest caret in
+  let higher : x ≤ offset = border_mono x rest zero caret rising.1 omega (omega bound) in
+  let past : leb (offset * 2) (b + x) ≡ false = (leb-eq-false_iff (offset * 2) (b + x)).1 (omega (higher, full.0)) in
+  ap (λ y. cond y 0 (suc (CaretAt x rest offset))) past
+    ∙ ap suc (caret_back x rest caret rising.1 full.1 (omega bound))
+
+-- The position behind the last space, after one more letter.
+pub after_space_snoc : (xs : List ℕ) (c : ℕ) → AfterSpace (xs ++ [ c ]) ≡ cond (eqb c 32) (suc (length xs)) (AfterSpace xs)
+after_space_snoc [] c = by (eqb c 32) refl
+  where
+    by : (space : Bool) → eqb c 32 ≡ space → AfterSpace [ c ] ≡ cond (eqb c 32) 1 0
+    by true is = grind (is)
+    by false is = grind (is)
+after_space_snoc (x ∷ xs) c = by (after_space_snoc xs c) (eqb c 32) refl
+  where
+    by : AfterSpace (xs ++ [ c ]) ≡ cond (eqb c 32) (suc (length xs)) (AfterSpace xs) → (space : Bool) → eqb c 32 ≡ space
+      → AfterSpace ((x ∷ xs) ++ [ c ]) ≡ cond (eqb c 32) (suc (length (x ∷ xs))) (AfterSpace (x ∷ xs))
+    by deeper true is =
+      let inner : AfterSpace (xs ++ [ c ]) ≡ suc (length xs) =
+        deeper ∙ ap (λ y. cond y (suc (length xs)) (AfterSpace xs)) is in
+      grind (is, inner)
+    by deeper false is =
+      let inner : AfterSpace (xs ++ [ c ]) ≡ AfterSpace xs =
+        deeper ∙ ap (λ y. cond y (suc (length xs)) (AfterSpace xs)) is in
+      grind (is, inner)
+
+one_space : (space : Bool) (n : ℕ) → n ≡ cond space 1 0 → n ≤ 1
+one_space true n value = omega value
+one_space false n value = omega value
+
+pub after_space_length : (xs : List ℕ) → AfterSpace xs ≤ length xs
+after_space_length [] = omega
+after_space_length (x ∷ xs) = by (after_space_length xs) (ltb 0 (AfterSpace xs)) refl
+  where
+    by : AfterSpace xs ≤ length xs → (found : Bool) → ltb 0 (AfterSpace xs) ≡ found → AfterSpace (x ∷ xs) ≤ length (x ∷ xs)
+    by shorter true is =
+      let here : AfterSpace (x ∷ xs) ≡ suc (AfterSpace xs) =
+        ap (λ y. cond y (suc (AfterSpace xs)) (cond (eqb x 32) 1 0)) is in
+      omega (here, shorter)
+    by _ false is =
+      let here : AfterSpace (x ∷ xs) ≡ cond (eqb x 32) 1 0 = ap (λ y. cond y (suc (AfterSpace xs)) (cond (eqb x 32) 1 0)) is in
+      omega (one_space (eqb x 32) (AfterSpace (x ∷ xs)) here)
+
+-- One letter of one unit, and one of two, at the front of the units.
+pub letter_ends_one : (c e : ℕ) (rest after : List ℕ) → Utf16Len c ≡ 1 → LetterEnds (c ∷ rest) (e ∷ after) ≡ e ∷ LetterEnds rest after
+letter_ends_one c e rest after one =
+  let first : LetterEnds (c ∷ rest) (e ∷ after) ≡ get_or (e ∷ after) (1 - 1) 0 ∷ LetterEnds rest (drop 1 (e ∷ after)) =
+    ap (λ w. get_or (e ∷ after) (w - 1) 0 ∷ LetterEnds rest (drop w (e ∷ after))) one in
+  first ∙ grind
+
+pub letter_ends_two : (c u e : ℕ) (rest after : List ℕ) → Utf16Len c ≡ 2
+  → LetterEnds (c ∷ rest) (u ∷ e ∷ after) ≡ e ∷ LetterEnds rest after
+letter_ends_two c u e rest after two =
+  let first : LetterEnds (c ∷ rest) (u ∷ e ∷ after)
+      ≡ get_or (u ∷ e ∷ after) (2 - 1) 0 ∷ LetterEnds rest (drop 2 (u ∷ e ∷ after)) =
+    ap (λ w. get_or (u ∷ e ∷ after) (w - 1) 0 ∷ LetterEnds rest (drop w (u ∷ e ∷ after))) two in
+  first ∙ grind
+
+-- The line breaking: a caret that stops.
+pub stop_end : (at : List ℕ) (caret begins offset : ℕ) → length at ≤ caret → CaretAt begins (drop caret at) offset ≡ 0
+stop_end at caret begins offset past =
+  let none : drop caret at ≡ [] = drop_of_length-le at past in
+  ap (λ xs. CaretAt begins xs offset) none
+
+pub stop_middle : (at : List ℕ) (caret begins offset v : ℕ) → get_elem? at caret ≡ some v → offset * 2 ≤ begins + v
+  → CaretAt begins (drop caret at) offset ≡ 0
+stop_middle at caret begins offset v found half =
+  let next : drop caret at ≡ v ∷ drop (caret + 1) at = drop_next at caret found in
+  let before : leb (offset * 2) (begins + v) ≡ true = (leb-eq-true_iff (offset * 2) (begins + v)).1 half in
+  ap (λ xs. CaretAt begins xs offset) next ∙ ap (λ y. cond y 0 (suc (CaretAt v (drop (caret + 1) at) offset))) before
+
+pub take_snoc : (l : List ℕ) (n c : ℕ) → get_elem? l n ≡ some c → take (suc n) l ≡ take n l ++ [ c ]
+take_snoc [] n c found = absurd (omega (at_bound [] n found))
+take_snoc (x ∷ rest) zero c found = let same : x ≡ c = grind only (found) in ap (λ y. [ y ]) same
+take_snoc (x ∷ rest) (suc n) c found = ap (λ xs. x ∷ xs) (take_snoc rest n c found)
+
+-- What is left after `i` borders rises from the border there.
+pub rising_drop : (b : ℕ) (at : List ℕ) (i : ℕ) → RisingFrom b at → RisingFrom (Border b at i) (drop i at)
+rising_drop b at zero rising = rising
+rising_drop b [] (suc i) _ = tt
+rising_drop b (x ∷ rest) (suc i) rising = rising_drop x rest i rising.1
+
+border_nil : (b n : ℕ) → Border b [] n ≡ b
+border_nil b zero = refl
+border_nil b (suc n) = refl
+
+pub border_drop : (b : ℕ) (at : List ℕ) (i k : ℕ) → Border (Border b at i) (drop i at) k ≡ Border b at (i + k)
+border_drop b at zero k = let same : k ≡ 0 + k = omega in ap (Border b at) same
+border_drop b [] (suc i) k = border_nil b k ∙ sym (border_nil b (suc i + k))
+border_drop b (x ∷ rest) (suc i) k =
+  let same : suc (i + k) ≡ suc i + k = omega in
+  border_drop x rest i k ∙ ap (Border b (x ∷ rest)) same
+
+-- A line holds at least one letter and no more than there are, and more than fit only if it holds one.
+abbrev LineBounds : List ℕ → ℕ → Type 0
+LineBounds left k = (0 < LineLength left k) × (LineLength left k ≤ length left)
+  × ((LineLength left k ≤ k) ⊎ (LineLength left k ≡ 1))
+
+short_line : (left : List ℕ) (k : ℕ) → LineLength left k ≡ max k 1 → 0 < length left → k < length left
+  → (n : ℕ) → k ≡ n → LineBounds left k
+short_line left k same some_left more zero is =
+  let one : max k 1 ≡ 1 = ap (λ n. max n 1) is in
+  (omega (same, one), omega (same, one, some_left), inr (same ∙ one))
+short_line left k same some_left more (suc n) is =
+  let whole : max k 1 ≡ k = max-eq_left (omega is) in
+  (omega (same, whole, is), omega (same, whole, more), inl (omega (same, whole)))
+
+cut_line : (left : List ℕ) (k : ℕ) → 0 < length left → k < length left
+  → LineLength left k ≡ cond (ltb 0 (AfterSpace (take k left))) (AfterSpace (take k left)) (max k 1)
+  → (found : Bool) → ltb 0 (AfterSpace (take k left)) ≡ found → LineBounds left k
+cut_line left k _ more same true is =
+  let value = same ∙ ap (λ y. cond y (AfterSpace (take k left)) (max k 1)) is in
+  let positive : 0 < AfterSpace (take k left) = (ltb-eq-true_iff 0 (AfterSpace (take k left))).0 is in
+  let inside : AfterSpace (take k left) ≤ length (take k left) = after_space_length (take k left) in
+  let taken : length (take k left) ≡ min k (length left) = length-take k left in
+  let short : min k (length left) ≤ k = min-le_left k (length left) in
+  (omega (value, positive), omega (value, inside, taken, short, more), inl (omega (value, inside, taken, short)))
+cut_line left k some_left more same false is =
+  let value = same ∙ ap (λ y. cond y (AfterSpace (take k left)) (max k 1)) is in
+  short_line left k value some_left more k refl
+
+pub line_length_bounds : (left : List ℕ) (k : ℕ) → 0 < length left
+  → (0 < LineLength left k) × (LineLength left k ≤ length left) × ((LineLength left k ≤ k) ⊎ (LineLength left k ≡ 1))
+line_length_bounds left k some_left = by (leb (length left) k) refl
+  where
+    other : ℕ
+    other = cond (ltb 0 (AfterSpace (take k left))) (AfterSpace (take k left)) (max k 1)
+    by : (whole : Bool) → leb (length left) k ≡ whole → LineBounds left k
+    by true is =
+      let same : LineLength left k ≡ length left = ap (λ y. cond y (length left) other) is in
+      let fits : length left ≤ k = (leb-eq-true_iff (length left) k).0 is in
+      (omega (same, some_left), omega same, inl (omega (same, fits)))
+    by false is =
+      let same : LineLength left k ≡ other = ap (λ y. cond y (length left) other) is in
+      let more : k < length left = (leb-eq-false_iff (length left) k).0 is in
+      cut_line left k some_left more same (ltb 0 (AfterSpace (take k left))) refl
+
+-- The lines from `start` on hold the rest of the text, and each one fits.
+pub wrap_properties : (text ends : List ℕ) (place : ℕ) → RisingFrom 0 ends → length ends ≡ length text
+  → (fuel start : ℕ) → length text ≤ start + fuel
+  → (LinesText text (WrapFuel text ends place start fuel) ≡ drop start text)
+    × LinesFit ends place (WrapFuel text ends place start fuel)
+wrap_properties text ends place rising same zero start enough =
+  let none : drop start text ≡ [] = drop_of_length-le text (omega enough) in
+  (sym none, tt)
+wrap_properties text ends place rising same (suc fuel) start enough =
+  by (λ s more. wrap_properties text ends place rising same fuel s more) (leb (length text) start) refl
+  where
+    k : ℕ
+    k = FitsFrom ends place start
+    len : ℕ
+    len = LengthAt text ends place start
+    line : Line
+    line = record { start = start; len = len }
+    rest : List Line
+    rest = WrapFuel text ends place (start + len) fuel
+    by : ((s : ℕ) → length text ≤ s + fuel
+        → (LinesText text (WrapFuel text ends place s fuel) ≡ drop s text) × LinesFit ends place (WrapFuel text ends place s fuel))
+      → (over : Bool) → leb (length text) start ≡ over
+      → (LinesText text (WrapFuel text ends place start (suc fuel)) ≡ drop start text)
+        × LinesFit ends place (WrapFuel text ends place start (suc fuel))
+    by _ true is =
+      let here : WrapFuel text ends place start (suc fuel) ≡ [] = ap (λ y. cond y [] (line ∷ rest)) is in
+      let none : drop start text ≡ [] = drop_of_length-le text ((leb-eq-true_iff (length text) start).0 is) in
+      subst (λ lines. (LinesText text lines ≡ drop start text) × LinesFit ends place lines) (sym here) (sym none, tt)
+    by deeper false is =
+      let here : WrapFuel text ends place start (suc fuel) ≡ line ∷ rest = ap (λ y. cond y [] (line ∷ rest)) is in
+      let before : start < length text = (leb-eq-false_iff (length text) start).0 is in
+      let left_length : length (drop start text) ≡ length text - start = length-drop start text in
+      let bounds = line_length_bounds (drop start text) k (omega (left_length, before)) in
+      let after = deeper (start + len) (omega (bounds.0, enough)) in
+      let joined : LinesText text (line ∷ rest) ≡ drop start text =
+        let tail : LinesText text rest ≡ drop len (drop start text) = after.0 ∙ sym (drop-drop len start text) in
+        ap (λ xs. take len (drop start text) ++ xs) tail ∙ take-append-drop len (drop start text) in
+      let wide : (Border 0 ends (start + len) - Border 0 ends start ≤ place) ⊎ (len ≡ 1) =
+        elim bounds.2 [
+          | inl fits ↦
+            let b = Border 0 ends start in
+            let shifted : Border b (drop start ends) len ≡ Border 0 ends (start + len) = border_drop 0 ends start len in
+            let inside : k ≤ length (drop start ends) = fitting_length (b + place) (drop start ends) in
+            let low : Border b (drop start ends) len ≤ Border b (drop start ends) k =
+              border_mono b (drop start ends) len k (rising_drop 0 ends start rising) fits inside in
+            let high : Border b (drop start ends) k ≤ b + place = fitting_within b (b + place) (drop start ends) omega in
+            inl (omega (shifted, low, high))
+          | inr one ↦ inr one
+        ] in
+      subst (λ lines. (LinesText text lines ≡ drop start text) × LinesFit ends place lines) (sym here)
+        (joined, ((bounds.0, wide), after.1))
+
+-- A letter that does not take two units takes one.
+pub one_unit_letter : (c : ℕ) → ¬ (Utf16Len c ≡ 2) → Utf16Len c ≡ 1
+one_unit_letter c other = by (ltb c 0x10000) refl
+  where
+    by : (small : Bool) → ltb c 0x10000 ≡ small → Utf16Len c ≡ 1
+    by true is = ap (λ y. cond y 1 2) is
+    by false is = absurd (other (ap (λ y. cond y 1 2) is))
+
+-- Where the letters that fit stop, none of the rest fits.
+pub fit_stop_end : (at : List ℕ) (n limit : ℕ) → length at ≤ n → Fitting limit (drop n at) ≡ 0
+fit_stop_end at n limit past =
+  let none : drop n at ≡ [] = drop_of_length-le at past in
+  ap (Fitting limit) none
+
+pub fit_stop_middle : (at : List ℕ) (n limit v : ℕ) → get_elem? at n ≡ some v → limit < v → Fitting limit (drop n at) ≡ 0
+fit_stop_middle at n limit v found over =
+  let next : drop n at ≡ v ∷ drop (n + 1) at = drop_next at n found in
+  let wide : leb v limit ≡ false = (leb-eq-false_iff v limit).1 over in
+  ap (Fitting limit) next ∙ ap (λ y. cond y (suc (Fitting limit (drop (n + 1) at))) 0) wide
+
+-- The three ways a line ends: with the text, behind its last space, or where the place is full.
+pub line_whole : (left : List ℕ) (k : ℕ) → length left ≤ k → LineLength left k ≡ length left
+line_whole left k fits =
+  let yes : leb (length left) k ≡ true = (leb-eq-true_iff (length left) k).1 fits in
+  ap (λ y. cond y (length left)
+    (cond (ltb 0 (AfterSpace (take k left))) (AfterSpace (take k left)) (max k 1))) yes
+
+pub line_spaced : (left : List ℕ) (k : ℕ) → k < length left → 0 < AfterSpace (take k left)
+  → LineLength left k ≡ AfterSpace (take k left)
+line_spaced left k more spaced =
+  let no : leb (length left) k ≡ false = (leb-eq-false_iff (length left) k).1 more in
+  let yes : ltb 0 (AfterSpace (take k left)) ≡ true = (ltb-eq-true_iff 0 (AfterSpace (take k left))).1 spaced in
+  ap (λ y. cond y (length left)
+      (cond (ltb 0 (AfterSpace (take k left))) (AfterSpace (take k left)) (max k 1))) no
+    ∙ ap (λ y. cond y (AfterSpace (take k left)) (max k 1)) yes
+
+pub line_cut : (left : List ℕ) (k : ℕ) → k < length left → AfterSpace (take k left) ≡ 0
+  → LineLength left k ≡ max k 1
+line_cut left k more none =
+  let no : leb (length left) k ≡ false = (leb-eq-false_iff (length left) k).1 more in
+  let empty : ltb 0 (AfterSpace (take k left)) ≡ false =
+    (ltb-eq-false_iff 0 (AfterSpace (take k left))).1 (omega none) in
+  ap (λ y. cond y (length left)
+      (cond (ltb 0 (AfterSpace (take k left))) (AfterSpace (take k left)) (max k 1))) no
+    ∙ ap (λ y. cond y (AfterSpace (take k left)) (max k 1)) empty
+
+-- Behind the end of the text no line comes.
+pub wrap_done : (text ends : List ℕ) (place start fuel : ℕ) → length text ≤ start
+  → WrapFuel text ends place start fuel ≡ []
+wrap_done text ends place start zero _ = refl
+wrap_done text ends place start (suc fuel) past =
+  let yes : leb (length text) start ≡ true = (leb-eq-true_iff (length text) start).1 past in
+  ap (λ y. cond y [] (record { start = start; len = LengthAt text ends place start }
+    ∷ WrapFuel text ends place (start + LengthAt text ends place start) fuel)) yes
