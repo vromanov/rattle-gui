@@ -15,18 +15,22 @@ new = '            out.push((0xDC00 + rest % 1024 + 1) as u16);'
 [[bug]]
 name = "of_refuses_all"
 meaning = "no text gets its letter ends"
-old = '''        Some(Ends { at })
+old = '''
+        (Some(Ends { at }), steps)
 '''
-new = '''        None
+new = '''
+        (None, steps)
 '''
 
 [[bug]]
 name = "of_takes_falling"
 meaning = "a list of ends that falls is taken"
-old = '''            if end < last {
-                return None;'''
-new = '''            if end < 0 {
-                return None;'''
+old = '''
+            if end < last {
+                return (None, steps);'''
+new = '''
+            if end < 0 {
+                return (None, steps);'''
 
 [[bug]]
 name = "of_takes_long"
@@ -117,8 +121,10 @@ new = '''    while start < count && count == 0 {'''
 [[bug]]
 name = "select_at_start"
 meaning = "every click selects the start of the text"
-old = '''    let at = ends.caret_at(offset);'''
-new = '''    let at = 0;'''
+old = '    let (at, steps) = ends.caret_at(offset);'
+new = '''
+    let (_, steps) = ends.caret_at(offset);
+    let at = 0;'''
 
 [[bug]]
 name = "select_key_home_stays"
@@ -141,6 +147,19 @@ new = '    out.extend_from_slice(&text[0..0]);'
 [[bug]]
 name = "selection_allocates"
 meaning = "a mouse selection allocates a copy"
-old = '''    let at = ends.caret_at(offset);'''
-new = '''    let _copy = [0u32; 1].to_vec();
-    let at = ends.caret_at(offset);'''
+old = '    let (at, steps) = ends.caret_at(offset);'
+new = '''
+    let _copy = [0u32; 1].to_vec();
+    let (at, steps) = ends.caret_at(offset);'''
+
+[[bug]]
+name = "click_in_text_looks_twice"
+meaning = "a click selects the right place, but the text is walked twice to find it"
+old = '''
+    let (at, steps) = ends.caret_at(offset);
+    (Selection'''
+new = '''
+    let (_, mut steps) = ends.caret_at(offset);
+    let (at, again) = ends.caret_at(offset);
+    steps.add(again);
+    (Selection'''
