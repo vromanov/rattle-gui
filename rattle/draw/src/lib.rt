@@ -198,7 +198,7 @@ impl Picture {
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length units.now }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        self.texts.extend_from_slice(units);
+        self.texts.extend_from_slice(units).forget();
     }
 
     /// Adds what stands in the working room from `from` on to the texts.
@@ -214,7 +214,7 @@ impl Picture {
         }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        self.texts.extend_from_slice(&self.room[from..]);
+        self.texts.extend_from_slice(&self.room[from..]).forget();
     }
 }
 

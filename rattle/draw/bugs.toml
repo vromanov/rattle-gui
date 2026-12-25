@@ -39,8 +39,8 @@ new = "self.commands.push(Command::Write { area, style, from, to: from });"
 [[bug]]
 name = "room_from_start"
 meaning = "the whole working room is said"
-old = "self.texts.extend_from_slice(&self.room[from..]);"
-new = "self.texts.extend_from_slice(&self.room[..from]);"
+old = "self.room[from..]"
+new = "self.room[..from]"
 
 [[bug]]
 name = "same_palette_never"
