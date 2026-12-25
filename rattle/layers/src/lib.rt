@@ -5,6 +5,8 @@
 
 ghost { from native.List use get_elem? as item_at };
 
+use steps::Steps;
+
 /// One window: the points from `left` to before `right`, and from `top` to before `bottom`.
 #[derive(Clone, Copy)]
 pub struct Layer {
@@ -16,45 +18,49 @@ pub struct Layer {
 }
 
 /// Which window a click goes to: the topmost one at that point, unless a modal window is above it.
-/// Steps: at most one for each window.
-pub fn clicked(layers: &[Layer], x: i32, y: i32) -> Option<usize>
-    ensures there { (i : ℕ) → result ≡ Some i → specs.At layers.now i x y }
-    ensures topmost { (i j : ℕ) → result ≡ Some i → i < j → specs.At layers.now j x y → ⊥ }
-    ensures not_beneath { (i j : ℕ) → result ≡ Some i → i < j → specs.Modal layers.now j → ⊥ }
+pub fn clicked(layers: &[Layer], x: i32, y: i32) -> (Option<usize>, Steps)
+    ensures there { (i : ℕ) → result.0 ≡ Some i → specs.At layers.now i x y }
+    ensures topmost { (i j : ℕ) → result.0 ≡ Some i → i < j → specs.At layers.now j x y → ⊥ }
+    ensures not_beneath { (i j : ℕ) → result.0 ≡ Some i → i < j → specs.Modal layers.now j → ⊥ }
     ensures none {
-        (j : ℕ) → result ≡ None → specs.At layers.now j x y → (m : ℕ) × (j < m) × specs.Modal layers.now m
+        (j : ℕ) → result.0 ≡ None → specs.At layers.now j x y → (m : ℕ) × (j < m) × specs.Modal layers.now m
     }
+    ensures fast { result.1 ≤ length layers.now }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     let mut i = layers.len();
     while i > 0 {
+        steps.one();
         i -= 1;
         let layer = layers[i];
         if layer.left <= x && x < layer.right && layer.top <= y && y < layer.bottom {
-            return Some(i);
+            return (Some(i), steps);
         }
         if layer.modal {
-            return None;
+            return (None, steps);
         }
     }
-    None
+    (None, steps)
 }
 
 /// Which window the keys go to: the one that has the focus, unless a modal window is above it. Then it is the topmost modal one.
-/// Steps: at most one for each window.
-pub fn typed(layers: &[Layer], focus: usize) -> usize
+pub fn typed(layers: &[Layer], focus: usize) -> (usize, Steps)
     requires { focus < length layers.now }
-    ensures not_beneath { (j : ℕ) → result < j → specs.Modal layers.now j → ⊥ }
-    ensures moved { focus < result → specs.Modal layers.now result }
-    ensures never_lower { (focus ≤ result) × (result < length layers.now) }
+    ensures not_beneath { (j : ℕ) → result.0 < j → specs.Modal layers.now j → ⊥ }
+    ensures moved { focus < result.0 → specs.Modal layers.now result.0 }
+    ensures never_lower { (focus ≤ result.0) × (result.0 < length layers.now) }
+    ensures fast { result.1 ≤ length layers.now - 1 - focus }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     let mut i = layers.len() - 1;
     while i > focus {
+        steps.one();
         if layers[i].modal {
-            return i;
+            return (i, steps);
         }
         i -= 1;
     }
-    focus
+    (focus, steps)
 }

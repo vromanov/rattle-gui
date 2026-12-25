@@ -3,17 +3,18 @@
 [[bug]]
 name = "click_beneath_modal"
 meaning = "a click beside a modal window reaches the window beneath it"
-old = """        if layer.modal {
-            return None;
+old = '''
+        if layer.modal {
+            return (None, steps);
         }
-"""
-new = ""
+'''
+new = ''
 
 [[bug]]
 name = "modal_gets_every_click"
 meaning = "a click beside a modal window counts as a click on it"
-old = "            return None;"
-new = "            return Some(i);"
+old = '            return (None, steps);'
+new = '            return (Some(i), steps);'
 
 [[bug]]
 name = "any_window_is_modal"
@@ -48,8 +49,8 @@ new = "    while i > 1 {"
 [[bug]]
 name = "keys_beneath_modal"
 meaning = "the keys go to the window beneath a modal one"
-old = "            return i;"
-new = "            return focus;"
+old = '            return (i, steps);'
+new = '            return (focus, steps);'
 
 [[bug]]
 name = "keys_skip_topmost"
@@ -62,3 +63,12 @@ name = "keys_always_topmost"
 meaning = "the keys leave the window with the focus with no modal window above"
 old = "        if layers[i].modal {"
 new = "        if layers[i].modal || i > focus {"
+
+[[bug]]
+name = "keys_look_twice"
+meaning = "the keys go to the right modal window, but the windows are walked a second time"
+old = '            return (i, steps);'
+new = '''
+            let (_, again) = clicked(layers, 0, 0);
+            steps.add(again);
+            return (i, steps);'''
