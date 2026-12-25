@@ -89,3 +89,29 @@ name = "font_ignores_dpi"
 meaning = "the letters keep their size on a finer screen"
 old = "(at_96 * dpi as u64 / 96) as u32"
 new = "at_96 as u32"
+
+# The themes.
+
+[[bug]]
+name = "light_background_dark"
+meaning = "the light theme has a dark background"
+old = "        Theme::Light => 0xf0f0f0,"
+new = "        Theme::Light => BACKGROUND,"
+
+[[bug]]
+name = "light_foreground_dark"
+meaning = "the light theme has dark text on a dark background"
+old = "        Theme::Light => 0x202020,"
+new = "        Theme::Light => 0xf0f0f0,"
+
+[[bug]]
+name = "light_hint_bright"
+meaning = "the light theme hint is too bright"
+old = "        Theme::Light => 0x606060,"
+new = "        Theme::Light => 0xa8a29c,"
+
+[[bug]]
+name = "invert_loses_high_byte"
+meaning = "inversion changes the high byte of a colour"
+old = "    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216"
+new = "    low + middle * 256 + high * 65536"
