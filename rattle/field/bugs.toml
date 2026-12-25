@@ -166,6 +166,7 @@ old = '''
 new = '''
         self.move_to(at);
         let (_, again) = ends.caret_at(offset);
+        let mut steps = steps;
         steps.add(again);
         steps
 '''
