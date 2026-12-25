@@ -1,0 +1,98 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A small animation state machine. The edge supplies events, and the pure code supplies the next value.
+
+/// The value of an animation, from 0 to 1000.
+#[derive(Clone, Copy)]
+pub struct Animation {
+    pub value: u32,
+    pub step: u32,
+    pub reduced: bool,
+    pub active: bool,
+}
+
+/// What the edge can send to the animation.
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// One timer step.
+    Tick,
+    /// A new user event interrupts the animation.
+    User,
+    /// The system asks for less motion.
+    ReducedOn,
+    /// The system allows motion again.
+    ReducedOff,
+}
+
+const FULL: u32 = 1000;
+const STEP: u32 = 100;
+
+/// Makes an animation. Reduced motion starts at the final value and never runs.
+pub fn new(reduced: bool) -> Animation
+    ensures reduced { reduced ≡ true → (result.value ≡ 1000) × (result.active ≡ false) }
+    ensures normal { reduced ≡ false → (result.value ≡ 0) × (result.active ≡ true) }
+    ensures keeps_reduced { result.reduced ≡ reduced }
+    ensures fixed_step { result.step ≡ 100 }
+    ensures valid { result.value ≤ 1000 }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if reduced {
+        Animation { value: FULL, step: STEP, reduced: true, active: false }
+    } else {
+        Animation { value: 0, step: STEP, reduced: false, active: true }
+    }
+}
+
+/// Does one event. A user event finishes the current animation, and reduced motion finishes it at once.
+pub fn update(state: Animation, event: Event) -> Animation
+    requires { state.value ≤ 1000 }
+    requires { state.step ≡ 100 }
+    ensures valid { result.value ≤ 1000 }
+    ensures fixed_step { result.step ≡ 100 }
+    ensures tick_stopped { event ≡ types.Event.Tick → state.active ≡ false → result ≡ state }
+    ensures tick_reduced { event ≡ types.Event.Tick → state.reduced ≡ true → result ≡ state }
+    ensures tick_advances {
+        event ≡ types.Event.Tick → state.active ≡ true → state.reduced ≡ false → state.value < 900
+          → (result.value ≡ state.value + 100) × (result.active ≡ true)
+    }
+    ensures tick_finishes {
+        event ≡ types.Event.Tick → state.active ≡ true → state.reduced ≡ false → 900 ≤ state.value
+          → (result.value ≡ 1000) × (result.active ≡ false)
+    }
+    ensures user_finishes {
+        event ≡ types.Event.User → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ state.reduced)
+    }
+    ensures reduced_on {
+        event ≡ types.Event.ReducedOn → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ true)
+    }
+    ensures reduced_off {
+        event ≡ types.Event.ReducedOff → (result.value ≡ state.value) × (result.active ≡ state.active) × (result.reduced ≡ false)
+    }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match event {
+        Event::Tick => {
+            if !state.active || state.reduced {
+                return state;
+            }
+            let next = state.value + 100;
+            if next >= 1000 {
+                Animation { value: FULL, step: state.step, reduced: state.reduced, active: false }
+            } else {
+                Animation { value: next, step: state.step, reduced: state.reduced, active: true }
+            }
+        }
+        Event::User => Animation { value: FULL, step: state.step, reduced: state.reduced, active: false },
+        Event::ReducedOn => Animation { value: FULL, step: state.step, reduced: true, active: false },
+        Event::ReducedOff => Animation { value: state.value, step: state.step, reduced: false, active: state.active },
+    }
+}
+
+/// The value that the renderer uses for this state.
+pub fn view(state: Animation) -> u32
+    ensures { result ≡ state.value }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    state.value
+}
