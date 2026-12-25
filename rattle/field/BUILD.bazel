@@ -4,6 +4,7 @@ rattle_library(
     name = "field",
     visibility = ["//visibility:public"],
     deps = [
+        "//crates/steps",
         "//crates/text",
         "@rattle//library/std",
     ],
