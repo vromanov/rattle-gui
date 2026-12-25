@@ -2,7 +2,9 @@ from RattleGenerated.Prelude use Lift, ThisTarget, cond, inl, inr, length
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌, ◌<◌, ◌≤◌
-from Rattle.app.specs use Clicked, ClickedBody, ClickedWindow, Erased, Keyed, Tabbed, Pressed, TypedWindow, Does, FocusOf, NodesOf
+from Rattle.app.specs use Clicked, ClickedBody, ClickedWindow, Erased, Keyed, Tabbed, Pressed, TypedWindow, Does, FocusOf, NodesOf, Placed
+from Rattle.text.specs use CaretAt
+from Rattle.text.types use Ends
 from Rattle.app.types use Tab
 from Rattle.app.crate.contracts use impl-App-tab-ensures-does
 from Rattle.scene.specs use Active, Seen, On, Around, IsAt, Holds
@@ -21,7 +23,7 @@ from Rattle.app.crate.needs use impl-App-backspace-node-node-requires-goal,
   impl-App-tab-returns-clause-no_redraw-goal, impl-App-tab-returns-clause-nodes_kept-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
-from RattleIntegers.Integer use negative, negative_part, pos, positive_part
+from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, negative, negative_part, pos, positive_part
 from RattleIntegers.Proofs.Integer use negative_part-negative, positive_part-negative
 from RattleDenotation.Operations use abort
 from RattleLanguage.Syntax use heap_overflow, i32, i64, user_abort
@@ -306,7 +308,7 @@ impl-App-click-returns-clause-does known =
           let focus_window : known.args.self.new.focus_window ≡ some w =
             grind (known.end-self, same_w, way.if-not-eq.branch, way.eq.ensures.value) in
           let rest : ClickedBody known.args.self.old known.args.self.new known.args.x known.args.y
-              known.args.char_width w i win = (active_win, is_at_win, topmost_element,
+              known.args.ends.now w i win = (active_win, is_at_win, topmost_element,
             λ (win' : Window) (new_at : get_elem? known.args.self.new.windows w ≡ some win').
               let new_at_borrow : win' ≡ known.borrow-click.new =
                 grind (same_w, known.end-self, known.deref_mut.ensures.after, known.end-value,
@@ -321,23 +323,84 @@ impl-App-click-returns-clause-does known =
                   | inl fields ↦
                     elim fields.after-match-deref_mut.branch [
                       | inl field ↦
-                        elim field.if-x-left.branch [
-                          | inl placed ↦
-                            grind (placed.place.ensures.same_text, placed.place.ensures.same_kind,
-                              placed.place.ensures.placed, placed.field-is, field.in-Some-deref_mut.is,
-                              field.end-field, field.end-value-2, field.end-value-3,
+                        let was : f ≡ field.in-Some-deref_mut.field-0 =
+                          grind (field.in-Some-deref_mut.is, old_field,
                               fields.element-value-3.is, fields.deref_mut-then-id-len.ensures.before,
-                              way.id.is, old_field, new_field, way.node-node.ensures.value,
-                              known.end-self, way.self-fields-is, same_old_window, same_i, at_node,
-                              set_same, at_set_same, at_set_other, at_bound, length-set)
-                          | inr not_placed ↦
-                            grind (not_placed.field-is, not_placed.if-x-left.is, field.in-Some-deref_mut.is,
-                              field.end-field, field.end-value-2, field.end-value-3,
+                              way.id.is, way.node-node.ensures.value, same_old_window, same_i, at_node,
+                              set_same, at_set_same, at_set_other, at_bound, length-set) in
+                        let is_now : f' ≡ field.borrow-field.new =
+                          grind (field.in-Some-deref_mut.is, field.end-field, field.end-value-2, field.end-value-3,
+                              new_field, known.end-self, way.self-fields-is,
                               fields.element-value-3.is, fields.deref_mut-then-id-len.ensures.before,
-                              way.id.is, old_field, new_field, way.node-node.ensures.value,
-                              known.end-self, way.self-fields-is, same_old_window, same_i, at_node,
-                              set_same, at_set_same, at_set_other, at_bound, length-set)
-                        ]
+                              way.id.is, way.node-node.ensures.value, same_old_window, same_i, at_node,
+                              set_same, at_set_same, at_set_other, at_bound, length-set) in
+                        let nodes_same : way.element-value-2.value.elements.nodes
+                            ≡ known.element-value.value.elements.nodes =
+                          grind (way.element-value-2.is, known.end-value, known.element-value.is,
+                            known.click-answer.ensures.same_elements, way.deref-in-Some.ensures.value,
+                            known.deref_mut.ensures.before, known.deref_mut.ensures.after,
+                            at_set_same, at_bound) in
+                        let node_is : node ≡ way.node-node.result =
+                          grind (nodes_same, way.node-node.ensures.value, same_old_window, same_i, at_node) in
+                        let slot : node.id ≡ way.id.result = grind (way.id.is, node_is) in
+                        let outcome : (field.after-if-x-left.field.text ≡ f.text)
+                            × (field.after-if-x-left.field.password ≡ f.password)
+                            × (field.after-if-x-left.field.limit ≡ f.limit)
+                            × Placed f field.after-if-x-left.field known.args.ends.now node known.args.x =
+                          elim field.after-if-x-left.branch [
+                            | inl placed ↦
+                              let ends : get_elem? known.args.ends.now node.id ≡ some placed.element-ends.value =
+                                ap (get_elem? known.args.ends.now) slot ∙ placed.element-ends.is in
+                              let fits : length placed.element-ends.value.at ≡ length f.text =
+                                grind (placed.len-then-id-len.ensures.value, placed.len-then-id-len-2.ensures.value,
+                                  placed.if-len-len.is, was) in
+                              let caret : field.after-if-x-left.field.caret
+                                  ≡ CaretAt 0 placed.element-ends.value.at
+                                    (positive_part (known.args.x -ℤ node.area.left)) =
+                                ap (λ (one : Field). one.caret) placed.field-is
+                                  ∙ placed.place.ensures.placed
+                                  ∙ ap (λ (one : Node). CaretAt 0 placed.element-ends.value.at
+                                    (positive_part (known.args.x -ℤ one.area.left))) (sym node_is) in
+                              (grind (placed.place.ensures.same_text, placed.field-is, was),
+                                grind (placed.place.ensures.same_kind, placed.field-is, was),
+                                grind (placed.place.ensures.same_kind, placed.field-is, was),
+                                (λ (e : Ends) _ (found : get_elem? known.args.ends.now node.id ≡ some e) _.
+                                    let same : e ≡ placed.element-ends.value = grind (found, ends) in
+                                    caret ∙ ap (λ (one : Ends). CaretAt 0 one.at
+                                      (positive_part (known.args.x -ℤ node.area.left))) (sym same),
+                                  λ refused. absurd (elim refused [
+                                    | inl left ↦
+                                      grind (left, placed.if-x-left.is, way.node-node.ensures.value, same_old_window,
+                                        same_i, at_node)
+                                    | inr never ↦ never placed.element-ends.value ends fits
+                                  ])))
+                            | inr stays ↦
+                              let same : field.after-if-x-left.field ≡ f = stays.field-is ∙ sym was in
+                              (ap (λ (one : Field). one.text) same, ap (λ (one : Field). one.password) same,
+                                ap (λ (one : Field). one.limit) same,
+                                (λ (e : Ends) (inside : node.area.left ≤ℤ known.args.x)
+                                    (found : get_elem? known.args.ends.now node.id ≡ some e)
+                                    (fits : length e.at ≡ length f.text).
+                                    absurd (elim stays.not-then-x-left.branch [
+                                      | inl outside ↦
+                                        grind (outside.if-x-left.is, inside, way.node-node.ensures.value,
+                                          same_old_window, same_i, at_node)
+                                      | inr more ↦ elim more [
+                                        | inl none ↦
+                                          grind (none.len-then-x-left.ensures.value, none.if-id-len-then-x-left.is,
+                                            found, slot, at_bound)
+                                        | inr wrong ↦
+                                          grind (wrong.len-then-id-len.ensures.value,
+                                            wrong.len-then-id-len-2.ensures.value, wrong.if-len-len.is,
+                                            wrong.element-ends.is, found, slot, fits, was)
+                                      ]
+                                    ]),
+                                  λ _. ap (λ (one : Field). one.caret) same))
+                          ] in
+                        let ended : field.borrow-field.new ≡ field.after-if-x-left.field = field.end-field in
+                        subst (λ (one : Field). (one.text ≡ f.text) × (one.password ≡ f.password)
+                            × (one.limit ≡ f.limit) × Placed f one known.args.ends.now node known.args.x)
+                          (sym (is_now ∙ ended)) outcome
                       | inr no_field ↦
                         absurd (grind (no_field.in-None-deref_mut.is,
                           fields.element-value-3.is, fields.deref_mut-then-id-len.ensures.before,

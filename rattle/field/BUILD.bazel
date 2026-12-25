@@ -3,5 +3,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "field",
     visibility = ["//visibility:public"],
-    deps = ["@rattle//library/std"],
+    deps = [
+        "//crates/text",
+        "@rattle//library/std",
+    ],
 )

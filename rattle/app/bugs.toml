@@ -37,8 +37,23 @@ new = """                self.focus_window = self.focus_window;
 [[bug]]
 name = "click_ignores_place"
 meaning = "a click on a field never moves its caret"
-old = "                        field.place(((x as i64) - (node.area.left as i64)) as usize, char_width);"
+old = "                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]);"
 new = "                        field.move_to(0);"
+
+[[bug]]
+name = "click_uses_other_ends"
+meaning = "a click places the caret by the letters of the first field"
+old = "                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]);"
+new = "                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[0]);"
+
+[[bug]]
+name = "click_left_of_field_moves"
+meaning = "a click on the element left of its text moves the caret to the start"
+old = "                    if x >= node.area.left && id < ends.len() && ends[id].len() == field.len() {"
+new = '''                    if x < node.area.left {
+                        field.move_to(0);
+                    }
+                    if x >= node.area.left && id < ends.len() && ends[id].len() == field.len() {'''
 
 [[bug]]
 name = "click_loses_target"
