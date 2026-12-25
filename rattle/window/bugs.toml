@@ -18,7 +18,7 @@ new = '        (Answer'
 name = "click_lost"
 meaning = "a click on a button that already has the focus does nothing"
 old = "        let redraw = !is_same(self.focus, Some(i));"
-new = "        if is_same(self.focus, Some(i)) {\n            return Answer { pressed: None, redraw: false };\n        }\n        let redraw = true;"
+new = "        if is_same(self.focus, Some(i)) {\n            return (Answer { pressed: None, redraw: false }, steps);\n        }\n        let redraw = true;"
 
 [[bug]]
 name = "always_redraws"
@@ -110,7 +110,7 @@ new = "Event::Click { .. } => self.tab(),"
 name = "count_too_large"
 meaning = "the number of commands counts one that was not written"
 old = "self.elements.draw(self.focus, out)\n"
-new = "self.elements.draw(self.focus, out).saturating_add(1)\n"
+new = "let (drawn, steps) = self.elements.draw(self.focus, out);\n        (drawn.saturating_add(1), steps)\n"
 
 [[bug]]
 name = "click_looks_twice"
