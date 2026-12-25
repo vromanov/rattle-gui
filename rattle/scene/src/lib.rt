@@ -5,6 +5,8 @@
 
 ghost { from native.List use get_elem? as item_at, set };
 
+use steps::Steps;
+
 /// The points from `left` to before `right`, and from `top` to before `bottom`.
 #[derive(Clone, Copy)]
 pub struct Area {
@@ -104,72 +106,79 @@ impl Scene {
     }
 
     /// The first element from `start` on that can have the focus: it is enabled, and it and all around it are visible.
-    /// Steps: one for each node.
-    pub fn first_active(&self, start: usize) -> Option<usize>
-        ensures active { (i : ℕ) → result ≡ Some i → (start ≤ i) × specs.Active self.now.nodes i }
-        ensures first { (i j : ℕ) → result ≡ Some i → start ≤ j → j < i → specs.Active self.now.nodes j → ⊥ }
-        ensures none { (j : ℕ) → result ≡ None → start ≤ j → specs.Active self.now.nodes j → ⊥ }
+    pub fn first_active(&self, start: usize) -> (Option<usize>, Steps)
+        ensures active { (i : ℕ) → result.0 ≡ Some i → (start ≤ i) × specs.Active self.now.nodes i }
+        ensures first { (i j : ℕ) → result.0 ≡ Some i → start ≤ j → j < i → specs.Active self.now.nodes j → ⊥ }
+        ensures none { (j : ℕ) → result.0 ≡ None → start ≤ j → specs.Active self.now.nodes j → ⊥ }
+        ensures fast { result.1 ≤ length self.now.nodes }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         let mut pass = Pass { is_hidden: false, hidden: 0 };
         let mut i = 0;
         while i < self.nodes.len() {
+            steps.one();
             let is_seen = pass.step(&self.nodes, i);
             if is_seen && self.nodes[i].enabled && i >= start {
-                return Some(i);
+                return (Some(i), steps);
             }
             i += 1;
         }
-        None
+        (None, steps)
     }
 
     /// The element that one sees at a point: the last one there, since each is drawn on top of those before it.
-    /// Steps: one for each node.
-    pub fn top_at(&self, x: i32, y: i32) -> Option<usize>
-        ensures there { (i : ℕ) → result ≡ Some i → specs.Seen self.now.nodes i × specs.IsAt self.now.nodes i x y }
+    pub fn top_at(&self, x: i32, y: i32) -> (Option<usize>, Steps)
+        ensures there { (i : ℕ) → result.0 ≡ Some i → specs.Seen self.now.nodes i × specs.IsAt self.now.nodes i x y }
         ensures topmost {
-            (i j : ℕ) → result ≡ Some i → i < j → specs.Seen self.now.nodes j → specs.IsAt self.now.nodes j x y → ⊥
+            (i j : ℕ) → result.0 ≡ Some i → i < j → specs.Seen self.now.nodes j → specs.IsAt self.now.nodes j x y → ⊥
         }
-        ensures none { (j : ℕ) → result ≡ None → specs.Seen self.now.nodes j → specs.IsAt self.now.nodes j x y → ⊥ }
+        ensures none { (j : ℕ) → result.0 ≡ None → specs.Seen self.now.nodes j → specs.IsAt self.now.nodes j x y → ⊥ }
+        ensures fast { result.1 ≡ length self.now.nodes }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         let mut pass = Pass { is_hidden: false, hidden: 0 };
         let mut top = None;
         let mut i = 0;
         while i < self.nodes.len() {
+            steps.one();
             let is_seen = pass.step(&self.nodes, i);
             if is_seen && self.nodes[i].area.holds(x, y) {
                 top = Some(i);
             }
             i += 1;
         }
-        top
+        (top, steps)
     }
 
     /// Writes what is to be drawn into `out`, in this order, and says how many commands that are.
     /// Whatever comes after them stays as it was.
-    /// Steps: one for each node.
-    pub fn draw(&self, focus: Option<usize>, out: &mut [Command]) -> usize
+    pub fn draw(&self, focus: Option<usize>, out: &mut [Command]) -> (usize, Steps)
         requires { length self.now.nodes ≤ length out.old }
         ensures only_seen {
-            (k : ℕ) (it : types.Command) → k < result → item_at out.new k ≡ Some it → specs.Draws self.now.nodes focus it
+            (k : ℕ) (it : types.Command) → k < result.0 → item_at out.new k ≡ Some it
+            → specs.Draws self.now.nodes focus it
         }
         ensures in_order {
-            (k l : ℕ) (one other : types.Command) → k < l → l < result → item_at out.new k ≡ Some one
+            (k l : ℕ) (one other : types.Command) → k < l → l < result.0 → item_at out.new k ≡ Some one
             → item_at out.new l ≡ Some other → one.index < other.index
         }
         ensures none_missing {
             (j : ℕ) → specs.Seen self.now.nodes j
-            → (k : ℕ) × (it : types.Command) × (k < result) × (item_at out.new k ≡ Some it) × (it.index ≡ j)
+            → (k : ℕ) × (it : types.Command) × (k < result.0) × (item_at out.new k ≡ Some it) × (it.index ≡ j)
         }
-        ensures rest { (k : ℕ) → result ≤ k → item_at out.new k ≡ item_at out.old k }
-        ensures fits { (result ≤ length self.now.nodes) × (length out.new ≡ length out.old) }
+        ensures rest { (k : ℕ) → result.0 ≤ k → item_at out.new k ≡ item_at out.old k }
+        ensures fits { (result.0 ≤ length self.now.nodes) × (length out.new ≡ length out.old) }
+        ensures fast { result.1 ≡ length self.now.nodes }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
+        let mut steps = Steps::none();
         let mut pass = Pass { is_hidden: false, hidden: 0 };
         let mut count = 0;
         let mut i = 0;
         while i < self.nodes.len() {
+            steps.one();
             if pass.step(&self.nodes, i) {
                 let has_focus = match focus {
                     Some(at) => at == i,
@@ -180,7 +189,7 @@ impl Scene {
             }
             i += 1;
         }
-        count
+        (count, steps)
     }
 
     pub fn len(&self) -> usize
@@ -222,22 +231,27 @@ impl Scene {
     }
 
     /// Where Tab goes: the next active element, or the first one after the last.
-    /// Steps: at most two for each node.
-    pub fn after(&self, focus: usize) -> Option<usize>
+    pub fn after(&self, focus: usize) -> (Option<usize>, Steps)
         requires { focus < length self.now.nodes }
-        ensures active { (i : ℕ) → result ≡ Some i → specs.Active self.now.nodes i }
+        ensures active { (i : ℕ) → result.0 ≡ Some i → specs.Active self.now.nodes i }
         ensures nearest {
-            (i j : ℕ) → result ≡ Some i → focus < j → specs.Active self.now.nodes j → (focus < i) × (i ≤ j)
+            (i j : ℕ) → result.0 ≡ Some i → focus < j → specs.Active self.now.nodes j → (focus < i) × (i ≤ j)
         }
         ensures around {
-            (i j : ℕ) → result ≡ Some i → i ≤ focus → specs.Active self.now.nodes j → i ≤ j
+            (i j : ℕ) → result.0 ≡ Some i → i ≤ focus → specs.Active self.now.nodes j → i ≤ j
         }
-        ensures none { (j : ℕ) → result ≡ None → specs.Active self.now.nodes j → ⊥ }
+        ensures none { (j : ℕ) → result.0 ≡ None → specs.Active self.now.nodes j → ⊥ }
+        ensures fast { result.1 ≤ 2 * length self.now.nodes }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        match self.first_active(focus + 1) {
-            Some(i) => Some(i),
-            None => self.first_active(0),
+        let (later, mut steps) = self.first_active(focus + 1);
+        match later {
+            Some(i) => (Some(i), steps),
+            None => {
+                let (from_start, more) = self.first_active(0);
+                steps.add(more);
+                (from_start, steps)
+            }
         }
     }
 }

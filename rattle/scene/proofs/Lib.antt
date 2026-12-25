@@ -95,6 +95,7 @@ impl-Scene-top_at-loop-i-preserved known =
               beside.holds.ensures.no beside.if-holds.is (subst (λ n. Holds n.area x y) (sym is_node) holds)
           ])
       ]))
+  , omega (known.one.ensures.value, known.i.is, known.loop-i.invariant.3)
   )
 
 pub impl-Scene-set_visible-invariant_of-self {𝓁} : impl-Scene-set_visible-invariant_of-self-goal {𝓁}
@@ -126,7 +127,7 @@ impl-Scene-draw-loop-i-preserved known =
   let out = known.loop-i.out in
   let now = known.if-step in
   let same_list = known.deref.ensures.value in
-  let (_, _, so_far, few, long, rest) = known.loop-i.invariant in
+  let (_, _, so_far, few, long, rest, counted) = known.loop-i.invariant in
   let more : i < length nodes = omega (known.loop-i-test.is, known.len.ensures.value) in
   let room : count < length out = omega (few, more, long, known.requires) in
   ( omega (known.i.is, more)
@@ -168,4 +169,5 @@ impl-Scene-draw-loop-i-preserved known =
           ∙ rest k (omega (above, way.count-is, way.count.is))
       | inr way ↦ ap (λ list. get_elem? list k) way.out-is ∙ rest k (omega (above, way.count-is))
     ])
+  , omega (known.one.ensures.value, known.i.is, counted)
   )
