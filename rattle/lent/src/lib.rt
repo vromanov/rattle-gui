@@ -12,33 +12,6 @@ pub use windows::Event;
 /// SWP_NOZORDER | SWP_NOACTIVATE.
 const QUIETLY: usize = 0x14;
 
-/// WIN32_FIND_DATAW.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Found {
-    pub attributes: u32,
-    times: [u32; 6],
-    pub size_high: u32,
-    pub size_low: u32,
-    reserved: [u32; 2],
-    pub name: [u16; 260],
-    short_name: [u16; 14],
-}
-
-impl Found {
-    pub fn new() -> Found {
-        Found {
-            attributes: 0,
-            times: [0; 6],
-            size_high: 0,
-            size_low: 0,
-            reserved: [0; 2],
-            name: [0; 260],
-            short_name: [0; 14],
-        }
-    }
-}
-
 /// A folder that is being listed.
 pub struct Search {
     handle: usize,
@@ -47,9 +20,10 @@ pub struct Search {
 /// Windows' functions for listing a folder. None of them writes to the disk.
 #[derive(Clone, Copy)]
 pub struct Files {
-    find_first: Function,
-    find_next: Function,
-    find_close: Function,
+    create: Function,
+    information: Function,
+    last_error: Function,
+    close: Function,
     full_path: Function,
 }
 
@@ -57,9 +31,10 @@ impl Files {
     pub fn open() -> Files {
         let kernel = Library::load("kernel32.dll").unwrap();
         Files {
-            find_first: kernel.get("FindFirstFileExW"),
-            find_next: kernel.get("FindNextFileW"),
-            find_close: kernel.get("FindClose"),
+            create: kernel.get("CreateFileW"),
+            information: kernel.get("GetFileInformationByHandleEx"),
+            last_error: kernel.get("GetLastError"),
+            close: kernel.get("CloseHandle"),
             full_path: kernel.get("GetFullPathNameW"),
         }
     }
@@ -69,22 +44,26 @@ impl Files {
         unsafe { self.full_path.call(&[path.as_ptr() as usize, out.len(), out.as_mut_ptr() as usize, 0]) as u32 as usize }
     }
 
-    /// Starts to list what fits `pattern`, which ends with a zero. Without short names, and with a large buffer.
-    pub fn first(&self, pattern: &[u16], found: &mut Found) -> Option<Search> {
-        let at = found as *mut Found as usize;
-        let handle = unsafe { self.find_first.call(&[pattern.as_ptr() as usize, 1, at, 0, 0, 2]) };
+    /// Opens `path` for listing a folder. The call gets a zero-terminated copy.
+    pub fn folder(&self, path: &[u16]) -> Option<Search> {
+        let mut terminated = Vec::with_capacity(path.len() + 1);
+        terminated.extend_from_slice(path);
+        terminated.push(0);
+        let handle = unsafe { self.create.call(&[terminated.as_ptr() as usize, 1, 7, 0, 3, 0x02000000, 0]) };
         if handle == 0xffff_ffff_ffff_ffff { None } else { Some(Search { handle }) }
     }
 
-    /// `false` if there is nothing more.
-    pub fn next(&self, search: &Search, found: &mut Found) -> bool {
-        let at = found as *mut Found as usize;
-        unsafe { self.find_next.call(&[search.handle, at]) as u32 != 0 }
+    /// Fills `buffer` with `FileFullDirectoryInfo`. Gives zero, or the error of the call that failed.
+    pub fn read(&self, search: &Search, buffer: &mut [u16]) -> u32 {
+        let result = unsafe {
+            self.information.call(&[search.handle, 14, buffer.as_mut_ptr() as usize, buffer.len() * 2])
+        };
+        if result == 0 { unsafe { self.last_error.call(&[]) as u32 } } else { 0 }
     }
 
     pub fn close(&self, search: Search) {
         let Search { handle } = search;
-        unsafe { self.find_close.call(&[handle]) };
+        unsafe { self.close.call(&[handle]) };
     }
 }
 
