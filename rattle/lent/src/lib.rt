@@ -9,6 +9,9 @@ use windows::{Function, Library, next_event, wide, window_procedure};
 
 pub use windows::Event;
 
+/// SWP_NOZORDER | SWP_NOACTIVATE.
+const QUIETLY: usize = 0x14;
+
 /// WIN32_FIND_DATAW.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -110,10 +113,12 @@ pub struct Screen {
     get_message: Function,
     translate_message: Function,
     dispatch_message: Function,
+    set_window_pos: Function,
     begin_paint: Function,
     end_paint: Function,
     invalidate: Function,
     client_rect: Function,
+    window_rect: Function,
     fill_rect: Function,
     draw_text: Function,
     set_timer: Function,
@@ -172,10 +177,12 @@ impl Screen {
                 get_message: user.get("GetMessageW"),
                 translate_message: user.get("TranslateMessage"),
                 dispatch_message: user.get("DispatchMessageW"),
+                set_window_pos: user.get("SetWindowPos"),
                 begin_paint: user.get("BeginPaint"),
                 end_paint: user.get("EndPaint"),
                 invalidate: user.get("InvalidateRect"),
                 client_rect: user.get("GetClientRect"),
+                window_rect: user.get("GetWindowRect"),
                 fill_rect: user.get("FillRect"),
                 draw_text: user.get("DrawTextW"),
                 set_timer: user.get("SetTimer"),
@@ -235,6 +242,22 @@ impl Screen {
         let mut rect: [u32; 4] = [0; 4];
         unsafe { self.client_rect.call(&[self.window, rect.as_mut_ptr() as usize]) };
         (rect[2], rect[3])
+    }
+
+    /// Scales the whole window from `old_dpi` to `new_dpi`.
+    pub fn resize_for_dpi(&self, old_dpi: u32, new_dpi: u32) {
+        if old_dpi == 0 || new_dpi == 0 {
+            return;
+        }
+        let mut rect: [i32; 4] = [0; 4];
+        unsafe { self.window_rect.call(&[self.window, rect.as_mut_ptr() as usize]) };
+        let width = (rect[2] as i64 - rect[0] as i64) * new_dpi as i64 / old_dpi as i64;
+        let height = (rect[3] as i64 - rect[1] as i64) * new_dpi as i64 / old_dpi as i64;
+        unsafe {
+            self.set_window_pos.call(&[
+                self.window, 0, rect[0] as usize, rect[1] as usize, width as usize, height as usize, QUIETLY,
+            ]);
+        }
     }
 
     /// Waits for a message and lets Windows handle it. `false` when the window is gone.
