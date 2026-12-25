@@ -1,3 +1,4 @@
+#![dialect(Rust)]
 #![targets("x86_64-windows")]
 
 //! The functions of Windows that the disk map calls, but for those that list a folder. Nothing here decides anything, and nothing
