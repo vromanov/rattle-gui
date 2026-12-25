@@ -71,3 +71,9 @@ name = "children_allocate"
 meaning = "layout copies the children to the heap"
 old = '    let mut total_min: u64 = 0;'
 new = "    let _copy = children.to_vec();\n    let mut total_min: u64 = 0;"
+
+[[bug]]
+name = "overflows_marked_twice"
+meaning = "every node gets the right sign, but the pass that sets them runs twice"
+old = "    steps.add(mark_overflows(nodes, outer, out));\n"
+new = "    steps.add(mark_overflows(nodes, outer, out));\n    steps.add(mark_overflows(nodes, outer, out));\n"
