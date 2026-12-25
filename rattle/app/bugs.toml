@@ -98,3 +98,45 @@ name = "typed_window_ignores_modal"
 meaning = "keys go to the focused window beneath a modal one"
 old = "        Some(layers::typed(&self.layers, w))"
 new = "        Some(w)"
+
+[[bug]]
+name = "click_does_nothing"
+meaning = "a click finds no window, so nothing happens and no target is named"
+old = "        let Some(w) = layers::clicked(&self.layers, x, y) else {"
+new = "        let Some(w) = layers::clicked(&self.layers, x, i32::MAX) else {"
+
+[[bug]]
+name = "character_does_nothing"
+meaning = "no element counts as having a field, so a typed character is lost"
+old = """
+        if id >= self.fields.len() {
+            return Answer { target: None, redraw: false };
+        }
+        if let Some(field) = &mut self.fields[id] {
+            let changed = field.insert(character).is_ok();
+"""
+new = """
+        if id >= self.fields.len() * 0 {
+            return Answer { target: None, redraw: false };
+        }
+        if let Some(field) = &mut self.fields[id] {
+            let changed = field.insert(character).is_ok();
+"""
+
+[[bug]]
+name = "backspace_does_nothing"
+meaning = "no element counts as having a field, so Backspace takes nothing"
+old = """
+        if id >= self.fields.len() {
+            return Answer { target: None, redraw: false };
+        }
+        if let Some(field) = &mut self.fields[id] {
+            let changed = field.erase().is_some();
+"""
+new = """
+        if id >= self.fields.len() * 0 {
+            return Answer { target: None, redraw: false };
+        }
+        if let Some(field) = &mut self.fields[id] {
+            let changed = field.erase().is_some();
+"""
