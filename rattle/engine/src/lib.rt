@@ -1,0 +1,313 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The loop of every program, as pure functions. A program says what an input changes and draws itself. The driver stands between
+//! it and the window: it carries the animation and the theme, passes each input on once, and says what the window has to do.
+
+use animation::Animation;
+use draw::{Palette, Picture};
+use layout::Rect;
+
+pub mod messages;
+
+ghost { from Rattle.layout.types use Rect as ScreenRect };
+ghost { from Rattle.draw.types use Picture as Shown };
+
+/// The animation moves once in so many milliseconds.
+pub const FRAME_EACH: u32 = 30;
+
+/// A thread that works is asked so often for its news, in milliseconds.
+pub const NEWS_EACH: u32 = 100;
+
+/// A key that means something to a program.
+#[derive(Clone, Copy)]
+pub enum Key {
+    Tab,
+    /// Tab with Shift.
+    BackTab,
+    Enter,
+    Backspace,
+    Escape,
+}
+
+/// What happened. `N` is what a thread that works tells.
+#[derive(Drop)]
+pub enum Input<N: Drop> {
+    /// The mouse is at this point, which can be outside of the window.
+    Moved { x: i32, y: i32 },
+    /// The point was clicked.
+    Pressed { x: i32, y: i32 },
+    /// The point was clicked with the other button.
+    Asked { x: i32, y: i32 },
+    Key(Key),
+    /// The inside of the window has this size, on a screen with so many dots per inch.
+    Sized { width: u32, height: u32, dpi: u32 },
+    Theme(Palette),
+    /// Whether the system asks for less motion.
+    LessMotion(bool),
+    /// One step of the animation.
+    Tick,
+    News(N),
+}
+
+/// What a program says after an input.
+#[derive(Clone, Copy)]
+pub struct Answer {
+    /// The area that has to be drawn again. `None`: nothing changed.
+    pub redraw: Option<Rect>,
+    /// The change comes into view with an animation that starts anew.
+    pub animate: bool,
+}
+
+/// What the program has to say: how an input changes it, and what it looks like. It gets its inputs from the driver.
+pub trait Program<N: Drop> {
+    /// Whether `update` can give `answer` and leave the second state, from the first one and the input.
+    ghost updates: { Self → types.Input N → Self → types.Answer → Type 0 };
+
+    /// Whether all that looks different between two states lies in the area.
+    ghost changed_in: { Self → Self → ScreenRect → Type 0 };
+
+    /// Whether a picture has room for what the state draws.
+    ghost fits: { Self → Shown → Type 0 };
+
+    /// Whether a picture shows the state.
+    ghost drawn: { Self → Shown → Type 0 };
+
+    /// Whether the state draws more than any list can hold.
+    ghost too_large: { Self → Type 0 };
+
+    /// Does what the input asks for.
+    /// Steps: its own.
+    /// Memory: its own.
+    fn update(&mut self, input: Input<N>) -> Answer
+        ensures passed { updates self.old input self.new result }
+        ensures no_redraw { result.redraw ≡ None → self.new ≡ self.old }
+        ensures redraw_needed { (area : ScreenRect) → result.redraw ≡ Some area → self.new ≡ self.old → ⊥ }
+        ensures covers { (area : ScreenRect) → result.redraw ≡ Some area → changed_in self.old self.new area }
+        ensures animates { result.animate ≡ true → result.redraw ≡ None → ⊥ };
+
+    /// Makes the picture large enough for `view`. `false` if no picture can be.
+    /// Steps: its own.
+    /// Memory: the lists of the picture, if they are too small.
+    fn make_room(&self, out: &mut Picture) -> bool
+        ensures there { result ≡ true → fits self.now out.new }
+        ensures refused { result ≡ false → too_large self.now };
+
+    /// Draws the state anew. It changes nothing but the picture.
+    /// Steps: its own.
+    /// Memory: none.
+    fn view(&self, out: &mut Picture)
+        requires { fits self.now out.old }
+        ensures { drawn self.now out.new };
+}
+
+/// What the window has to draw again.
+#[derive(Clone, Copy)]
+pub enum Redraw {
+    Nothing,
+    Area(Rect),
+    All,
+}
+
+/// What the window has to do with the timer of the animation.
+#[derive(Clone, Copy)]
+pub enum Timer {
+    /// Leave it as it is.
+    Keep,
+    /// Start it, or start it anew: the first step comes after `FRAME_EACH`.
+    Start,
+    Stop,
+}
+
+#[derive(Clone, Copy)]
+pub struct Orders {
+    pub redraw: Redraw,
+    pub timer: Timer,
+}
+
+/// Two orders, one after the other, as one. Two areas become the whole window.
+/// Steps: constant.
+pub fn join(first: Orders, second: Orders) -> Orders
+    ensures { result ≡ specs.join first second }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let redraw = match (first.redraw, second.redraw) {
+        (Redraw::Nothing, other) => other,
+        (other, Redraw::Nothing) => other,
+        _ => Redraw::All,
+    };
+    let timer = match second.timer {
+        Timer::Keep => first.timer,
+        Timer::Start => Timer::Start,
+        Timer::Stop => Timer::Stop,
+    };
+    Orders { redraw, timer }
+}
+
+/// What a kind of input does to the animation before the program sees it.
+#[derive(Clone, Copy)]
+enum Effect {
+    /// A person did something, so the animation that runs is over.
+    Ends,
+    /// The same, but only if the program says that something changed.
+    EndsIfChanged,
+    Steps,
+    Less(bool),
+    Colours(Palette),
+    Passes,
+}
+
+fn effect_of<N: Drop>(input: &Input<N>) -> Effect
+    ensures { result ≡ specs.effect_of input.now }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match *input {
+        Input::Moved { .. } => Effect::Ends,
+        Input::Pressed { .. } => Effect::Ends,
+        Input::Asked { .. } => Effect::Ends,
+        Input::Key(_) => Effect::Ends,
+        Input::Sized { .. } => Effect::EndsIfChanged,
+        Input::Theme(palette) => Effect::Colours(palette),
+        Input::LessMotion(less) => Effect::Less(less),
+        Input::Tick => Effect::Steps,
+        Input::News(_) => Effect::Passes,
+    }
+}
+
+/// What the driver keeps between two inputs.
+#[derive(Drop)]
+pub struct Driver {
+    motion: Animation,
+    palette: Palette,
+    ghost bounded: { motion.value ≤ 1000 },
+    ghost stepped: { motion.step ≡ 100 },
+    ghost still: { motion.reduced ≡ true → motion.active ≡ false },
+}
+
+impl Driver {
+    /// No animation runs yet, so no timer either.
+    /// Steps: constant.
+    pub fn new(reduced: bool, palette: Palette) -> Driver
+        ensures { (result.motion.value ≡ 1000) × (result.motion.active ≡ false) × (result.motion.reduced ≡ reduced) × (result.palette ≡ palette) }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let motion = animation::update(animation::new(reduced), animation::Event::User);
+        Driver { motion, palette }
+    }
+
+    /// How far the animation is, from 0 to 1000. A renderer mixes what fades with it.
+    /// Steps: constant.
+    pub fn strength(&self) -> u32
+        ensures { (result ≡ self.now.motion.value) × (result ≤ 1000) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        animation::view(self.motion)
+    }
+
+    /// Steps: constant.
+    pub fn palette(&self) -> Palette
+        ensures { result ≡ self.now.palette }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.palette
+    }
+
+    /// Passes one input on to the program, and says what the window has to do then.
+    /// Steps: those of `update`.
+    /// Memory: that of `update`.
+    pub fn step<N: Drop, P: Program<N>>(&mut self, program: &mut P, input: Input<N>) -> Orders
+        ensures passed {
+            (answer : types.Answer) × P-Program.updates program.old input program.new answer
+            × specs.Follows input answer self.old self.new result
+        }
+        ensures timer { specs.running self.old.motion.active result.timer ≡ self.new.motion.active }
+        ensures nothing {
+            result.redraw ≡ types.Redraw.Nothing
+            → (program.new ≡ program.old) × (self.new.motion.value ≡ self.old.motion.value) × (self.new.palette ≡ self.old.palette)
+        }
+        ensures something {
+            (result.redraw ≡ types.Redraw.Nothing → ⊥)
+            → program.new ≡ program.old → self.new.motion.value ≡ self.old.motion.value → self.new.palette ≡ self.old.palette → ⊥
+        }
+        ensures area { (area : ScreenRect) → result.redraw ≡ types.Redraw.Area area → P-Program.changed_in program.old program.new area }
+        ensures ends { specs.ends_always input ≡ true → self.new.motion.active ≡ true → self.new.motion.value ≡ 0 }
+        ensures less {
+            input ≡ types.Input.LessMotion true → (self.new.motion.active ≡ false) × (self.new.motion.value ≡ 1000)
+        }
+    {
+        let effect = effect_of(&input);
+        let before = self.motion;
+        let old_palette = self.palette;
+        match effect {
+            Effect::Ends => self.motion = animation::update(self.motion, animation::Event::User),
+            Effect::Steps => self.motion = animation::update(self.motion, animation::Event::Tick),
+            Effect::Less(less) => {
+                let event = if less { animation::Event::ReducedOn } else { animation::Event::ReducedOff };
+                self.motion = animation::update(self.motion, event);
+            }
+            Effect::Colours(palette) => self.palette = palette,
+            Effect::EndsIfChanged => {}
+            Effect::Passes => {}
+        }
+        let answer = program.update(input);
+        if let Effect::EndsIfChanged = effect {
+            if let Some(_) = answer.redraw {
+                self.motion = animation::update(self.motion, animation::Event::User);
+            }
+        }
+        if answer.animate {
+            self.motion = animation::new(self.motion.reduced);
+        }
+        let timer = if self.motion.active {
+            if answer.animate || !before.active { Timer::Start } else { Timer::Keep }
+        } else {
+            if before.active { Timer::Stop } else { Timer::Keep }
+        };
+        let redraw = match answer.redraw {
+            Some(area) => Redraw::Area(area),
+            None => {
+                if self.motion.value != before.value || !draw::is_same_palette(self.palette, old_palette) {
+                    Redraw::All
+                } else {
+                    Redraw::Nothing
+                }
+            }
+        };
+        Orders { redraw, timer }
+    }
+
+    /// Passes inputs on in their order, each once, and gives the orders of all of them together.
+    /// Steps: those of `step` for each input.
+    /// Memory: that of `step`.
+    pub fn feed<N: Drop, P: Program<N>>(&mut self, program: &mut P, inputs: Vec<Input<N>>) -> Orders
+        ensures fed {
+            specs.Fed (λ old input new. (answer : types.Answer) × P-Program.updates old input new answer) inputs program.old program.new
+        }
+        ensures timer { specs.running self.old.motion.active result.timer ≡ self.new.motion.active }
+        ensures nothing {
+            result.redraw ≡ types.Redraw.Nothing
+            → (program.new ≡ program.old) × (self.new.motion.value ≡ self.old.motion.value) × (self.new.palette ≡ self.old.palette)
+        }
+    {
+        let mut all = Orders { redraw: Redraw::Nothing, timer: Timer::Keep };
+        for input in inputs {
+            let orders = self.step(program, input);
+            all = join(all, orders);
+        }
+        all
+    }
+}
+
+/// Makes the picture large enough and draws the program into it. `false` if no picture can be large enough, and then nothing is drawn.
+/// Steps: those of `make_room` and `view`.
+/// Memory: that of `make_room`.
+pub fn frame<N: Drop, P: Program<N>>(program: &P, out: &mut Picture) -> bool
+    ensures drawn { result ≡ true → P-Program.drawn program.now out.new }
+    ensures refused { result ≡ false → P-Program.too_large program.now }
+{
+    if !program.make_room(out) {
+        return false;
+    }
+    program.view(out);
+    true
+}

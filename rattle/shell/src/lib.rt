@@ -1,0 +1,119 @@
+//! The window of every program. It turns messages of Windows into inputs, draws the program's commands, and starts and stops
+//! timers when the driver says so. What to do is decided by `engine` and by the program.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use draw::{colour, fill_colour, font_pixels, look_of, palette, Command, Palette, Picture, Theme};
+use engine::messages::{class_of, dpi_of, input_of, Class, FRAME_TIMER};
+use engine::{frame, Driver, Input, Orders, Program, Redraw, Timer, FRAME_EACH, NEWS_EACH};
+use layout::Rect;
+use lent::{Font, Screen};
+
+fn corners(area: Rect) -> [u32; 4] {
+    [area.x, area.y, area.x + area.width, area.y + area.height]
+}
+
+fn look(screen: &Screen) -> Palette {
+    let theme = if screen.dark_mode() { Theme::Dark } else { Theme::Light };
+    palette(theme, screen.accent())
+}
+
+fn sized<N: Drop>(screen: &Screen, dpi: u32) -> Input<N> {
+    let (width, height) = screen.size();
+    Input::Sized { width, height, dpi }
+}
+
+fn obey(screen: &Screen, orders: Orders) {
+    match orders.redraw {
+        Redraw::Nothing => {}
+        Redraw::Area(area) => screen.repaint_area(corners(area)),
+        Redraw::All => screen.repaint(),
+    }
+    match orders.timer {
+        Timer::Keep => {}
+        Timer::Start => screen.start_timer_at(FRAME_TIMER, FRAME_EACH),
+        Timer::Stop => screen.stop_timer_at(FRAME_TIMER),
+    }
+}
+
+/// Draws what the program's view put into the picture. The window is validated also when there is nothing to draw.
+fn paint(screen: &Screen, driver: &Driver, picture: &Picture, large: &Font, small: &Font) {
+    let (width, height) = screen.size();
+    let paint = screen.begin();
+    let canvas = screen.canvas(&paint, width, height, large);
+    let texts = picture.texts.as_slice();
+    let (colours, strength) = (driver.palette(), driver.strength());
+    for &command in picture.commands.as_slice() {
+        match command {
+            Command::Fill { area, colour: fill, fades } => {
+                screen.fill(&canvas, &corners(area), fill_colour(colours, fill, fades, strength));
+            }
+            Command::Write { area, style, from, to } => {
+                let written = look_of(style);
+                let font = if written.is_large { large } else { small };
+                screen.write(&canvas, &corners(area), &texts[from..to], font, colour(colours, written.colour), written.place);
+            }
+        }
+    }
+    screen.show(&paint, &canvas, width, height);
+    screen.give_back_canvas(canvas);
+    screen.end(paint);
+}
+
+/// Opens a window for the program and returns when it is closed. `news` is asked each `NEWS_EACH` milliseconds what the thread
+/// that works for the program has to tell. That timer also wakes the loop for messages that Windows sends without queuing them.
+pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl FnMut() -> Option<N>) {
+    let screen = Screen::open(title).expect("Windows opened no window");
+    let mut driver = Driver::new(screen.reduced_motion(), look(&screen));
+    let mut dpi = screen.dpi;
+    let mut large = screen.font(font_pixels(true, dpi));
+    let mut small = screen.font(font_pixels(false, dpi));
+    let mut picture = Picture::new(4, 512);
+    screen.start_timer(NEWS_EACH);
+    while screen.wait() {
+        while let Some(event) = screen.event() {
+            match class_of(event.message, event.wparam) {
+                Class::Paint => {
+                    obey(&screen, driver.feed(&mut program, vec![sized(&screen, dpi)]));
+                    if !frame(&program, &mut picture) {
+                        picture.clear();
+                    }
+                    paint(&screen, &driver, &picture, &large, &small);
+                }
+                Class::Settings => {
+                    screen.follow_theme();
+                    let inputs = vec![Input::LessMotion(screen.reduced_motion()), Input::Theme(look(&screen))];
+                    obey(&screen, driver.feed(&mut program, inputs));
+                }
+                Class::Scale => {
+                    let new_dpi = dpi_of(event.wparam);
+                    screen.resize_for_dpi(dpi, new_dpi);
+                    dpi = new_dpi;
+                    screen.give_back_font(large);
+                    screen.give_back_font(small);
+                    large = screen.font(font_pixels(true, dpi));
+                    small = screen.font(font_pixels(false, dpi));
+                    obey(&screen, driver.feed(&mut program, vec![sized(&screen, dpi)]));
+                }
+                Class::News => {
+                    let mut inputs = vec![sized(&screen, dpi)];
+                    if let Some(told) = news() {
+                        inputs.push(Input::News(told));
+                    }
+                    obey(&screen, driver.feed(&mut program, inputs));
+                }
+                Class::Other => {
+                    let input = input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi);
+                    if let Some(input) = input {
+                        obey(&screen, driver.feed(&mut program, vec![input]));
+                    }
+                }
+            }
+        }
+    }
+    screen.stop_timer();
+    screen.stop_timer_at(FRAME_TIMER);
+    screen.give_back_font(large);
+    screen.give_back_font(small);
+}

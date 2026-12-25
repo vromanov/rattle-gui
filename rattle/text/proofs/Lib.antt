@@ -2,21 +2,41 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, min, max
+from RattleGenerated.Prelude use cond, ltb
+from native.Bool use eqb, leb, leb-eq-false_iff, leb-eq-true_iff, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use false, true
+from Rattle.text.types use Line
 from Rattle.text.crate.needs use encode-cast-rest-goal, encode-loop-character-preserved-goal, encode-returns-goal,
-  wrap-loop-start-preserved-goal, wrap-returns-goal, wrap-returns-clause-properties-goal,
-  clipboard-returns-goal, ime_insert-returns-clause-utf16-goal
-from Rattle.text.specs use Utf16, Wrap, WrapFuel, FitCapacity, SelectedText, ImeUtf16,
-  LineText, LinesText, LinesWithin, WrapProperties
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop, drop_next
+  clipboard-returns-goal, ime_insert-returns-clause-utf16-goal,
+  impl-Ends-of-returns-then-len-width-clause-refused-goal, impl-Ends-of-returns-then-units-last-clause-refused-goal,
+  impl-Ends-of-returns-then-end-last-clause-refused-goal, impl-Ends-of-loop-i-preserved-goal,
+  impl-Ends-of-returns-clause-taken-goal, impl-Ends-place-returns-goal, impl-Ends-caret_at-loop-caret-preserved-goal,
+  impl-Ends-caret_at-returns-clause-placed-goal, impl-Ends-caret_at-returns-clause-nearest-goal,
+  impl-Ends-caret_at-returns-clause-back-goal, fit-returns-then-deref-place-clause-text-goal,
+  fit-returns-then-deref-place-clause-truncated-goal, fit-returns-then-ellipsis-place-clause-text-goal,
+  fit-returns-then-ellipsis-place-clause-truncated-goal, fit-loop-kept-preserved-goal, fit-returns-clause-text-goal,
+  fit-returns-clause-truncated-goal, fit-returns-clause-within-goal, fit-returns-clause-longest-goal,
+  wrap-loop-next-init-goal, wrap-overflow_sub-deref-goal, wrap-loop-next-preserved-goal,
+  wrap-loop-start-preserved-goal, wrap-returns-goal, wrap-returns-clause-properties-goal
+from Rattle.text.specs use AfterSpace, Distance, Border, FitsFrom, LengthAt, LineLength, LinesFit, LinesText, CaretAt, FitText, Fitting, Last, LetterEnds, RisingFrom, SelectedText,
+  Utf16, Utf16Len, Width, Wrap, WrapFuel, WrapProperties, ImeUtf16
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, drop_next
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones, equal_appends
 from Rattle.core.specs.Sequences.Slice use between
 from native.Nat use min-eq_left, min-eq_right, max-eq_left, max-eq_right, min-le_left, min-le_right, le-min,
   le-mul_of_pos_right, le-div_iff_mul-le
-from native.List use drop, drop-drop, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop, take, take-append-drop
+from native.List use drop, drop-drop, drop-take, drop_of_length-le, get_elem?, get_or, length, length-append, length-drop,
+  length-eq-zero_iff, length-take_of_le, take, take-append-drop
 from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
 from std.Logic use inl, inr
 from std.Option use some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub mod Widths
+
+from Widths use after_space_snoc, border_mono, border_step, caret_back, caret_nearest, fitting_longest,
+  fitting_within, last_border, letter_ends_one, letter_ends_two, one_unit_letter, rising_next, rising_snoc, last_snoc, stop_end,
+  stop_middle, fit_stop_end, fit_stop_middle, fitting_length, line_whole, line_spaced, line_cut, line_length_bounds, wrap_done, take_snoc, utf16_step, wrap_properties
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -82,113 +102,10 @@ encode-returns known =
       ((sym (ap (λ list. known.loop-character.out ++ list) nil)) ∙ encoded) in
   without_nil
 
-pub wrap_fuel_step : (start count : ℕ) (suffix : List ℕ) (capacity fuel : ℕ) →
-  0 < length suffix → 0 < fuel → count ≡ min capacity (length suffix) →
-  WrapFuel start suffix capacity fuel ≡
-    record { start = start; len = count } ∷
-      WrapFuel (start + count) (drop count suffix) capacity (fuel - 1)
-unfolding WrapFuel
-wrap_fuel_step start count [] capacity zero _ fuel_positive _ = absurd (omega fuel_positive)
-wrap_fuel_step start count [] capacity (suc fuel) suffix_nonempty _ _ = absurd (omega suffix_nonempty)
-wrap_fuel_step start count (_ ∷ _) capacity zero _ fuel_positive _ = absurd (omega fuel_positive)
-wrap_fuel_step start count (_ ∷ _) capacity (suc fuel) _ _ count_is = grind (count_is)
-
-pub wrap_fuel_empty : (start capacity fuel : ℕ) → WrapFuel start [] capacity fuel ≡ []
-wrap_fuel_empty start capacity zero = grind
-wrap_fuel_empty start capacity (suc fuel) = grind
-
-pub fit_capacity_positive : (place char_width : ℕ) →
-  0 < char_width × char_width ≤ place → 0 < FitCapacity place char_width
-unfolding FitCapacity
-fit_capacity_positive place char_width required =
-  grind (default_tactic, le-mul_of_pos_right, le-div_iff_mul-le, required)
-
-pub wrap_fuel_within : (start : ℕ) (suffix : List ℕ) (capacity fuel : ℕ) →
-  0 < capacity → length suffix ≤ fuel →
-  LinesWithin capacity (WrapFuel start suffix capacity fuel)
-unfolding WrapFuel LinesWithin
-wrap_fuel_within start [] capacity zero _ _ = grind
-wrap_fuel_within start [] capacity (suc fuel) _ _ = grind
-wrap_fuel_within start (c ∷ rest) capacity zero _ fuel_bound = absurd (omega fuel_bound)
-wrap_fuel_within start (c ∷ rest) capacity (suc fuel) capacity_positive fuel_bound =
-  let count = min capacity (length (c ∷ rest)) in
-  let count_is : count ≡ min capacity (length (c ∷ rest)) = grind in
-  let capacity_at_least_one : 1 ≤ capacity = omega (capacity_positive) in
-  let length_at_least_one : 1 ≤ length (c ∷ rest) = grind in
-  let count_positive : 0 < count = omega (le-min capacity_at_least_one length_at_least_one, count_is) in
-  let count_le : count ≤ length (c ∷ rest) = omega (min-le_right, count_is) in
-  let dropped_length : length (drop count (c ∷ rest)) ≡ length (c ∷ rest) - count =
-    length-drop count (c ∷ rest) in
-  let rest_bound : length (drop count (c ∷ rest)) ≤ fuel =
-    omega (fuel_bound, dropped_length, count_positive) in
-  grind (default_tactic, min-le_left, min-le_right, count_is, count_le,
-    wrap_fuel_within (start + count) (drop count (c ∷ rest)) capacity fuel capacity_positive rest_bound)
-
-pub wrap_fuel_cover : (text suffix : List ℕ) (start capacity fuel : ℕ) →
-  suffix ≡ drop start text → 0 < capacity → length suffix ≤ fuel →
-  LinesText text (WrapFuel start suffix capacity fuel) ≡ suffix
-unfolding WrapFuel LinesText LineText
-wrap_fuel_cover text [] start capacity fuel _ _ _ = grind
-wrap_fuel_cover text (c ∷ rest) start capacity zero _ _ fuel_bound = absurd (omega fuel_bound)
-wrap_fuel_cover text (c ∷ rest) start capacity (suc fuel) suffix_is capacity_positive fuel_bound =
-  let count = min capacity (length (c ∷ rest)) in
-  let count_is : count ≡ min capacity (length (c ∷ rest)) = grind in
-  let capacity_at_least_one : 1 ≤ capacity = omega (capacity_positive) in
-  let length_at_least_one : 1 ≤ length (c ∷ rest) = grind in
-  let count_positive : 0 < count = omega (le-min capacity_at_least_one length_at_least_one, count_is) in
-  let count_le : count ≤ length (c ∷ rest) = omega (min-le_right, count_is) in
-  let dropped_length : length (drop count (c ∷ rest)) ≡ length (c ∷ rest) - count =
-    length-drop count (c ∷ rest) in
-  let rest_bound : length (drop count (c ∷ rest)) ≤ fuel =
-    omega (fuel_bound, dropped_length, count_positive) in
-  let next_suffix : drop count (c ∷ rest) ≡ drop (start + count) text =
-    (ap (drop count) suffix_is) ∙ drop-drop count start text in
-  let covered : LinesText text (WrapFuel (start + count) (drop count (c ∷ rest)) capacity fuel) ≡
-      drop count (c ∷ rest) =
-    wrap_fuel_cover text (drop count (c ∷ rest)) (start + count) capacity fuel
-      next_suffix capacity_positive rest_bound in
-  grind (default_tactic, take-append-drop, suffix_is, covered)
-
-pub wrap_properties : (text : List ℕ) (place char_width : ℕ) →
-  0 < char_width × char_width ≤ place →
-  WrapProperties text place char_width (Wrap text place char_width)
-unfolding WrapProperties Wrap
-wrap_properties text place char_width required =
-  let capacity_positive : 0 < FitCapacity place char_width = fit_capacity_positive place char_width required in
-  (wrap_fuel_cover text text 0 (FitCapacity place char_width) (length text) grind capacity_positive grind,
-   wrap_fuel_within 0 text (FitCapacity place char_width) (length text) capacity_positive grind)
-
 pub utf16_append : (front back : List ℕ) → Utf16 (front ++ back) ≡ Utf16 front ++ Utf16 back
 unfolding Utf16
 utf16_append [] back = grind
 utf16_append (c ∷ front) back = grind (utf16_append front back)
-
-pub wrap-loop-start-preserved {𝓁} : wrap-loop-start-preserved-goal {𝓁}
-unfolding WrapFuel
-wrap-loop-start-preserved known =
-  elim known.if-remaining-capacity.branch [
-    | inl way ↦ grind (default_tactic, known.loop-start.invariant.0, known.loop-start.invariant.1,
-        known.loop-start.invariant.2, known.capacity.is, known.len.ensures.value, known.loop-start-test.is,
-        known.remaining.is, way.count-is, known.start.is, known.push.ensures.value,
-        wrap_fuel_step, append_assoc, drop-drop, length-append, length-drop)
-    | inr way ↦ grind (default_tactic, known.loop-start.invariant.0, known.loop-start.invariant.1,
-        known.loop-start.invariant.2, known.capacity.is, known.len.ensures.value, known.loop-start-test.is,
-        known.remaining.is, way.count-is, known.start.is, known.push.ensures.value,
-        wrap_fuel_step, append_assoc, drop-drop, length-append, length-drop)
-  ]
-
-pub wrap-returns {𝓁} : wrap-returns-goal {𝓁}
-unfolding Wrap WrapFuel FitCapacity
-wrap-returns known = grind (
-  known.loop-start.invariant.0, known.loop-start.invariant.2, known.capacity.is,
-  known.len.ensures.value, known.loop-start-test.is, wrap_fuel_empty,
-  drop_of_length-le, append-nil)
-
-pub wrap-returns-clause-properties {𝓁} : wrap-returns-clause-properties-goal {𝓁}
-unfolding WrapProperties
-wrap-returns-clause-properties known = grind (
-  wrap_properties known.args.text.now known.args.place known.args.char_width known.requires,
-  wrap-returns known)
 
 pub clipboard-returns {𝓁} : clipboard-returns-goal {𝓁}
 unfolding SelectedText between
@@ -216,3 +133,683 @@ ime_insert-returns-clause-utf16 known = grind (default_tactic, utf16_append, equ
   known.index.ensures.value, known.to_vec-out.ensures.value,
   known.extend_from_slice.ensures.value, known.index-2.ensures.value,
   known.extend_from_slice-2.ensures.value)
+
+-- A list without the right number of units, or one that falls, gets no ends.
+pub impl-Ends-of-returns-then-len-width-clause-refused {𝓁} :
+  impl-Ends-of-returns-then-len-width-clause-refused-goal {𝓁}
+impl-Ends-of-returns-then-len-width-clause-refused known = λ _ counted _.
+  let text = known.args.text.now in
+  let c = known.element-text.value in
+  let next = drop_next text known.loop-i.i known.element-text.is in
+  let split : length (Utf16 (drop known.loop-i.i text)) ≡ Utf16Len c + length (Utf16 (drop (known.loop-i.i + 1) text)) =
+    ap (λ xs. length (Utf16 xs)) next ∙ utf16_step c (drop (known.loop-i.i + 1) text) in
+  absurd (omega (split, counted, known.loop-i.invariant.2, known.utf16_len-width.ensures.value,
+    known.len-2.ensures.value, known.if-len-width.is))
+
+pub impl-Ends-of-returns-then-units-last-clause-refused {𝓁} :
+  impl-Ends-of-returns-then-units-last-clause-refused-goal {𝓁}
+impl-Ends-of-returns-then-units-last-clause-refused known = λ _ _ rising.
+  let units = known.args.units.now in
+  let left : RisingFrom known.loop-i.last (drop known.loop-i.unit units) =
+    known.loop-i.invariant.8 rising in
+  let found : get_elem? units known.loop-i.unit ≡ some known.element-units.value = known.element-units.is in
+  let here = subst (λ xs. RisingFrom known.loop-i.last xs) (drop_next units known.loop-i.unit found) left in
+  absurd (omega (here.0, known.if-units-last.is))
+
+pub impl-Ends-of-returns-then-end-last-clause-refused {𝓁} :
+  impl-Ends-of-returns-then-end-last-clause-refused-goal {𝓁}
+impl-Ends-of-returns-then-end-last-clause-refused known = λ _ _ rising.
+  let units = known.args.units.now in
+  let unit = known.loop-i.unit in
+  let last = known.loop-i.last in
+  let left : RisingFrom last (drop unit units) = known.loop-i.invariant.8 rising in
+  elim known.if-width-eq2.branch [
+    | inl way ↦
+      let first : get_elem? units unit ≡ some way.element-units.value = way.element-units.is in
+      let second : get_elem? units (unit + 1) ≡ some known.element-units.value =
+        subst (λ n. get_elem? units n ≡ some known.element-units.value) (way.unit-is ∙ way.unit.is) known.element-units.is in
+      let two : drop unit units ≡ way.element-units.value ∷ known.element-units.value ∷ drop (unit + 1 + 1) units =
+        drop_next units unit first ∙ ap (λ xs. way.element-units.value ∷ xs) (drop_next units (unit + 1) second) in
+      let here = subst (λ xs. RisingFrom last xs) two left in
+      absurd (omega (here.1.0, way.last-is, known.if-end-last.is))
+    | inr way ↦
+      let found : get_elem? units unit ≡ some known.element-units.value =
+        subst (λ n. get_elem? units n ≡ some known.element-units.value) way.unit-is known.element-units.is in
+      let here = subst (λ xs. RisingFrom last xs) (drop_next units unit found) left in
+      absurd (omega (here.0, way.last-is, known.if-end-last.is))
+  ]
+
+-- What holds after a letter whose end is `e`, with `next` units used and `made` ends.
+abbrev Stepped : List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+Stepped text units made i next e = (i + 1 ≤ length text)
+  × (next ≤ length units)
+  × (next + length (Utf16 (drop (i + 1) text)) ≡ length (Utf16 text))
+  × (made ++ LetterEnds (drop (i + 1) text) (drop next units) ≡ LetterEnds text units)
+  × (length made ≡ i + 1)
+  × RisingFrom 0 made
+  × (Last 0 made ≡ e)
+  × (RisingFrom e (drop next units) → RisingFrom 0 units)
+  × (RisingFrom 0 units → RisingFrom e (drop next units))
+
+-- One letter moves the ends on, whatever its units are.
+ends_step : (text units at : List ℕ) (i unit next last c e : ℕ)
+  → get_elem? text i ≡ some c → i < length text → next ≤ length units → last ≤ e
+  → next + length (Utf16 (drop (i + 1) text)) ≡ length (Utf16 text)
+  → at ++ LetterEnds (drop i text) (drop unit units) ≡ LetterEnds text units
+  → length at ≡ i → RisingFrom 0 at → Last 0 at ≡ last
+  → LetterEnds (c ∷ drop (i + 1) text) (drop unit units) ≡ e ∷ LetterEnds (drop (i + 1) text) (drop next units)
+  → (RisingFrom e (drop next units) → RisingFrom last (drop unit units))
+  → (RisingFrom last (drop unit units) → RisingFrom e (drop next units))
+  → (RisingFrom last (drop unit units) → RisingFrom 0 units)
+  → (RisingFrom 0 units → RisingFrom last (drop unit units))
+  → Stepped text units (at ++ [ e ]) i next e
+ends_step text units at i unit next last c e found inside within above counted made size rising ended letter
+  back forth up down =
+  let rest = drop (i + 1) text in
+  let after = drop next units in
+  let split : drop i text ≡ c ∷ rest = drop_next text i found in
+  let ends : (at ++ [ e ]) ++ LetterEnds rest after ≡ LetterEnds text units =
+    append_assoc at [ e ] (LetterEnds rest after)
+      ∙ ap (λ xs. at ++ xs) (sym letter)
+      ∙ ap (λ xs. at ++ LetterEnds xs (drop unit units)) (sym split)
+      ∙ made in
+  let grown : length (at ++ [ e ]) ≡ i + 1 = length-append at [ e ] ∙ ap (λ n. n + 1) size in
+  let still : RisingFrom 0 (at ++ [ e ]) = rising_snoc 0 at e rising (omega (ended, above)) in
+  (omega inside, within, counted, ends, grown, still, last_snoc 0 at e, (λ r. up (back r)), (λ r. forth (down r)))
+
+pub impl-Ends-of-loop-i-preserved {𝓁} : impl-Ends-of-loop-i-preserved-goal {𝓁}
+impl-Ends-of-loop-i-preserved known =
+  let text = known.args.text.now in
+  let units = known.args.units.now in
+  let at = known.loop-i.at in
+  let i = known.loop-i.i in
+  let unit = known.loop-i.unit in
+  let last = known.loop-i.last in
+  let c = known.element-text.value in
+  let e = known.element-units.value in
+  let inside : i < length text = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let split : length (Utf16 (drop i text)) ≡ Utf16Len c + length (Utf16 (drop (i + 1) text)) =
+    ap (λ xs. length (Utf16 xs)) (drop_next text i known.element-text.is) ∙ utf16_step c (drop (i + 1) text) in
+  let inv = known.loop-i.invariant in
+  let step : Stepped text units (at ++ [ e ]) i known.unit.result e =
+    elim known.if-width-eq2.branch [
+      | inl way ↦
+        let u = way.element-units.value in
+        let two-units : Utf16Len c ≡ 2 = omega (way.if-width-eq2.is, known.utf16_len-width.ensures.value) in
+        let first : get_elem? units unit ≡ some u = way.element-units.is in
+        let second : get_elem? units (unit + 1) ≡ some e =
+          subst (λ n. get_elem? units n ≡ some e) (way.unit-is ∙ way.unit.is) known.element-units.is in
+        let bound : unit + 1 < length units = at_bound units (unit + 1) second in
+        let two : drop unit units ≡ u ∷ e ∷ drop (unit + 1 + 1) units =
+          drop_next units unit first ∙ ap (λ xs. u ∷ xs) (drop_next units (unit + 1) second) in
+        let low : last ≤ u = omega way.if-units-last.is in
+        let high : u ≤ e = omega (way.last-is, known.if-end-last.is) in
+        let moved : known.unit.result ≡ unit + 1 + 1 = omega (known.unit.is, way.unit-is, way.unit.is) in
+        let letter : LetterEnds (c ∷ drop (i + 1) text) (drop unit units)
+            ≡ e ∷ LetterEnds (drop (i + 1) text) (drop (unit + 1 + 1) units) =
+          ap (λ xs. LetterEnds (c ∷ drop (i + 1) text) xs) two
+            ∙ letter_ends_two c u e (drop (i + 1) text) (drop (unit + 1 + 1) units) two-units in
+        subst (λ n. Stepped text units (at ++ [ e ]) i n e) (sym moved)
+          (ends_step text units at i unit (unit + 1 + 1) last c e known.element-text.is inside (omega bound)
+            (omega (low, high)) (omega (split, two-units, inv.2)) inv.3 inv.4 inv.5 inv.6 letter
+            (λ r. subst (λ xs. RisingFrom last xs) (sym two) (low, (high, r)))
+            (λ r. (subst (λ xs. RisingFrom last xs) two r).1.1)
+            inv.7 inv.8)
+      | inr way ↦
+        let not-two : ¬ (Utf16Len c ≡ 2) = λ two. way.if-width-eq2.is (known.utf16_len-width.ensures.value ∙ two) in
+        let one-unit : Utf16Len c ≡ 1 = one_unit_letter c not-two in
+        let found : get_elem? units unit ≡ some e =
+          subst (λ n. get_elem? units n ≡ some e) way.unit-is known.element-units.is in
+        let bound : unit < length units = at_bound units unit found in
+        let one : drop unit units ≡ e ∷ drop (unit + 1) units = drop_next units unit found in
+        let low : last ≤ e = omega (way.last-is, known.if-end-last.is) in
+        let moved : known.unit.result ≡ unit + 1 = omega (known.unit.is, way.unit-is) in
+        let letter : LetterEnds (c ∷ drop (i + 1) text) (drop unit units)
+            ≡ e ∷ LetterEnds (drop (i + 1) text) (drop (unit + 1) units) =
+          ap (λ xs. LetterEnds (c ∷ drop (i + 1) text) xs) one
+            ∙ letter_ends_one c e (drop (i + 1) text) (drop (unit + 1) units) one-unit in
+        subst (λ n. Stepped text units (at ++ [ e ]) i n e) (sym moved)
+          (ends_step text units at i unit (unit + 1) last c e known.element-text.is inside (omega bound) low
+            (omega (split, one-unit, inv.2)) inv.3 inv.4 inv.5 inv.6 letter
+            (λ r. subst (λ xs. RisingFrom last xs) (sym one) (low, r))
+            (λ r. (subst (λ xs. RisingFrom last xs) one r).1)
+            inv.7 inv.8)
+    ] in
+  let pushed : Stepped text units known.borrow-push.new i known.unit.result e =
+    subst (λ made. Stepped text units made i known.unit.result e) (sym known.push.ensures.value) step in
+  subst (λ n. (n ≤ length text) × (known.unit.result ≤ length units)
+      × (known.unit.result + length (Utf16 (drop n text)) ≡ length (Utf16 text))
+      × (known.borrow-push.new ++ LetterEnds (drop n text) (drop known.unit.result units) ≡ LetterEnds text units)
+      × (length known.borrow-push.new ≡ n) × RisingFrom 0 known.borrow-push.new × (Last 0 known.borrow-push.new ≡ e)
+      × (RisingFrom e (drop known.unit.result units) → RisingFrom 0 units)
+      × (RisingFrom 0 units → RisingFrom e (drop known.unit.result units)))
+    (sym known.i.is) pushed
+
+pub impl-Ends-of-returns-clause-taken {𝓁} : impl-Ends-of-returns-clause-taken-goal {𝓁}
+impl-Ends-of-returns-clause-taken known = λ ends is.
+  let text = known.args.text.now in
+  let units = known.args.units.now in
+  let at = known.loop-i.at in
+  let i = known.loop-i.i in
+  let unit = known.loop-i.unit in
+  let inv = known.loop-i.invariant in
+  let same : ends.at ≡ at = grind (is) in
+  let done : length text ≤ i = omega (known.loop-i-test.is, known.len.ensures.value) in
+  let whole : i ≡ length text = omega (done, inv.0) in
+  let spent : unit ≡ length units = omega (known.if-unit-len.is, known.len-3.ensures.value) in
+  let no-text : drop i text ≡ [] = drop_of_length-le text done in
+  let no-units : drop unit units ≡ [] = drop_of_length-le units (omega spent) in
+  let made : at ≡ LetterEnds text units =
+    sym (append-nil at) ∙ ap (λ xs. at ++ LetterEnds xs (drop unit units)) (sym no-text) ∙ inv.3 in
+  let counted : length units ≡ length (Utf16 text) =
+    let none : length (Utf16 (drop i text)) ≡ 0 = ap (λ xs. length (Utf16 xs)) no-text ∙ grind in
+    omega (none, spent, inv.2) in
+  let rising : RisingFrom 0 units =
+    inv.7 (subst (λ xs. RisingFrom known.loop-i.last xs) (sym no-units) tt) in
+  (same ∙ made, ap length same ∙ inv.4 ∙ whole, counted, rising)
+
+pub impl-Ends-place-returns {𝓁} : impl-Ends-place-returns-goal {𝓁}
+impl-Ends-place-returns known =
+  let at = known.args.self.now.at in
+  let caret = known.args.caret in
+  elim known.if-caret-eq0.branch [
+    | inl way ↦
+      let none : Border 0 at caret ≡ 0 = ap (Border 0 at) way.if-caret-eq0.is in
+      way.value-is ∙ sym none
+    | inr way ↦
+      let same : way.deref.result.now ≡ at = grind (way.deref.ensures.value) in
+      let found : get_elem? at (caret - 1) ≡ some way.element-value.value =
+        subst (λ xs. get_elem? xs (caret - 1) ≡ some way.element-value.value) same way.element-value.is in
+      let next : suc (caret - 1) ≡ caret = omega way.if-caret-eq0.is in
+      way.value-is ∙ sym (border_step 0 at (caret - 1) way.element-value.value found) ∙ ap (Border 0 at) next
+  ]
+
+pub impl-Ends-caret_at-loop-caret-preserved {𝓁} : impl-Ends-caret_at-loop-caret-preserved-goal {𝓁}
+impl-Ends-caret_at-loop-caret-preserved known =
+  let at = known.args.self.now.at in
+  let offset = known.args.offset in
+  let caret = known.loop-caret.caret in
+  let begins = known.loop-caret.begins in
+  let v = known.element-value.value in
+  let same : known.deref-end.result.now ≡ at = grind (known.deref-end.ensures.value) in
+  let found : get_elem? at caret ≡ some v =
+    subst (λ xs. get_elem? xs caret ≡ some v) same known.element-value.is in
+  let inside : caret + 1 ≤ length at = omega (known.loop-caret-test.is, known.len.ensures.value) in
+  let next : drop caret at ≡ v ∷ drop (caret + 1) at = drop_next at caret found in
+  let past : leb (offset * 2) (begins + v) ≡ false =
+    (leb-eq-false_iff (offset * 2) (begins + v)).1 (omega known.if-offset-begins.is) in
+  let one : suc caret ≡ caret + 1 = omega in
+  let border : v ≡ Border 0 at (caret + 1) = sym (border_step 0 at caret v found) ∙ ap (Border 0 at) one in
+  let passed : CaretAt begins (drop caret at) offset ≡ suc (CaretAt v (drop (caret + 1) at) offset) =
+    ap (λ xs. CaretAt begins xs offset) next
+      ∙ ap (λ y. cond y 0 (suc (CaretAt v (drop (caret + 1) at) offset))) past in
+  let counted : CaretAt 0 at offset ≡ caret + 1 + CaretAt v (drop (caret + 1) at) offset =
+    omega (known.loop-caret.invariant.2, passed) in
+  let moved : (caret + 1 ≤ length at) × (v ≡ Border 0 at (caret + 1))
+      × (CaretAt 0 at offset ≡ caret + 1 + CaretAt v (drop (caret + 1) at) offset) =
+    (inside, border, counted) in
+  subst (λ n. (n ≤ length at) × (v ≡ Border 0 at n) × (CaretAt 0 at offset ≡ n + CaretAt v (drop n at) offset))
+    (sym known.caret.is) moved
+
+pub impl-Ends-caret_at-returns-clause-placed {𝓁} : impl-Ends-caret_at-returns-clause-placed-goal {𝓁}
+impl-Ends-caret_at-returns-clause-placed known =
+  let at = known.args.self.now.at in
+  let offset = known.args.offset in
+  let caret = known.loop-caret.caret in
+  let begins = known.loop-caret.begins in
+  let none : CaretAt begins (drop caret at) offset ≡ 0 =
+    elim known.after-loop-caret.branch [
+      | inl way ↦
+        let same : way.deref-end.result.now ≡ at = grind (way.deref-end.ensures.value) in
+        let found : get_elem? at caret ≡ some way.element-value.value =
+          subst (λ xs. get_elem? xs caret ≡ some way.element-value.value) same way.element-value.is in
+        stop_middle at caret begins offset way.element-value.value found way.if-offset-begins.is
+      | inr way ↦
+        stop_end at caret begins offset (omega (way.loop-caret-test.is, known.len.ensures.value))
+    ] in
+  omega (known.loop-caret.invariant.2, none)
+
+pub impl-Ends-caret_at-returns-clause-nearest {𝓁} : impl-Ends-caret_at-returns-clause-nearest-goal {𝓁}
+impl-Ends-caret_at-returns-clause-nearest known = λ j bound.
+  let at = known.args.self.now.at in
+  let offset = known.args.offset in
+  let placed : known.loop-caret.caret ≡ CaretAt 0 at offset = impl-Ends-caret_at-returns-clause-placed known in
+  let rising : RisingFrom 0 at = known.ranges.self-invariant.rising in
+  subst (λ n. Distance (Border 0 at n) offset ≤ Distance (Border 0 at j) offset) (sym placed)
+    (caret_nearest 0 at offset j rising bound)
+
+pub impl-Ends-caret_at-returns-clause-back {𝓁} : impl-Ends-caret_at-returns-clause-back-goal {𝓁}
+impl-Ends-caret_at-returns-clause-back known = λ caret bound full same.
+  let at = known.args.self.now.at in
+  let offset = known.args.offset in
+  let placed : known.loop-caret.caret ≡ CaretAt 0 at offset = impl-Ends-caret_at-returns-clause-placed known in
+  let rising : RisingFrom 0 at = known.ranges.self-invariant.rising in
+  placed ∙ ap (CaretAt 0 at) same ∙ caret_back 0 at caret rising full bound
+
+-- A text that fits stays whole.
+pub fit-returns-then-deref-place-clause-truncated {𝓁} : fit-returns-then-deref-place-clause-truncated-goal {𝓁}
+fit-returns-then-deref-place-clause-truncated known =
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let width : Width at ≤ place =
+    elim known.after-if-count-eq0-2.branch [
+      | inl way ↦
+        let empty : length at ≡ 0 =
+          omega (way.if-count-eq0.is, known.len-count.ensures.value, known.requires) in
+        let none : at ≡ [] = (length-eq-zero_iff at).0 empty in
+        let zero-wide : Width at ≡ 0 = ap (Last 0) none in
+        omega zero-wide
+      | inr way ↦
+        let v = way.element-value.value in
+        let same : way.deref.result.now ≡ at = grind (way.deref.ensures.value) in
+        let found : get_elem? at (known.len-count.result - 1) ≡ some v =
+          subst (λ xs. get_elem? xs (known.len-count.result - 1) ≡ some v) same way.element-value.is in
+        let all : suc (known.len-count.result - 1) ≡ length at =
+          omega (way.if-count-eq0.is, known.len-count.ensures.value, known.requires) in
+        let last : Width at ≡ v =
+          last_border 0 at ∙ ap (Border 0 at) (sym all) ∙ border_step 0 at (known.len-count.result - 1) v found in
+        omega (last, way.if-deref-place.is)
+    ] in
+  let fits : ltb place (Width at) ≡ false = (ltb-eq-false_iff place (Width at)).1 width in
+  sym fits
+
+pub fit-returns-then-deref-place-clause-text {𝓁} : fit-returns-then-deref-place-clause-text-goal {𝓁}
+unfolding FitText
+fit-returns-then-deref-place-clause-text known =
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let text = known.args.text.now in
+  let whole : ltb place (Width at) ≡ false = sym (fit-returns-then-deref-place-clause-truncated known) in
+  let fits : leb (Width at) place ≡ true =
+    (leb-eq-true_iff (Width at) place).1 ((ltb-eq-false_iff place (Width at)).0 whole) in
+  let copied : known.to_vec.result ≡ text = grind (equal_clones, known.to_vec.ensures.value) in
+  copied ∙ sym (ap (λ y. cond y text (cond (leb known.args.ellipsis place)
+    (take (Fitting (place - known.args.ellipsis) at) text ++ [ 0x2026 ]) [])) fits)
+
+-- The end of the last letter is the width of the text.
+too_wide : (at : List ℕ) (count v place : ℕ) → ¬ (count ≡ 0) → count ≡ length at → get_elem? at (count - 1) ≡ some v
+  → place < v → place < Width at
+too_wide at count v place some_left all found over =
+  let next : suc (count - 1) ≡ length at = omega (some_left, all) in
+  let last : Width at ≡ v = last_border 0 at ∙ ap (Border 0 at) (sym next) ∙ border_step 0 at (count - 1) v found in
+  omega (last, over)
+
+pub fit-returns-then-ellipsis-place-clause-truncated {𝓁} :
+  fit-returns-then-ellipsis-place-clause-truncated-goal {𝓁}
+fit-returns-then-ellipsis-place-clause-truncated known =
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let same : known.deref.result.now ≡ at = grind (known.deref.ensures.value) in
+  let found : get_elem? at (known.len-count.result - 1) ≡ some known.element-value.value =
+    subst (λ xs. get_elem? xs (known.len-count.result - 1) ≡ some known.element-value.value) same known.element-value.is in
+  let over : place < Width at =
+    too_wide at known.len-count.result known.element-value.value place known.if-count-eq0.is
+      (omega (known.len-count.ensures.value, known.requires)) found known.if-deref-place.is in
+  let wide : ltb place (Width at) ≡ true = (ltb-eq-true_iff place (Width at)).1 over in
+  sym wide
+
+pub fit-returns-then-ellipsis-place-clause-text {𝓁} : fit-returns-then-ellipsis-place-clause-text-goal {𝓁}
+unfolding FitText
+fit-returns-then-ellipsis-place-clause-text known =
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let text = known.args.text.now in
+  let wide : ltb place (Width at) ≡ true = sym (fit-returns-then-ellipsis-place-clause-truncated known) in
+  let over : leb (Width at) place ≡ false =
+    (leb-eq-false_iff (Width at) place).1 ((ltb-eq-true_iff place (Width at)).0 wide) in
+  let small : leb known.args.ellipsis place ≡ false =
+    (leb-eq-false_iff known.args.ellipsis place).1 known.if-ellipsis-place.is in
+  let cut = cond (leb known.args.ellipsis place) (take (Fitting (place - known.args.ellipsis) at) text ++ [ 0x2026 ]) [] in
+  let none : cut ≡ [] =
+    ap (λ y. cond y (take (Fitting (place - known.args.ellipsis) at) text ++ [ 0x2026 ]) []) small in
+  let value : FitText text at place known.args.ellipsis ≡ [] = ap (λ y. cond y text cut) over ∙ none in
+  known.new.ensures.value ∙ sym value
+
+pub fit-loop-kept-preserved {𝓁} : fit-loop-kept-preserved-goal {𝓁}
+fit-loop-kept-preserved known =
+  let at = known.args.ends.now.at in
+  let kept = known.loop-kept.kept in
+  let limit = known.limit.result in
+  let v = known.element-value-2.value in
+  let same : known.deref-then-kept-count.result.now ≡ at = grind (known.deref-then-kept-count.ensures.value) in
+  let found : get_elem? at kept ≡ some v =
+    subst (λ xs. get_elem? xs kept ≡ some v) same known.element-value-2.is in
+  let inside : kept + 1 ≤ length at = omega (at_bound at kept found) in
+  let next : drop kept at ≡ v ∷ drop (kept + 1) at = drop_next at kept found in
+  let fits : leb v limit ≡ true = (leb-eq-true_iff v limit).1 known.if-deref-limit.is in
+  let more : Fitting limit (drop kept at) ≡ suc (Fitting limit (drop (kept + 1) at)) =
+    ap (Fitting limit) next ∙ ap (λ y. cond y (suc (Fitting limit (drop (kept + 1) at))) 0) fits in
+  let counted : Fitting limit at ≡ kept + 1 + Fitting limit (drop (kept + 1) at) =
+    omega (known.loop-kept.invariant.1, more) in
+  let moved : (kept + 1 ≤ length at) × (Fitting limit at ≡ kept + 1 + Fitting limit (drop (kept + 1) at)) =
+    (inside, counted) in
+  subst (λ n. (n ≤ length at) × (Fitting limit at ≡ n + Fitting limit (drop n at))) (sym known.kept.is) moved
+
+-- A text that is cut keeps all the letters that fit.
+pub fit-returns-clause-truncated {𝓁} : fit-returns-clause-truncated-goal {𝓁}
+fit-returns-clause-truncated known =
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let same : known.deref.result.now ≡ at = grind (known.deref.ensures.value) in
+  let found : get_elem? at (known.len-count.result - 1) ≡ some known.element-value.value =
+    subst (λ xs. get_elem? xs (known.len-count.result - 1) ≡ some known.element-value.value) same known.element-value.is in
+  let over : place < Width at =
+    too_wide at known.len-count.result known.element-value.value place known.if-count-eq0.is
+      (omega (known.len-count.ensures.value, known.requires)) found known.if-deref-place.is in
+  let wide : ltb place (Width at) ≡ true = (ltb-eq-true_iff place (Width at)).1 over in
+  sym wide
+
+pub fit-returns-clause-text {𝓁} : fit-returns-clause-text-goal {𝓁}
+unfolding FitText
+fit-returns-clause-text known =
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let ellipsis = known.args.ellipsis in
+  let text = known.args.text.now in
+  let kept = known.loop-kept.kept in
+  let limit = known.limit.result in
+  let none : Fitting limit (drop kept at) ≡ 0 =
+    elim known.not-then-kept-count.branch [
+      | inl way ↦
+        fit_stop_end at kept limit (omega (way.if-kept-count.is, known.len-count.ensures.value, known.requires))
+      | inr way ↦
+        let v = way.element-value-2.value in
+        let same : way.deref-then-kept-count.result.now ≡ at = grind (way.deref-then-kept-count.ensures.value) in
+        let found : get_elem? at kept ≡ some v =
+          subst (λ xs. get_elem? xs kept ≡ some v) same way.element-value-2.is in
+        fit_stop_middle at kept limit v found way.if-deref-limit.is
+    ] in
+  let all : kept ≡ Fitting (place - ellipsis) at =
+    let counted : Fitting limit at ≡ kept = omega (known.loop-kept.invariant.1, none) in
+    sym counted ∙ ap (λ n. Fitting n at) known.limit.is in
+  let copied : known.borrow-push.new ≡ take kept text ++ [ 0x2026 ] =
+    grind (default_tactic, equal_clones, known.index.ensures.value, known.to_vec-out.ensures.value,
+      known.push.ensures.value) in
+  let wide : ltb place (Width at) ≡ true = sym (fit-returns-clause-truncated known) in
+  let over : leb (Width at) place ≡ false =
+    (leb-eq-false_iff (Width at) place).1 ((ltb-eq-true_iff place (Width at)).0 wide) in
+  let room : leb ellipsis place ≡ true = (leb-eq-true_iff ellipsis place).1 known.if-ellipsis-place.is in
+  let cut = cond (leb ellipsis place) (take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ]) [] in
+  let some-text : cut ≡ take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ] =
+    ap (λ y. cond y (take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ]) []) room in
+  let value : FitText text at place ellipsis ≡ take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ] =
+    ap (λ y. cond y text cut) over ∙ some-text in
+  copied ∙ ap (λ n. take n text ++ [ 0x2026 ]) all ∙ sym value
+
+-- How long the cut text is: the letters that fit and the ellipsis.
+cut_length : (text at : List ℕ) (limit : ℕ) → length at ≡ length text
+  → length (take (Fitting limit at) text ++ [ 0x2026 ]) ≡ Fitting limit at + 1
+cut_length text at limit same =
+  let inside : Fitting limit at ≤ length text = omega (fitting_length limit at, same) in
+  length-append (take (Fitting limit at) text) [ 0x2026 ] ∙ ap (λ n. n + 1) (length-take_of_le (Fitting limit at) text inside)
+
+cut_text : (text at : List ℕ) (place ellipsis : ℕ) → place < Width at → ellipsis ≤ place
+  → FitText text at place ellipsis ≡ take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ]
+unfolding FitText
+cut_text text at place ellipsis over room =
+  let wide : leb (Width at) place ≡ false = (leb-eq-false_iff (Width at) place).1 over in
+  let fits : leb ellipsis place ≡ true = (leb-eq-true_iff ellipsis place).1 room in
+  let cut = cond (leb ellipsis place) (take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ]) [] in
+  ap (λ y. cond y text cut) wide
+    ∙ ap (λ y. cond y (take (Fitting (place - ellipsis) at) text ++ [ 0x2026 ]) []) fits
+
+pub fit-returns-clause-within {𝓁} : fit-returns-clause-within-goal {𝓁}
+fit-returns-clause-within known = λ _ _.
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let ellipsis = known.args.ellipsis in
+  let text = known.args.text.now in
+  let n = Fitting (place - ellipsis) at in
+  let over : place < Width at =
+    (ltb-eq-true_iff place (Width at)).0 (sym (fit-returns-clause-truncated known)) in
+  let value = fit-returns-clause-text known ∙ cut_text text at place ellipsis over known.if-ellipsis-place.is in
+  let long = ap length value ∙ cut_length text at (place - ellipsis) known.requires in
+  let inside : Border 0 at n ≤ place - ellipsis = fitting_within 0 (place - ellipsis) at omega in
+  let shorter : length (take n text ++ [ 0x2026 ]) - 1 ≡ n =
+    omega (cut_length text at (place - ellipsis) known.requires) in
+  let same : Border 0 at (length (take n text ++ [ 0x2026 ]) - 1) ≡ Border 0 at n = ap (Border 0 at) shorter in
+  subst (λ xs. Border 0 at (length xs - 1) + ellipsis ≤ place) (sym value)
+    (omega (same, inside, known.if-ellipsis-place.is))
+
+pub fit-returns-clause-longest {𝓁} : fit-returns-clause-longest-goal {𝓁}
+fit-returns-clause-longest known = λ j _ bound room.
+  let at = known.args.ends.now.at in
+  let place = known.args.place in
+  let ellipsis = known.args.ellipsis in
+  let text = known.args.text.now in
+  let over : place < Width at =
+    (ltb-eq-true_iff place (Width at)).0 (sym (fit-returns-clause-truncated known)) in
+  let value = fit-returns-clause-text known ∙ cut_text text at place ellipsis over known.if-ellipsis-place.is in
+  let long = ap length value ∙ cut_length text at (place - ellipsis) known.requires in
+  let rising : RisingFrom 0 at = known.ranges.ends-invariant.rising in
+  let inside : j ≤ length at = omega (bound, known.requires) in
+  let fits : j ≤ Fitting (place - ellipsis) at =
+    fitting_longest 0 (place - ellipsis) at j rising inside (omega (room, known.if-ellipsis-place.is)) in
+  omega (fits, long)
+
+pub wrap-loop-next-init {𝓁} : wrap-loop-next-init-goal {𝓁}
+wrap-loop-next-init known =
+  let at = known.args.ends.now.at in
+  let text = known.args.text.now in
+  let start = known.loop-start.start in
+  let begins = known.if-start-eq0.begins in
+  let inside : start ≤ length text = omega (known.loop-start-test.is, known.len-count.ensures.value) in
+  let border : begins ≡ Border 0 at start =
+    elim known.if-start-eq0.branch [
+      | inl way ↦
+        let zero-border : Border 0 at start ≡ 0 = ap (Border 0 at) way.if-start-eq0.is in
+        way.begins-is ∙ sym zero-border
+      | inr way ↦
+        let v = way.element-value.value in
+        let same : way.deref-begins.result.now ≡ at = grind (way.deref-begins.ensures.value) in
+        let found : get_elem? at (start - 1) ≡ some v =
+          subst (λ xs. get_elem? xs (start - 1) ≡ some v) same way.element-value.is in
+        let next : suc (start - 1) ≡ start = omega way.if-start-eq0.is in
+        way.begins-is ∙ sym (border_step 0 at (start - 1) v found) ∙ ap (Border 0 at) next
+    ] in
+  let low : begins ≤ Border 0 at start = omega border in
+  let none : start - start ≡ 0 = omega in
+  let counted : Fitting (begins + known.args.place) (drop start at)
+      ≡ start - start + Fitting (begins + known.args.place) (drop start at) = omega none in
+  let nothing : AfterSpace (take (start - start) (drop start text)) ≡ 0 =
+    ap (λ n. AfterSpace (take n (drop start text))) none ∙ grind in
+  let spaced : start ≡ start + AfterSpace (take (start - start) (drop start text)) = omega nothing in
+  (omega, inside, border, low, counted, spaced)
+
+pub wrap-overflow_sub-deref {𝓁} : wrap-overflow_sub-deref-goal {𝓁}
+wrap-overflow_sub-deref known =
+  let at = known.args.ends.now.at in
+  let next = known.loop-next.next in
+  let v = known.element-value.value in
+  let same : known.deref.result.now ≡ at = grind (known.deref.ensures.value) in
+  let found : get_elem? at next ≡ some v =
+    subst (λ xs. get_elem? xs next ≡ some v) same known.element-value.is in
+  let rising : RisingFrom 0 at = known.ranges.ends-invariant.rising in
+  let low : Border 0 at next ≤ v = rising_next 0 at next v rising found in
+  omega (known.loop-next.invariant.3, low)
+
+pub wrap-loop-next-preserved {𝓁} : wrap-loop-next-preserved-goal {𝓁}
+wrap-loop-next-preserved known =
+  let at = known.args.ends.now.at in
+  let text = known.args.text.now in
+  let place = known.args.place in
+  let start = known.loop-start.start in
+  let begins = known.if-start-eq0.begins in
+  let next = known.loop-next.next in
+  let after = known.loop-next.after_space in
+  let v = known.element-value.value in
+  let c = known.element-text.value in
+  let n = next - start in
+  let left = drop start text in
+  let same : known.deref.result.now ≡ at = grind (known.deref.ensures.value) in
+  let found : get_elem? at next ≡ some v =
+    subst (λ xs. get_elem? xs next ≡ some v) same known.element-value.is in
+  let rising : RisingFrom 0 at = known.ranges.ends-invariant.rising in
+  let inside : next + 1 ≤ length text = omega (known.if-next-count.is, known.len-count.ensures.value) in
+  let from : start ≤ next = known.loop-next.invariant.0 in
+  let grown : next + 1 - start ≡ suc n = omega from in
+  let low : Border 0 at next ≤ v = rising_next 0 at next v rising found in
+  let border : v ≡ Border 0 at (next + 1) =
+    let one : suc next ≡ next + 1 = omega in
+    sym (border_step 0 at next v found) ∙ ap (Border 0 at) one in
+  let below : begins ≤ Border 0 at (next + 1) = omega (known.loop-next.invariant.3, low, border) in
+  let fits : leb v (begins + place) ≡ true =
+    (leb-eq-true_iff v (begins + place)).1 (omega known.if-deref-place.is) in
+  let more : Fitting (begins + place) (drop next at) ≡ suc (Fitting (begins + place) (drop (next + 1) at)) =
+    ap (Fitting (begins + place)) (drop_next at next found)
+      ∙ ap (λ y. cond y (suc (Fitting (begins + place) (drop (next + 1) at))) 0) fits in
+  let counted : Fitting (begins + place) (drop start at)
+      ≡ next + 1 - start + Fitting (begins + place) (drop (next + 1) at) =
+    omega (known.loop-next.invariant.4, more, from) in
+  let letter : get_elem? left n ≡ some c =
+    let shifted : drop n left ≡ drop next text =
+      let back : start + n ≡ next = omega from in
+      drop-drop n start text ∙ ap (λ i. drop i text) back in
+    sym (at_drop left n) ∙ ap (λ xs. get_elem? xs 0) (shifted ∙ drop_next text next known.element-text.is) ∙ grind in
+  let taken : take (next + 1 - start) left ≡ take n left ++ [ c ] =
+    ap (λ i. take i left) grown ∙ take_snoc left n c letter in
+  let size : length (take n left) ≡ n =
+    length-take_of_le n left (omega (length-drop start text, inside, from)) in
+  let spaced : AfterSpace (take (next + 1 - start) left)
+      ≡ cond (eqb c 32) (suc n) (AfterSpace (take n left)) =
+    ap AfterSpace taken ∙ after_space_snoc (take n left) c
+      ∙ ap (λ k. cond (eqb c 32) (suc k) (AfterSpace (take n left))) size in
+  let marked : known.if-text-eq32.after_space ≡ start + AfterSpace (take (next + 1 - start) left) =
+    elim known.if-text-eq32.branch [
+      | inl way ↦
+        let yes : eqb c 32 ≡ true = grind (way.if-text-eq32.is) in
+        let value : AfterSpace (take (next + 1 - start) left) ≡ suc n =
+          spaced ∙ ap (λ y. cond y (suc n) (AfterSpace (take n left))) yes in
+        omega (way.after_space-is, way.after_space.is, value, from)
+      | inr way ↦
+        let no : eqb c 32 ≡ false = grind (way.if-text-eq32.is) in
+        let value : AfterSpace (take (next + 1 - start) left) ≡ AfterSpace (take n left) =
+          spaced ∙ ap (λ y. cond y (suc n) (AfterSpace (take n left))) no in
+        omega (way.after_space-is, known.loop-next.invariant.5, value)
+    ] in
+  let moved : (start ≤ next + 1) × (next + 1 ≤ length text) × (begins ≡ Border 0 at start)
+      × (begins ≤ Border 0 at (next + 1))
+      × (Fitting (begins + place) (drop start at) ≡ next + 1 - start + Fitting (begins + place) (drop (next + 1) at))
+      × (known.if-text-eq32.after_space ≡ start + AfterSpace (take (next + 1 - start) left)) =
+    (omega from, inside, known.loop-next.invariant.2, below, counted, marked) in
+  subst (λ i. (start ≤ i) × (i ≤ length text) × (begins ≡ Border 0 at start) × (begins ≤ Border 0 at i)
+      × (Fitting (begins + place) (drop start at) ≡ i - start + Fitting (begins + place) (drop i at))
+      × (known.if-text-eq32.after_space ≡ start + AfterSpace (take (i - start) left)))
+    (sym known.next.is) moved
+
+pub wrap-loop-start-preserved {𝓁} : wrap-loop-start-preserved-goal {𝓁}
+wrap-loop-start-preserved known =
+  let at = known.args.ends.now.at in
+  let text = known.args.text.now in
+  let place = known.args.place in
+  let start = known.loop-start.start in
+  let begins = known.if-start-eq0.begins in
+  let next = known.loop-next.next in
+  let after = known.loop-next.after_space in
+  let stop = known.if-next-count-2.stop in
+  let lines = known.loop-start.lines in
+  let n = next - start in
+  let left = drop start text in
+  let before : start < length text = omega (known.loop-start-test.is, known.len-count.ensures.value) in
+  let left-length : length left ≡ length text - start = length-drop start text in
+  let from : start ≤ next = known.loop-next.invariant.0 in
+  let to : next ≤ length text = known.loop-next.invariant.1 in
+  let none : Fitting (begins + place) (drop next at) ≡ 0 =
+    elim known.not-then-next-count.branch [
+      | inl way ↦
+        fit_stop_end at next (begins + place)
+          (omega (way.if-next-count.is, known.len-count.ensures.value, known.requires))
+      | inr way ↦
+        let v = way.element-value.value in
+        let same : way.deref.result.now ≡ at = grind (way.deref.ensures.value) in
+        let found : get_elem? at next ≡ some v =
+          subst (λ xs. get_elem? xs next ≡ some v) same way.element-value.is in
+        fit_stop_middle at next (begins + place) v found (omega way.if-deref-place.is)
+    ] in
+  let fitting : FitsFrom at place start ≡ n =
+    let at-begins : Fitting (Border 0 at start + place) (drop start at) ≡ Fitting (begins + place) (drop start at) =
+      ap (λ b. Fitting (b + place) (drop start at)) (sym known.loop-next.invariant.2) in
+    let counted : Fitting (begins + place) (drop start at) ≡ n = omega (known.loop-next.invariant.4, none) in
+    at-begins ∙ counted in
+  let spaced : after ≡ start + AfterSpace (take n left) = known.loop-next.invariant.5 in
+  let line : stop - start ≡ LineLength left n =
+    elim known.if-next-count-2.branch [
+      | inl way ↦
+        let at-end : next ≡ length text = omega (way.if-next-count-2.is, known.len-count.ensures.value) in
+        let whole : LineLength left n ≡ length left = line_whole left n (omega (left-length, at-end)) in
+        omega (whole, left-length, way.stop-is, known.len-count.ensures.value)
+      | inr way ↦
+        let short : n < length left =
+          omega (way.if-next-count-2.is, known.len-count.ensures.value, to, from, left-length) in
+        elim way.if-after_space-start.branch [
+          | inl found ↦
+            let some-space : 0 < AfterSpace (take n left) = omega (found.if-after_space-start.is, spaced) in
+            let value = line_spaced left n short some-space in
+            omega (value, spaced, found.stop-is, way.stop-is)
+          | inr missing ↦
+            let no-space : AfterSpace (take n left) ≡ 0 = omega (missing.if-after_space-start.is, spaced) in
+            let value : LineLength left n ≡ max n 1 = line_cut left n short no-space in
+            elim missing.if-next-start.branch [
+              | inl some-fit ↦
+                let widest : max n 1 ≡ n = max-eq_left (omega some-fit.if-next-start.is) in
+                omega (value, widest, some-fit.stop-is, missing.stop-is, way.stop-is, from)
+              | inr no-fit ↦
+                let zero-wide : n ≡ 0 = omega no-fit.if-next-start.is in
+                let one : max n 1 ≡ 1 = ap (λ k. max k 1) zero-wide in
+                omega (value, one, no-fit.stop.is, no-fit.stop-is, missing.stop-is, way.stop-is)
+            ]
+        ]
+    ] in
+  let bounds = line_length_bounds left n (omega (left-length, before)) in
+  let forward : start < stop = omega (line, bounds.0) in
+  let inside : stop ≤ length text = omega (line, bounds.1, left-length, before) in
+  let length-line : LengthAt text at place start ≡ stop - start = ap (LineLength left) fitting ∙ sym line in
+  let added : Line = record { start = start; len = stop - start } in
+  let count-lines : length known.borrow-push.new ≡ length lines + 1 =
+    ap length known.push.ensures.value ∙ length-append lines [ added ] in
+  let few : length known.borrow-push.new ≤ stop =
+    omega (count-lines, known.loop-start.invariant.1, forward) in
+  let fuel = length text - length known.borrow-push.new in
+  let one-more : length text - length lines ≡ suc fuel =
+    omega (count-lines, known.loop-start.invariant.1, before) in
+  let not-over : leb (length text) start ≡ false = (leb-eq-false_iff (length text) start).1 before in
+  let opened : WrapFuel text at place start (length text - length lines) ≡ added ∷ WrapFuel text at place stop fuel =
+    let unfolded : WrapFuel text at place start (suc fuel)
+        ≡ record { start = start; len = LengthAt text at place start }
+          ∷ WrapFuel text at place (start + LengthAt text at place start) fuel =
+      ap (λ y. cond y [] (record { start = start; len = LengthAt text at place start }
+        ∷ WrapFuel text at place (start + LengthAt text at place start) fuel)) not-over in
+    let reached : start + (stop - start) ≡ stop = omega forward in
+    ap (WrapFuel text at place start) one-more
+      ∙ unfolded
+      ∙ ap (λ k. record { start = start; len = k } ∷ WrapFuel text at place (start + k) fuel) length-line
+      ∙ ap (λ s. added ∷ WrapFuel text at place s fuel) reached in
+  let whole : known.borrow-push.new ++ WrapFuel text at place stop fuel ≡ Wrap text at place =
+    ap (λ made. made ++ WrapFuel text at place stop fuel) known.push.ensures.value
+      ∙ append_assoc lines [ added ] (WrapFuel text at place stop fuel)
+      ∙ ap (λ rest. lines ++ rest) (sym opened)
+      ∙ known.loop-start.invariant.2 in
+  (inside, few, whole)
+
+pub wrap-returns {𝓁} : wrap-returns-goal {𝓁}
+wrap-returns known =
+  let at = known.args.ends.now.at in
+  let text = known.args.text.now in
+  let place = known.args.place in
+  let start = known.loop-start.start in
+  let lines = known.loop-start.lines in
+  let past : length text ≤ start = omega (known.loop-start-test.is, known.len-count.ensures.value) in
+  let none : WrapFuel text at place start (length text - length lines) ≡ [] =
+    wrap_done text at place start (length text - length lines) past in
+  sym (append-nil lines) ∙ ap (λ rest. lines ++ rest) (sym none) ∙ known.loop-start.invariant.2
+
+pub wrap-returns-clause-properties {𝓁} : wrap-returns-clause-properties-goal {𝓁}
+unfolding WrapProperties
+wrap-returns-clause-properties known =
+  let at = known.args.ends.now.at in
+  let text = known.args.text.now in
+  let place = known.args.place in
+  let value : known.loop-start.lines ≡ WrapFuel text at place 0 (length text) = wrap-returns known in
+  let rising : RisingFrom 0 at = known.ranges.ends-invariant.rising in
+  let held = wrap_properties text at place rising known.requires (length text) 0 omega in
+  subst (λ lines. (LinesText text lines ≡ text) × LinesFit at place lines) (sym value) held

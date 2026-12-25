@@ -137,13 +137,13 @@ old = "        self.text\n"
 new = "        let mut text = self.text;\n        text.pop();\n        text\n"
 
 [[bug]]
-name = "place_ignores_width"
+name = "place_ignores_widths"
 meaning = "a click places the caret at the pixel offset, not at the character it falls on"
-old = "        self.move_to(offset / char_width);"
-new = "        self.move_to(offset);"
+old = "        self.move_to(ends.caret_at(offset));"
+new = "        self.move_to(offset as usize);"
 
 [[bug]]
 name = "place_past_the_text"
 meaning = "a click behind the text puts the caret behind the text"
-old = "        self.move_to(offset / char_width);"
-new = "        self.caret = offset / char_width;"
+old = "        self.move_to(ends.caret_at(offset));"
+new = "        self.caret = offset as usize;"

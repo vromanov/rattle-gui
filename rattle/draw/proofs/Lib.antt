@@ -1,0 +1,73 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.draw.crate.needs use impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
+  mix-overflow_add-result-2-goal
+from Rattle.draw.specs use AllSound, Sound, filled, part, written
+from Rattle.draw.types use Command
+from native.List use get_elem?, length
+from native.Nat use mul-le-mul_right
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- An item of a list with one more item is one of the list, or the new one.
+one_more : {A : Type 0} (list : List A) (new : A) (i : ℕ) (item : A) → get_elem? (list ++ [ new ]) i ≡ some item
+  → (get_elem? list i ≡ some item) ⊎ (item ≡ new)
+one_more list new i item found =
+  let cases : (i < length list) ⊎ (length list ≤ i) = omega in elim cases [
+    | inl low ↦ inl (sym (at_front list [ new ] i low) ∙ found)
+    | inr high ↦
+      let there = sym (at_back list [ new ] i (i - length list) (omega high)) ∙ found in
+      let first : i - length list ≡ 0 = omega (at_bound [ new ] (i - length list) there) in
+      inr (let same : item ≡ new = grind only (sym (ap (get_elem? [ new ]) first) ∙ there) in same)
+  ]
+
+one_command : (count : ℕ) (commands now : List Command) (new : Command) → now ≡ commands ++ [ new ] → Sound count new
+  → AllSound count commands → AllSound count now
+one_command count commands now new is_now sound all i command at_i =
+  elim (one_more commands new i command (sym (ap (λ list. get_elem? list i) is_now) ∙ at_i)) [
+    | inl was ↦ all i command was
+    | inr is_new ↦ subst (Sound count) (sym is_new) sound
+  ]
+
+pub impl-Picture-fill-invariant_of-self {𝓁} : impl-Picture-fill-invariant_of-self-goal {𝓁}
+impl-Picture-fill-invariant_of-self known = record {
+    sound = one_command (length known.args.self.old.texts.items) known.args.self.old.commands.items _
+      (filled known.args.area known.args.colour known.args.fades) known.push.ensures.value tt known.ranges.self-invariant.sound;
+    room_length = known.ranges.self-invariant.room_length;
+  }
+
+pub impl-Picture-write-invariant_of-self {𝓁} : impl-Picture-write-invariant_of-self-goal {𝓁}
+impl-Picture-write-invariant_of-self known = record {
+    sound = one_command (length known.args.self.old.texts.items) known.args.self.old.commands.items _
+      (written known.args.area known.args.style known.args.from known.len-to.result) known.push.ensures.value
+      (omega (known.requires, known.len-to.ensures.value), omega known.len-to.ensures.value) known.ranges.self-invariant.sound;
+    room_length = known.ranges.self-invariant.room_length;
+  }
+
+-- A mix of two parts of a colour is a part of a colour.
+part_small : (from to strength : ℕ) → from ≤ 255 → to ≤ 255 → strength ≤ 1000 → part from to strength ≤ 255
+part_small from to strength low_from low_to within =
+  let one : from * strength ≤ 255 * strength = mul-le-mul_right strength low_from in
+  let other : to * (1000 - strength) ≤ 255 * (1000 - strength) = mul-le-mul_right (1000 - strength) low_to in
+  let both : from * strength + to * (1000 - strength) ≤ 255000 = omega (one, other, within) in
+  omega both
+
+pub mix-overflow_add-result-2 {𝓁} : mix-overflow_add-result-2-goal {𝓁}
+mix-overflow_add-result-2 known =
+  let from = known.args.from in
+  let to = known.args.to in
+  let strength = known.args.strength in
+  let low : known.low.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.low.is)
+    (part_small (from % 256) (to % 256) strength omega omega known.requires) in
+  let middle : known.middle.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.middle.is)
+    (part_small (from / 256 % 256) (to / 256 % 256) strength omega omega known.requires) in
+  let high : known.high.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.high.is)
+    (part_small (from / 65536 % 256) (to / 65536 % 256) strength omega omega known.requires) in
+  omega (low, middle, high)

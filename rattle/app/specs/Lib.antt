@@ -1,7 +1,9 @@
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
-from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌≤ℤ◌, positive_part
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, positive_part
 from Rattle.app.types use Answer, App, Backspace, Click, Event, Key, Press, Tab
 from Rattle.field.types use Field
+from Rattle.text.types use Ends
+from Rattle.text.specs use CaretAt
 from Rattle.layers.specs use At, Modal
 from Rattle.layers.types use Layer
 from Rattle.scene.specs use Active, IsAt, Seen
@@ -44,30 +46,64 @@ abbrev pub OnlyField : List (Option Field) → List (Option Field) → ℕ → T
 OnlyField old new id = (length old ≡ length new)
   × ((k : ℕ) → ¬ (k ≡ id) → item_at new k ≡ item_at old k)
 
+-- Where the caret of a clicked field stands. With one end for each of its characters, it is at the border nearest to the
+-- click. A click left of the field, or ends that are not the field's, leave it where it was.
+abbrev pub Placed : Field → Field → List Ends → Node → ℤ → Type 0
+Placed f f' ends node x =
+  ((e : Ends) → node.area.left ≤ℤ x → item_at ends node.id ≡ some e → length e.at ≡ length f.text
+     → f'.caret ≡ CaretAt 0 e.at (positive_part (x -ℤ (node.area).left)))
+  × ((x <ℤ node.area.left) ⊎ ((e : Ends) → item_at ends node.id ≡ some e → ¬ (length e.at ≡ length f.text))
+     → f'.caret ≡ f.caret)
+
 -- The answer for one clicked window and element.
-abbrev pub ClickedBody : App → App → ℤ → ℤ → ℕ → ℕ → ℕ → Window → Type 0
-ClickedBody old new x y width w i win =
+abbrev pub ClickedBody : App → App → ℤ → ℤ → List Ends → ℕ → ℕ → Window → Type 0
+ClickedBody old new x y ends w i win =
   Active (NodesOf win) i × IsAt (NodesOf win) i x y
   × ((j : ℕ) → i < j → Seen (NodesOf win) j → IsAt (NodesOf win) j x y → ⊥)
   × ((win' : Window) → item_at new.windows w ≡ some win' → (FocusOf win') ≡ some i)
   × new.focus_window ≡ some w
   × ((node : Node) → item_at (NodesOf win) i ≡ some node →
        ((f : Field) → item_at old.fields node.id ≡ some (some f) →
-          ((f' : Field) → item_at new.fields node.id ≡ some (some f') →
-             f'.text ≡ f.text × f'.password ≡ f.password × f'.limit ≡ f.limit
-             × (node.area.left ≤ℤ x
-                → f'.caret ≡ min ((positive_part (x -ℤ (node.area).left)) / width) (length f.text))))
+          (f' : Field) × (item_at new.fields node.id ≡ some (some f'))
+          × f'.text ≡ f.text × f'.password ≡ f.password × f'.limit ≡ f.limit × Placed f f' ends node x)
        × OnlyField old.fields new.fields node.id)
+
+-- A click that lands on an active element, with nothing above it at the point, is for that element.
+abbrev pub ClickNames : App → ℤ → ℤ → Answer → Type 0
+ClickNames old x y result = (w i : ℕ) (win : Window) → ClickedWindow old.layers x y w → item_at old.windows w ≡ some win
+  → Active (NodesOf win) i → IsAt (NodesOf win) i x y → ((j : ℕ) → i < j → Seen (NodesOf win) j → IsAt (NodesOf win) j x y → ⊥)
+  → result.target ≡ some (w, i)
+
+-- What is typed is for the field of the element that has the focus in the window that gets keys, if that element holds one.
+abbrev pub TypeNames : App → Answer → Type 0
+TypeNames old result = (at w i : ℕ) (win : Window) (node : Node) (f : Field) → old.focus_window ≡ some at
+  → TypedWindow old.layers at w → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i
+  → item_at (NodesOf win) i ≡ some node → item_at old.fields node.id ≡ some (some f) → result.target ≡ some (w, i)
 
 -- A click goes to the topmost window at the point, and in it to the element on top there.
 -- If that element holds a field, the caret goes where the click falls.
-abbrev pub Clicked : App → App → ℤ → ℤ → ℕ → Answer → Type 0
-Clicked old new x y width result =
+abbrev pub Clicked : App → App → ℤ → ℤ → List Ends → Answer → Type 0
+Clicked old new x y ends result =
   ((w i : ℕ) → result.target ≡ some (w, i) →
      ClickedWindow old.layers x y w
      × ((win : Window) → item_at old.windows w ≡ some win →
-          ClickedBody old new x y width w i win))
+          ClickedBody old new x y ends w i win))
   × (result.target ≡ none → new ≡ old)
+  × ClickNames old x y result
+
+-- The character stands at the caret, and the caret behind it. A full field stays as it was.
+abbrev pub Typed : Field → Field → ℕ → Answer → Type 0
+Typed f f' character result =
+  (length f.text < f.limit
+   → (f'.text ≡ take f.caret f.text ++ character ∷ drop f.caret f.text) × (f'.caret ≡ f.caret + 1) × result.redraw ≡ true)
+  × (f.limit ≤ length f.text → f' ≡ f × result.redraw ≡ false)
+
+-- The character before the caret is gone, and the caret stands where it was. At the start nothing changes.
+abbrev pub Erasing : Field → Field → Answer → Type 0
+Erasing f f' result =
+  (0 < f.caret
+   → (f'.text ≡ take (f.caret - 1) f.text ++ drop f.caret f.text) × (f'.caret ≡ f.caret - 1) × result.redraw ≡ true)
+  × (f.caret ≡ 0 → f' ≡ f × result.redraw ≡ false)
 
 -- A character goes to the field that has the focus in the window that gets keys:
 -- the one with the focus, or the topmost modal one above it. Only that field changes.
@@ -78,12 +114,10 @@ Keyed old new character result =
      × ((win : Window) → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i
           × ((node : Node) → item_at (NodesOf win) i ≡ some node →
                ((f : Field) → item_at old.fields node.id ≡ some (some f) →
-                  ((f' : Field) → item_at new.fields node.id ≡ some (some f') →
-                     (length f.text < f.limit
-                      → (f'.text ≡ take f.caret f.text ++ character ∷ drop f.caret f.text)
-                        × (f'.caret ≡ f.caret + 1) × result.redraw ≡ true)
-                     × (f.limit ≤ length f.text → f' ≡ f × result.redraw ≡ false)))
+                  (f' : Field) × (item_at new.fields node.id ≡ some (some f')) × Typed f f' character result)
                × OnlyField old.fields new.fields node.id)))
+  × (result.target ≡ none → (new ≡ old) × result.redraw ≡ false)
+  × TypeNames old result
 
 -- Backspace takes the character before the caret out of the field that has the focus.
 abbrev pub Erased : App → App → Answer → Type 0
@@ -93,12 +127,10 @@ Erased old new result =
      × ((win : Window) → item_at old.windows w ≡ some win → (FocusOf win) ≡ some i
           × ((node : Node) → item_at (NodesOf win) i ≡ some node →
                ((f : Field) → item_at old.fields node.id ≡ some (some f) →
-                  ((f' : Field) → item_at new.fields node.id ≡ some (some f') →
-                     (0 < f.caret
-                      → (f'.text ≡ take (f.caret - 1) f.text ++ drop f.caret f.text)
-                        × (f'.caret ≡ f.caret - 1) × result.redraw ≡ true)
-                     × (f.caret ≡ 0 → f' ≡ f × result.redraw ≡ false)))
+                  (f' : Field) × (item_at new.fields node.id ≡ some (some f')) × Erasing f f' result)
                × OnlyField old.fields new.fields node.id)))
+  × (result.target ≡ none → (new ≡ old) × result.redraw ≡ false)
+  × TypeNames old result
 
 -- Tab moves the focus on in the window that gets keys, to the nearest active element.
 abbrev pub Tabbed : App → App → Answer → Type 0
@@ -125,8 +157,8 @@ Pressed old new result = (new ≡ old) × result.redraw ≡ false
           result.target ≡ some (w, i)))
 
 -- What each event does.
-abbrev pub Does : Event → App → App → ℕ → Answer → Type 0
-Does (Click x y) old new width result = Clicked old new x y width result
+abbrev pub Does : Event → App → App → List Ends → Answer → Type 0
+Does (Click x y) old new ends result = Clicked old new x y ends result
 Does (Key character) old new _ result = Keyed old new character result
 Does Backspace old new _ result = Erased old new result
 Does Tab old new _ result = Tabbed old new result

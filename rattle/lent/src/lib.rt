@@ -12,6 +12,27 @@ pub use windows::Event;
 /// SWP_NOZORDER | SWP_NOACTIVATE.
 const QUIETLY: usize = 0x14;
 
+const HKEY_CURRENT_USER: usize = 0xffff_ffff_8000_0001;
+/// RRF_RT_REG_DWORD.
+const ONLY_A_NUMBER: usize = 0x10;
+
+/// What `RegGetValueW` answers for the setting `AppsUseLightTheme` of the current user: its status, and the number that it
+/// wrote. `translate::is_dark` says what they mean.
+pub fn theme_setting() -> (u32, u32) {
+    let advapi = Library::load("advapi32.dll").unwrap();
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let name = wide("AppsUseLightTheme");
+    let mut light: u32 = 1;
+    let mut size: u32 = 4;
+    let status = unsafe {
+        advapi.get("RegGetValueW").call(&[
+            HKEY_CURRENT_USER, key.as_ptr() as usize, name.as_ptr() as usize, ONLY_A_NUMBER, 0,
+            &mut light as *mut u32 as usize, &mut size as *mut u32 as usize,
+        ]) as u32
+    };
+    (status, light)
+}
+
 /// A folder that is being listed.
 pub struct Search {
     handle: usize,
@@ -86,6 +107,84 @@ pub struct Canvas {
     old_font: usize,
 }
 
+/// Segoe UI, whose letters are `pixels` high. `create_font` is `CreateFontW`.
+fn segoe(create_font: Function, pixels: u32) -> Font {
+    let face = wide("Segoe UI");
+    let height = 0 - pixels as i64;
+    Font {
+        handle: unsafe { create_font.call(&[height as usize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr() as usize]) },
+    }
+}
+
+/// Measures texts in the fonts of the window. It needs no window.
+#[derive(Clone, Copy)]
+pub struct Ruler {
+    create_font: Function,
+    create_dc: Function,
+    select: Function,
+    delete_object: Function,
+    delete_dc: Function,
+    extent: Function,
+}
+
+impl Ruler {
+    pub fn open() -> Ruler {
+        let gdi = Library::load("gdi32.dll").unwrap();
+        Ruler {
+            create_font: gdi.get("CreateFontW"),
+            create_dc: gdi.get("CreateCompatibleDC"),
+            select: gdi.get("SelectObject"),
+            delete_object: gdi.get("DeleteObject"),
+            delete_dc: gdi.get("DeleteDC"),
+            extent: gdi.get("GetTextExtentExPointW"),
+        }
+    }
+
+    /// The font that `Screen::font` gives too.
+    pub fn font(&self, pixels: u32) -> Font {
+        segoe(self.create_font, pixels)
+    }
+
+    pub fn give_back_font(&self, font: Font) {
+        let Font { handle } = font;
+        unsafe { self.delete_object.call(&[handle]) };
+    }
+
+    /// Where each UTF-16 unit of `text` ends when it is written in `font`, in pixels from the start of the text, as
+    /// `text::Ends::of` takes it. If Windows can't say, the list is empty, and `Ends::of` refuses it for a text with letters.
+    pub fn ends(&self, font: &Font, text: &[u16]) -> Vec<u32> {
+        let mut ends = vec![0u32; text.len()];
+        let mut size: [u32; 2] = [0; 2];
+        let measured = unsafe {
+            let dc = self.create_dc.call(&[0]);
+            let old_font = self.select.call(&[dc, font.handle]);
+            let measured = self.extent.call(&[
+                dc, text.as_ptr() as usize, text.len(), 0, 0, ends.as_mut_ptr() as usize, size.as_mut_ptr() as usize,
+            ]) as u32;
+            self.select.call(&[dc, old_font]);
+            self.delete_dc.call(&[dc]);
+            measured
+        };
+        if measured == 0 {
+            ends.clear();
+        }
+        ends
+    }
+}
+
+/// Makes the title bar of the window dark or light, as programs are to be. Older versions of Windows refuse this, and then it
+/// stays light.
+fn title_bar_as_set(window: usize) {
+    let Some(dwm) = Library::load("dwmapi.dll") else { return };
+    let Some(set) = dwm.function("DwmSetWindowAttribute") else { return };
+    let (status, light) = theme_setting();
+    let dark: [u32; 1] = [translate::is_dark(status, light) as u32];
+    // DWMWA_USE_IMMERSIVE_DARK_MODE.
+    unsafe {
+        set.call(&[window, 20, dark.as_ptr() as usize, 4]);
+    }
+}
+
 /// The window, and Windows' functions for it.
 #[derive(Clone, Copy)]
 pub struct Screen {
@@ -121,7 +220,7 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// Opens a window with a dark title bar. `None` if Windows opens none.
+    /// Opens a window whose title bar has the theme of the programs. `None` if Windows opens none.
     pub fn open(title: &str) -> Option<Screen> {
         let user = Library::load("user32.dll").unwrap();
         let gdi = Library::load("gdi32.dll").unwrap();
@@ -144,11 +243,7 @@ impl Screen {
             if window == 0 {
                 return None;
             }
-            // Older versions of Windows refuse this, and then the title bar stays light.
-            if let Some(dwm) = Library::load("dwmapi.dll") {
-                let dark: [u32; 1] = [1];
-                dwm.get("DwmSetWindowAttribute").call(&[window, 20, dark.as_ptr() as usize, 4]);
-            }
+            title_bar_as_set(window);
             let dpi = match user.function("GetDpiForWindow") {
                 Some(function) => function.call(&[window]) as u32,
                 None => 96,
@@ -187,11 +282,15 @@ impl Screen {
         }
     }
 
-    /// Whether Windows uses a dark application theme. Older Windows keeps the dark theme.
+    /// Gives the title bar the theme again, after the person has changed it.
+    pub fn follow_theme(&self) {
+        title_bar_as_set(self.window);
+    }
+
+    /// Whether programs are to be dark.
     pub fn dark_mode(&self) -> bool {
-        let Some(theme) = Library::load("uxtheme.dll") else { return true };
-        let Some(dark) = theme.function("ShouldAppsUseDarkMode") else { return true };
-        unsafe { dark.call(&[]) as u32 != 0 }
+        let (status, light) = theme_setting();
+        translate::is_dark(status, light)
     }
 
     /// The accent colour that DWM gives, or white if it is unavailable.
@@ -206,13 +305,7 @@ impl Screen {
 
     /// Segoe UI, whose letters are `pixels` high.
     pub fn font(&self, pixels: u32) -> Font {
-        let face = wide("Segoe UI");
-        let height = 0 - pixels as i64;
-        Font {
-            handle: unsafe {
-                self.create_font.call(&[height as usize, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr() as usize])
-            },
-        }
+        segoe(self.create_font, pixels)
     }
 
     pub fn give_back_font(&self, font: Font) {

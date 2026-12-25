@@ -1,0 +1,117 @@
+# Deliberate bugs. Each `old` occurs once in `src/lib.rt`.
+
+[[bug]]
+name = "hold_never_grows"
+meaning = "a small picture stays small"
+old = "if commands <= old_commands && texts <= old_texts {"
+new = "if true {"
+
+[[bug]]
+name = "hold_shrinks"
+meaning = "a list that was large enough gets smaller"
+old = "let command_capacity = if commands > old_commands { commands } else { old_commands };"
+new = "let command_capacity = commands;"
+
+[[bug]]
+name = "hold_remakes_always"
+meaning = "each frame takes new memory"
+old = "if commands <= old_commands && texts <= old_texts {"
+new = "if false {"
+
+[[bug]]
+name = "clear_keeps_texts"
+meaning = "the texts of the old frame stay"
+old = "        self.commands.clear();\n        self.texts.clear();"
+new = "        self.commands.clear();"
+
+[[bug]]
+name = "fill_never_fades"
+meaning = "the mark of a fill is lost"
+old = "self.commands.push(Command::Fill { area, colour, fades });"
+new = "self.commands.push(Command::Fill { area, colour, fades: false });"
+
+[[bug]]
+name = "write_loses_text"
+meaning = "a written text is empty"
+old = "self.commands.push(Command::Write { area, style, from, to });"
+new = "self.commands.push(Command::Write { area, style, from, to: from });"
+
+[[bug]]
+name = "room_from_start"
+meaning = "the whole working room is said"
+old = "self.texts.extend_from_slice(&self.room[from..]);"
+new = "self.texts.extend_from_slice(&self.room[..from]);"
+
+[[bug]]
+name = "same_palette_never"
+meaning = "no palette is ever the same, so each change of settings draws again"
+old = "is_theme && one.accent == other.accent"
+new = "false"
+
+[[bug]]
+name = "same_palette_theme_only"
+meaning = "a new accent is not seen"
+old = "is_theme && one.accent == other.accent"
+new = "is_theme"
+
+[[bug]]
+name = "light_mark_stays_white"
+meaning = "a light theme does not use the accent"
+old = "Theme::Light => palette.accent,"
+new = "Theme::Light => colour,"
+
+[[bug]]
+name = "light_keeps_colours"
+meaning = "a light theme does not turn a tile's colour around"
+old = "Theme::Light => invert(colour),"
+new = "Theme::Light => colour,"
+
+[[bug]]
+name = "mix_backwards"
+meaning = "full strength gives the colour behind"
+old = "let low = (from % 256 * strength + to % 256 * (FULL - strength)) / FULL;"
+new = "let low = (to % 256 * strength + from % 256 * (FULL - strength)) / FULL;"
+
+[[bug]]
+name = "all_fills_fade"
+meaning = "what is not marked fades too"
+old = "if fades { mix(themed, background(palette), strength) } else { themed }"
+new = "mix(themed, background(palette), strength)"
+
+[[bug]]
+name = "hint_as_title"
+meaning = "the hint is written in large letters"
+old = "Style::Hint => Look { is_large: false, colour: HINT, place: 0x8824 },"
+new = "Style::Hint => Look { is_large: true, colour: HINT, place: 0x8824 },"
+
+[[bug]]
+name = "font_ignores_dpi"
+meaning = "the letters keep their size on a finer screen"
+old = "(at_96 * dpi as u64 / 96) as u32"
+new = "at_96 as u32"
+
+# The themes.
+
+[[bug]]
+name = "light_background_dark"
+meaning = "the light theme has a dark background"
+old = "        Theme::Light => 0xf0f0f0,"
+new = "        Theme::Light => BACKGROUND,"
+
+[[bug]]
+name = "light_foreground_dark"
+meaning = "the light theme has dark text on a dark background"
+old = "        Theme::Light => 0x202020,"
+new = "        Theme::Light => 0xf0f0f0,"
+
+[[bug]]
+name = "light_hint_bright"
+meaning = "the light theme hint is too bright"
+old = "        Theme::Light => 0x606060,"
+new = "        Theme::Light => 0xa8a29c,"
+
+[[bug]]
+name = "invert_loses_high_byte"
+meaning = "inversion changes the high byte of a colour"
+old = "    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216"
+new = "    low + middle * 256 + high * 65536"

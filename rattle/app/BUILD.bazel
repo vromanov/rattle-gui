@@ -7,6 +7,7 @@ rattle_library(
         "//crates/field",
         "//crates/layers",
         "//crates/scene",
+        "//crates/text",
         "//crates/window",
         "@rattle//library/std",
     ],

@@ -8,6 +8,7 @@
 use field::Field;
 use layers::Layer;
 use scene::Node;
+use text::Ends;
 use window::Window;
 
 ghost { from native.List use get_elem? as item_at, set };
@@ -132,21 +133,21 @@ impl App {
         true
     }
 
-    /// Does what the event asks for. `char_width` is how much of the place one character of a field takes,
-    /// as the edge measured it. It matters only for a click on a field.
+    /// Does what the event asks for. `ends` says for each field, by its `id`, where each character ends as it is drawn.
+    /// The edge measures them. They matter only for a click on a field: a field whose ends are missing, or are not one for
+    /// each of its characters, keeps its caret.
     /// Memory: that of the function the event dispatches to.
-    pub fn update(&mut self, event: Event, char_width: usize) -> Answer
-        requires { 0 < char_width }
+    pub fn update(&mut self, event: Event, ends: &[Ends]) -> Answer
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures nodes_kept {
             (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
             → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
         }
         ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Does event self.old self.new char_width result }
+        ensures does { specs.Does event self.old self.new ends.now result }
     {
         match event {
-            Event::Click { x, y } => self.click(x, y, char_width),
+            Event::Click { x, y } => self.click(x, y, ends),
             Event::Key(character) => self.key(character),
             Event::Backspace => self.backspace(),
             Event::Tab => self.tab(),
@@ -156,15 +157,14 @@ impl App {
 
     /// A click goes to the topmost window at the point, and in it to the element on top there.
     /// If that element holds a field, the caret goes where the click falls.
-    fn click(&mut self, x: i32, y: i32, char_width: usize) -> Answer
-        requires { 0 < char_width }
+    fn click(&mut self, x: i32, y: i32, ends: &[Ends]) -> Answer
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures nodes_kept {
             (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
             → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
         }
         ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Clicked self.old self.new x y char_width result }
+        ensures does { specs.Clicked self.old self.new x y ends.now result }
         spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
     {
         let Some(w) = layers::clicked(&self.layers, x, y) else {
@@ -184,8 +184,8 @@ impl App {
             if id < self.fields.len() {
                 if let Some(field) = &mut self.fields[id] {
                     let before = field.caret();
-                    if x >= node.area.left {
-                        field.place(((x as i64) - (node.area.left as i64)) as usize, char_width);
+                    if x >= node.area.left && id < ends.len() && ends[id].len() == field.len() {
+                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]);
                     }
                     if field.caret() != before {
                         redraw = true;

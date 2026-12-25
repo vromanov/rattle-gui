@@ -2,9 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
-from Rattle.text.crate.given use encode-given, wrap-given
-from Rattle.text.specs use Utf16, WrapFuel
-from native.List use drop, length
+from Rattle.text.crate.given use encode-given, fit-given, impl-Ends-caret_at-given, impl-Ends-of-given, wrap-given
+from Rattle.text.specs use AfterSpace, Border, CaretAt, Fitting, Last, LetterEnds, RisingFrom, Utf16, Wrap, WrapFuel
+from native.List use drop, length, take
 from std.List use List, [], ◌++◌
 from std.Path use ◌≡◌
 
@@ -16,13 +16,59 @@ encode = record {
     × (now.character-iterator ≡ drop (length now.text.now - length now.character-iterator) now.text.now);
 }
 
--- The lines made so far and the lines of the remaining suffix make the whole wrap.
+-- The first `i` letters have their ends, and their units rise up to `last`. What is left of the units rises on from there exactly
+-- if all of them rise.
+abbrev pub impl-Ends-of {𝓁} : impl-Ends-of-given {𝓁, _}
+impl-Ends-of = record {
+  loop-i = λ now.
+    (now.i ≤ length now.text.now)
+    × (now.unit ≤ length now.units.now)
+    × (now.unit + length (Utf16 (drop now.i now.text.now)) ≡ length (Utf16 now.text.now))
+    × (now.at ++ LetterEnds (drop now.i now.text.now) (drop now.unit now.units.now) ≡ LetterEnds now.text.now now.units.now)
+    × (length now.at ≡ now.i)
+    × RisingFrom 0 now.at
+    × (Last 0 now.at ≡ now.last)
+    × (RisingFrom now.last (drop now.unit now.units.now) → RisingFrom 0 now.units.now)
+    × (RisingFrom 0 now.units.now → RisingFrom now.last (drop now.unit now.units.now));
+  loop-i-measure = λ now. length now.text - now.i;
+}
+
+-- The caret has passed only borders whose letter's middle lies before the offset.
+abbrev pub impl-Ends-caret_at {𝓁} : impl-Ends-caret_at-given {𝓁, _}
+impl-Ends-caret_at = record {
+  loop-caret = λ now.
+    (now.caret ≤ length now.self.now.at)
+    × (now.begins ≡ Border 0 now.self.now.at now.caret)
+    × (CaretAt 0 now.self.now.at now.offset ≡ now.caret + CaretAt now.begins (drop now.caret now.self.now.at) now.offset);
+  loop-caret-measure = λ now. length now.self.at - now.caret;
+}
+
+-- The kept letters and those that still fit after them are all that fit.
+abbrev pub fit {𝓁} : fit-given {𝓁, _}
+fit = record {
+  loop-kept = λ now.
+    (now.kept ≤ length now.ends.now.at)
+    × (Fitting now.limit now.ends.now.at ≡ now.kept + Fitting now.limit (drop now.kept now.ends.now.at));
+  loop-kept-measure = λ now. length now.text - now.kept;
+}
+
+-- The lines made so far and the lines from `start` on make the whole wrap. In the inner loop, the letters from `start` to `next`
+-- fit, and `after_space` stands behind the last space among them.
 abbrev pub wrap {𝓁} : wrap-given {𝓁, _}
 wrap = record {
   loop-start = λ now.
     (now.start ≤ length now.text.now)
     × (length now.lines ≤ now.start)
-    × (now.lines ++ WrapFuel now.start (drop now.start now.text.now) now.capacity
-        (length now.text.now - length now.lines) ≡ WrapFuel 0 now.text.now now.capacity (length now.text.now));
+    × (now.lines ++ WrapFuel now.text.now now.ends.now.at now.place now.start (length now.text.now - length now.lines)
+        ≡ Wrap now.text.now now.ends.now.at now.place);
   loop-start-measure = λ now. length now.text - now.start;
+  loop-next = λ now.
+    (now.start ≤ now.next)
+    × (now.next ≤ length now.text.now)
+    × (now.begins ≡ Border 0 now.ends.now.at now.start)
+    × (now.begins ≤ Border 0 now.ends.now.at now.next)
+    × (Fitting (now.begins + now.place) (drop now.start now.ends.now.at)
+        ≡ (now.next - now.start) + Fitting (now.begins + now.place) (drop now.next now.ends.now.at))
+    × (now.after_space ≡ now.start + AfterSpace (take (now.next - now.start) (drop now.start now.text.now)));
+  loop-next-measure = λ now. length now.text - now.next;
 }

@@ -54,11 +54,11 @@ pub fn update(state: Animation, event: Event) -> Animation
     ensures tick_reduced { event ≡ types.Event.Tick → state.reduced ≡ true → result ≡ state }
     ensures tick_advances {
         event ≡ types.Event.Tick → state.active ≡ true → state.reduced ≡ false → state.value < 900
-          → (result.value ≡ state.value + 100) × (result.active ≡ true)
+          → (result.value ≡ state.value + 100) × (result.active ≡ true) × (result.reduced ≡ false)
     }
     ensures tick_finishes {
         event ≡ types.Event.Tick → state.active ≡ true → state.reduced ≡ false → 900 ≤ state.value
-          → (result.value ≡ 1000) × (result.active ≡ false)
+          → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ false)
     }
     ensures user_finishes {
         event ≡ types.Event.User → (result.value ≡ 1000) × (result.active ≡ false) × (result.reduced ≡ state.reduced)

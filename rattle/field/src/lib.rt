@@ -3,6 +3,9 @@
 
 //! A text field. The text of a password field never gets into what is drawn: the picture tells only how long it is.
 
+use text::Ends;
+
+ghost { from Rattle.text.specs use CaretAt };
 ghost { from native.List use get_elem? as item_at, replicate };
 
 /// What is drawn for one character of a password.
@@ -86,19 +89,19 @@ impl Field {
         self.caret = if position < end { position } else { end };
     }
 
-    /// Puts the caret where a click `offset` from the start of the field falls, when each character takes
-    /// `char_width` of the place. The edge gives the width, so the core stays pure.
-    /// A position behind the text means its end.
-    /// Steps: constant.
+    /// Puts the caret at the border between two characters that is nearest to a click `offset` from the start of the field.
+    /// `ends` says where each character ends as it is drawn, also each dot of a password. The edge measures it, so the core
+    /// stays pure. A click behind the text means its end.
+    /// Steps: one for each character before the caret.
     /// Memory: none.
-    pub fn place(&mut self, offset: usize, char_width: usize)
-        requires { 0 < char_width }
-        ensures placed { self.new.caret ≡ min (offset / char_width) (length self.old.text) }
+    pub fn place(&mut self, offset: u32, ends: &Ends)
+        requires { length ends.now.at ≡ length self.old.text }
+        ensures placed { self.new.caret ≡ CaretAt 0 ends.now.at offset }
         ensures same_text { self.new.text ≡ self.old.text }
         ensures same_kind { (self.new.password ≡ self.old.password) × (self.new.limit ≡ self.old.limit) }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
-        self.move_to(offset / char_width);
+        self.move_to(ends.caret_at(offset));
     }
 
     /// Where the caret stands, from 0 to the length.

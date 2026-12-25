@@ -1,0 +1,165 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from Rattle.animation.types use Animation
+from Rattle.draw.types use Palette
+from Rattle.engine.types use All, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
+  Input, Keep, Key, Key-Type, Less, LessMotion, Moved, News, Nothing, Orders, Passes, Pressed, Redraw, Sized, Start, Steps, Stop, Tab, Theme,
+  Tick, Timer
+from Rattle.engine.types use messages-Class, Other, Paint, Scale, Settings
+from Rattle.layout.types use Rect
+from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
+from RattleGenerated.Prelude use ⊤
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub effect_of : {N : Type 0} → Input N → Effect
+effect_of (Moved x y) = Ends
+effect_of (Pressed x y) = Ends
+effect_of (Asked x y) = Ends
+effect_of (Key key) = Ends
+effect_of (Sized width height dpi) = EndsIfChanged
+effect_of (Theme palette) = Colours palette
+effect_of (LessMotion less) = Less less
+effect_of Tick = Steps
+effect_of (News news) = Passes
+
+abbrev pub ends_always : {N : Type 0} → Input N → Bool
+ends_always (Moved x y) = true
+ends_always (Pressed x y) = true
+ends_always (Asked x y) = true
+ends_always (Key key) = true
+ends_always (Sized width height dpi) = false
+ends_always (Theme palette) = false
+ends_always (LessMotion less) = false
+ends_always Tick = false
+ends_always (News news) = false
+
+abbrev pub animation : (value step : ℕ) → (reduced active : Bool) → Animation
+animation value step reduced active = record { value = value; step = step; reduced = reduced; active = active; }
+
+-- A user's action finishes the animation at once.
+abbrev pub finished : Animation → Animation
+finished motion = animation 1000 motion.step motion.reduced false
+
+abbrev pub fresh : (reduced : Bool) → Animation
+fresh reduced = cond reduced (animation 1000 100 true false) (animation 0 100 false true)
+
+abbrev pub ticked : Animation → Animation
+ticked motion = cond (cond motion.active motion.reduced true) motion
+  (cond (ltb (motion.value + 100) 1000) (animation (motion.value + 100) motion.step motion.reduced true)
+    (animation 1000 motion.step motion.reduced false))
+
+abbrev pub less_motion : (less : Bool) → Animation → Animation
+less_motion less motion = cond less (animation 1000 motion.step true false)
+  (animation motion.value motion.step false motion.active)
+
+-- What the animation is when the program gets the input.
+abbrev pub before_answer : Effect → Animation → Animation
+before_answer Ends motion = finished motion
+before_answer EndsIfChanged motion = motion
+before_answer Steps motion = ticked motion
+before_answer (Less less) motion = less_motion less motion
+before_answer (Colours palette) motion = motion
+before_answer Passes motion = motion
+
+abbrev pub is_some : Option Rect → Bool
+is_some none = false
+is_some (some area) = true
+
+abbrev pub ends_after : Effect → (changed : Bool) → Animation → Animation
+ends_after EndsIfChanged changed motion = cond changed (finished motion) motion
+ends_after Ends changed motion = motion
+ends_after Steps changed motion = motion
+ends_after (Less less) changed motion = motion
+ends_after (Colours palette) changed motion = motion
+ends_after Passes changed motion = motion
+
+-- The animation after the program's answer.
+abbrev pub after_answer : Effect → Answer → Animation → Animation
+after_answer effect answer motion =
+  cond answer.animate (fresh (ends_after effect (is_some answer.redraw) motion).reduced)
+    (ends_after effect (is_some answer.redraw) motion)
+
+abbrev pub palette_after : Effect → Palette → Palette
+palette_after Ends palette = palette
+palette_after EndsIfChanged palette = palette
+palette_after Steps palette = palette
+palette_after (Less less) palette = palette
+palette_after (Colours new) palette = new
+palette_after Passes palette = palette
+
+abbrev pub timer_of : (was now animate : Bool) → Timer
+timer_of was now animate = cond now (cond (cond animate true (cond was false true)) Start Keep) (cond was Stop Keep)
+
+-- Whether a timer runs after an order.
+abbrev pub running : (was : Bool) → Timer → Bool
+running was Keep = was
+running was Start = true
+running was Stop = false
+
+-- The program's area is drawn again. With none, the whole window is drawn if the theme or the animation changed, and else nothing.
+abbrev pub Redrawn : Option Rect → Driver → Driver → Redraw → Type 0
+Redrawn (some area) old new redraw = redraw ≡ Area area
+Redrawn none old new redraw = ((redraw ≡ Nothing) × (new.motion.value ≡ old.motion.value) × (new.palette ≡ old.palette))
+  ⊎ ((redraw ≡ All) × (new.motion.value ≡ old.motion.value → new.palette ≡ old.palette → ⊥))
+
+-- All that the driver does with one input, given the program's answer.
+abbrev pub Follows : {N : Type 0} → Input N → Answer → Driver → Driver → Orders → Type 0
+Follows input answer old new orders =
+  (new.motion ≡ after_answer (effect_of input) answer (before_answer (effect_of input) old.motion))
+  × (new.palette ≡ palette_after (effect_of input) old.palette)
+  × (orders.timer ≡ timer_of old.motion.active new.motion.active answer.animate)
+  × Redrawn answer.redraw old new orders.redraw
+
+abbrev pub join_redraw : Redraw → Redraw → Redraw
+join_redraw Nothing other = other
+join_redraw (Area area) Nothing = Area area
+join_redraw (Area area) (Area other) = All
+join_redraw (Area area) All = All
+join_redraw All other = All
+
+abbrev pub join_timer : Timer → Timer → Timer
+join_timer first Keep = first
+join_timer first Start = Start
+join_timer first Stop = Stop
+
+abbrev pub join : Orders → Orders → Orders
+join first second = record { redraw = join_redraw first.redraw second.redraw; timer = join_timer first.timer second.timer; }
+
+-- The inputs were passed on in their order, each once.
+abbrev pub Fed : {P I : Type 0} → (P → I → P → Type 0) → List I → P → P → Type 0
+Fed step [] old new = old ≡ new
+Fed {P} step (input ∷ rest) old new = (middle : P) × step old input middle × Fed step rest middle new
+
+abbrev pub dpi_of : ℕ → ℕ
+dpi_of wparam = wparam % 65536
+
+abbrev pub signed : ℕ → ℤ
+signed half = cond (ltb half 32768) (pos half) (pos half -ℤ pos 65536)
+
+abbrev pub class_of : (message wparam : ℕ) → messages-Class
+class_of message wparam = cond (eqb message 15) Paint
+  (cond (eqb message 26 || eqb message 794) Settings
+  (cond (eqb message 736) Scale
+  (cond (eqb message 275 && cond (eqb wparam 2) false true) News Other)))
+
+abbrev pub key_of : (wparam : ℕ) → (shift : Bool) → Option Key-Type
+key_of wparam shift = cond (eqb wparam 9) (some (cond shift BackTab Tab))
+  (cond (eqb wparam 13) (some Enter)
+  (cond (eqb wparam 8) (some Backspace)
+  (cond (eqb wparam 27) (some Escape) none)))
+
+abbrev pub key_input : {N : Type 0} → Option Key-Type → Option (Input N)
+key_input none = none
+key_input (some key) = some (Key key)
+
+abbrev pub input_of : {N : Type 0} → (message wparam low high : ℕ) → (shift : Bool) → (dpi : ℕ) → Option (Input N)
+input_of message wparam low high shift dpi = cond (eqb message 5) (some (Sized low high dpi))
+  (cond (eqb message 512) (some (Moved (signed low) (signed high)))
+  (cond (eqb message 513) (some (Pressed (signed low) (signed high)))
+  (cond (eqb message 516) (some (Asked (signed low) (signed high)))
+  (cond (eqb message 275 && eqb wparam 2) (some Tick)
+  (cond (eqb message 256) (key_input (key_of wparam shift)) none)))))

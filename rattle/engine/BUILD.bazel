@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "engine",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/animation",
+        "//crates/buffer",
+        "//crates/draw",
+        "//crates/layout",
+        "@rattle//library/std",
+    ],
+)

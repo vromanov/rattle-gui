@@ -1,0 +1,390 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! What a program draws: a list of commands and the texts that they name, the colours of the theme and the fonts. It knows nothing
+//! about what is drawn. A renderer draws the commands one after the other.
+
+use buffer::FrameList;
+use layout::Rect;
+
+ghost { from Rattle.buffer.specs use frame_items };
+ghost { from Rattle.words.specs use AddsNumber, AddsSize };
+ghost { from native.List use drop as from_on };
+
+/// Colours are COLORREFs, so blue comes first. A theme gives these four a colour of its own.
+pub const BACKGROUND: u32 = 0x1e1a18;
+/// The colour that stands for what is under the mouse. A light theme shows it in the accent colour of the system.
+pub const MARKED: u32 = 0xffffff;
+pub const FOREGROUND: u32 = 0xf0f0f0;
+pub const HINT: u32 = 0xa8a29c;
+
+/// The strength of a colour that is not mixed with anything.
+pub const FULL: u32 = 1000;
+
+/// The units of the working room of a picture: enough for the longest path of Windows.
+pub const ROOM: usize = 32768;
+
+/// Which letters a text has, and where it stands in its area.
+#[derive(Clone, Copy)]
+pub enum Style {
+    /// Large letters at the left.
+    Title,
+    /// Large letters at the right.
+    TitleRight,
+    /// Small letters at the left.
+    Caption,
+    /// Small and darker letters at the left.
+    Hint,
+    /// Large letters in the middle.
+    Centre,
+}
+
+/// What a renderer has to draw.
+#[derive(Clone, Copy)]
+pub enum Command {
+    /// `fades` marks a fill that follows the animation of what is under the mouse.
+    Fill { area: Rect, colour: u32, fades: bool },
+    /// The units of `texts` from `from` on and before `to`.
+    Write { area: Rect, style: Style, from: usize, to: usize },
+}
+
+/// A frame. The caller keeps it for the next one, so that takes no new memory once the lists are long enough.
+#[derive(Drop)]
+pub struct Picture {
+    pub commands: FrameList<Command>,
+    /// The units of all texts, one behind the other.
+    pub texts: FrameList<u16>,
+    /// Room in which a text is built that is written from its end, such as a path.
+    pub room: Vec<u16>,
+    ghost sound: { specs.AllSound (length (frame_items texts)) (frame_items commands) },
+    ghost room_length: { length room ≡ 32768 },
+}
+
+impl Picture {
+    /// Memory: the two lists, and 64 KB of working room.
+    pub fn new(command_capacity: usize, text_capacity: usize) -> Picture
+        ensures {
+            (result.commands.items ≡ []) × (result.texts.items ≡ [])
+            × (result.commands.capacity ≡ command_capacity) × (result.texts.capacity ≡ text_capacity)
+        }
+    {
+        Picture {
+            commands: FrameList::new(Command::Fill { area: Rect { x: 0, y: 0, width: 0, height: 0 }, colour: 0, fades: false }, command_capacity),
+            texts: FrameList::new(0, text_capacity),
+            room: vec![0u16; ROOM],
+        }
+    }
+
+    /// Makes room for a frame of so many commands and text units. The room grows and never shrinks. If both lists are large enough,
+    /// nothing changes. If one is too small, both are made anew and empty.
+    /// Steps: constant, and those of making the lists.
+    /// Memory: new lists, if one is too small.
+    pub fn hold(&mut self, commands: usize, texts: usize)
+        ensures room { (commands ≤ self.new.commands.capacity) × (texts ≤ self.new.texts.capacity) }
+        ensures grows { (self.old.commands.capacity ≤ self.new.commands.capacity) × (self.old.texts.capacity ≤ self.new.texts.capacity) }
+        ensures kept { commands ≤ self.old.commands.capacity → texts ≤ self.old.texts.capacity → self.new ≡ self.old }
+    {
+        let old_commands = self.commands.capacity();
+        let old_texts = self.texts.capacity();
+        if commands <= old_commands && texts <= old_texts {
+            return;
+        }
+        let command_capacity = if commands > old_commands { commands } else { old_commands };
+        let text_capacity = if texts > old_texts { texts } else { old_texts };
+        let empty = Command::Fill { area: Rect { x: 0, y: 0, width: 0, height: 0 }, colour: 0, fades: false };
+        self.commands = FrameList::new(empty, command_capacity);
+        self.texts = FrameList::new(0, text_capacity);
+    }
+
+    /// Steps: constant.
+    /// Memory: none. The room of the lists stays.
+    pub fn clear(&mut self)
+        ensures { (self.new.commands.items ≡ []) × (self.new.texts.items ≡ []) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.commands.clear();
+        self.texts.clear();
+    }
+
+    /// Steps: constant.
+    /// Memory: room for one more command.
+    pub fn fill(&mut self, area: Rect, colour: u32, fades: bool)
+        requires room { length self.old.commands.items < self.old.commands.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items ++ [ specs.filled area colour fades ]) × (self.new.texts.items ≡ self.old.texts.items) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.commands.push(Command::Fill { area, colour, fades });
+    }
+
+    /// Writes the texts from `from` on, which were added since then.
+    /// Steps: constant.
+    /// Memory: room for one more command.
+    pub fn write(&mut self, area: Rect, style: Style, from: usize)
+        requires room { length self.old.commands.items < self.old.commands.capacity }
+        requires { from ≤ length self.old.texts.items }
+        ensures {
+            (self.new.commands.items ≡ self.old.commands.items ++ [ specs.written area style from (length self.old.texts.items) ])
+            × (self.new.texts.items ≡ self.old.texts.items)
+        }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+    {
+        let to = self.texts.len();
+        self.commands.push(Command::Write { area, style, from, to });
+    }
+
+    /// Adds words to the texts.
+    /// Steps: one for each byte.
+    /// Memory: a unit for each byte.
+    pub fn say(&mut self, words: &[u8])
+        requires room { length self.old.texts.items + length words.now ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ words.now) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length words.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        words::push_ascii(&mut self.texts, words);
+    }
+
+    /// Adds a number to the texts.
+    /// Steps: one for each digit.
+    /// Memory: a unit for each digit.
+    pub fn say_number(&mut self, number: u64)
+        requires room { length self.old.texts.items + 20 ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × AddsNumber number self.old.texts.items self.new.texts.items }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 20 }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        words::push_number(&mut self.texts, number);
+    }
+
+    /// Adds a size to the texts.
+    /// Steps: those of `words::push_size`.
+    /// Memory: that of `words::push_size`.
+    pub fn say_size(&mut self, bytes: u64)
+        requires room { length self.old.texts.items + 26 ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × AddsSize bytes self.old.texts.items self.new.texts.items }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 26 }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        words::push_size(&mut self.texts, bytes);
+    }
+
+    /// Adds units of UTF-16, such as a name, to the texts.
+    /// Steps: one for each unit.
+    /// Memory: a unit for each unit.
+    pub fn say_units(&mut self, units: &[u16])
+        requires room { length self.old.texts.items + length units.now ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ units.now) }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + length units.now }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.texts.extend_from_slice(units);
+    }
+
+    /// Adds what stands in the working room from `from` on to the texts.
+    /// Steps: one for each unit.
+    /// Memory: a unit for each unit.
+    pub fn say_room(&mut self, from: usize)
+        requires { from ≤ 32768 }
+        requires room { length self.old.texts.items + (32768 - from) ≤ self.old.texts.capacity }
+        ensures { (self.new.commands.items ≡ self.old.commands.items) × (self.new.texts.items ≡ self.old.texts.items ++ from_on from self.old.room) }
+        ensures same_room { self.new.room ≡ self.old.room }
+        ensures capacity {
+            (self.new.commands.capacity ≡ self.old.commands.capacity) × (self.new.texts.capacity ≡ self.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.texts.extend_from_slice(&self.room[from..]);
+    }
+}
+
+/// A choice between the dark and light system themes.
+#[derive(Clone, Copy)]
+pub enum Theme {
+    Dark,
+    Light,
+}
+
+/// The colours of one theme and one system accent.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub theme: Theme,
+    pub accent: u32,
+}
+
+/// Makes a palette without reading anything else.
+/// Steps: constant.
+pub fn palette(theme: Theme, accent: u32) -> Palette
+    ensures { result ≡ specs.palette theme accent }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    Palette { theme, accent }
+}
+
+/// Whether two palettes are the same, so that nothing has to be drawn again.
+/// Steps: constant.
+pub fn is_same_palette(one: Palette, other: Palette) -> bool
+    ensures same { result ≡ true → one ≡ other }
+    ensures different { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let is_theme = match (one.theme, other.theme) {
+        (Theme::Dark, Theme::Dark) => true,
+        (Theme::Light, Theme::Light) => true,
+        _ => false,
+    };
+    is_theme && one.accent == other.accent
+}
+
+/// The background of a theme.
+/// Steps: constant.
+pub fn background(palette: Palette) -> u32
+    ensures { result ≡ specs.background palette }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match palette.theme {
+        Theme::Dark => BACKGROUND,
+        Theme::Light => 0xf0f0f0,
+    }
+}
+
+/// The main text colour of a theme.
+/// Steps: constant.
+pub fn foreground(palette: Palette) -> u32
+    ensures { result ≡ specs.foreground palette }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match palette.theme {
+        Theme::Dark => FOREGROUND,
+        Theme::Light => 0x202020,
+    }
+}
+
+/// The secondary text colour of a theme.
+/// Steps: constant.
+pub fn hint(palette: Palette) -> u32
+    ensures { result ≡ specs.hint palette }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match palette.theme {
+        Theme::Dark => HINT,
+        Theme::Light => 0x606060,
+    }
+}
+
+/// Inverts the three colour parts and keeps the high byte.
+/// Steps: constant.
+fn invert(colour: u32) -> u32
+    ensures { result ≡ specs.invert colour }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let low = 255 - colour % 256;
+    let middle = 255 - colour / 256 % 256;
+    let high = 255 - colour / 65536 % 256;
+    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216
+}
+
+/// A colour of the selected theme.
+/// Steps: constant.
+pub fn colour(palette: Palette, colour: u32) -> u32
+    ensures { result ≡ specs.colour palette colour }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if colour == BACKGROUND {
+        return background(palette);
+    }
+    if colour == MARKED {
+        return match palette.theme {
+            Theme::Dark => colour,
+            Theme::Light => palette.accent,
+        };
+    }
+    if colour == FOREGROUND {
+        return foreground(palette);
+    }
+    if colour == HINT {
+        return hint(palette);
+    }
+    match palette.theme {
+        Theme::Dark => colour,
+        Theme::Light => invert(colour),
+    }
+}
+
+/// Between two colours: 0 is `to`, and `FULL` is `from`. Each of the three parts is mixed alone.
+/// Steps: constant.
+pub fn mix(from: u32, to: u32, strength: u32) -> u32
+    requires { strength ≤ 1000 }
+    ensures { result ≡ specs.mix from to strength }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let low = (from % 256 * strength + to % 256 * (FULL - strength)) / FULL;
+    let middle = (from / 256 % 256 * strength + to / 256 % 256 * (FULL - strength)) / FULL;
+    let high = (from / 65536 % 256 * strength + to / 65536 % 256 * (FULL - strength)) / FULL;
+    low + middle * 256 + high * 65536
+}
+
+/// The colour that a fill has on the screen. One that fades comes out of the background as `strength` goes from 0 to `FULL`.
+/// Steps: constant.
+pub fn fill_colour(palette: Palette, fill: u32, fades: bool, strength: u32) -> u32
+    requires { strength ≤ 1000 }
+    ensures { result ≡ specs.fill_colour palette fill fades strength }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let themed = colour(palette, fill);
+    if fades { mix(themed, background(palette), strength) } else { themed }
+}
+
+/// How a text is written.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub is_large: bool,
+    /// Blue comes first.
+    pub colour: u32,
+    /// The flags of `DrawTextW`: one line in the middle of its height, with dots if it is too long, and its side.
+    pub place: u32,
+}
+
+/// Steps: constant.
+pub fn look_of(style: Style) -> Look
+    ensures { result ≡ specs.look_of style }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match style {
+        Style::Title => Look { is_large: true, colour: FOREGROUND, place: 0x8824 },
+        Style::TitleRight => Look { is_large: true, colour: FOREGROUND, place: 0x8826 },
+        Style::Caption => Look { is_large: false, colour: FOREGROUND, place: 0x8824 },
+        Style::Hint => Look { is_large: false, colour: HINT, place: 0x8824 },
+        Style::Centre => Look { is_large: true, colour: FOREGROUND, place: 0x8825 },
+    }
+}
+
+/// The height of the large or the small letters on a screen with `dpi` dots per inch.
+/// Steps: constant.
+pub fn font_pixels(is_large: bool, dpi: u32) -> u32
+    ensures { result ≡ specs.font_pixels is_large dpi }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let at_96: u64 = if is_large { 15 } else { 12 };
+    (at_96 * dpi as u64 / 96) as u32
+}

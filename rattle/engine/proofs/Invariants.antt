@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.buffer.contracts use FrameList-read-Hidden
+from Rattle.engine.crate.given use impl-Driver-feed-given
+from Rattle.engine.specs use Fed, running
+from Rattle.engine.types use Answer, Nothing
+from std.Path use ◌≡◌
+
+-- Whatever the inputs that are left lead to, all inputs lead to it from the program that came in. The orders so far stand for the
+-- inputs that were passed on.
+abbrev pub impl-Driver-feed {𝓁} : ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄ → (generics : _)
+  → impl-Driver-feed-given {𝓁, _} generics
+impl-Driver-feed generics = record {
+  loop-input = λ now. ((final : generics.P.Value)
+      → Fed (λ old input new. (answer : Answer) × generics.P-Program.updates old input new answer) now.input-iterator now.program.old final
+      → Fed (λ old input new. (answer : Answer) × generics.P-Program.updates old input new answer) now.args.inputs now.args.program.old final)
+    × (running now.args.self.old.motion.active now.all.timer ≡ now.self.old.motion.active)
+    × (now.all.redraw ≡ Nothing → (now.program.old ≡ now.args.program.old)
+      × (now.self.old.motion.value ≡ now.args.self.old.motion.value) × (now.self.old.palette ≡ now.args.self.old.palette));
+}
