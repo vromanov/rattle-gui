@@ -11,6 +11,7 @@ pub struct Volume {
     read: Function,
     set_pointer: Function,
     close: Function,
+    information: Function,
 }
 
 /// An opened volume. It has no `Drop`: `close` consumes it.
@@ -50,7 +51,23 @@ impl Volume {
             read: kernel.get("ReadFile"),
             set_pointer: kernel.get("SetFilePointerEx"),
             close: kernel.get("CloseHandle"),
+            information: kernel.get("GetVolumeInformationW"),
         }
+    }
+
+    /// Writes what Windows calls the file system of the volume at `root`, such as `NTFS` for `C:\`, into `name`, and gives the
+    /// number of its units. It needs no rights and opens nothing. 0 if Windows names none.
+    pub fn file_system(&self, root: &[u16], name: &mut [u16]) -> usize {
+        let mut terminated = root.to_vec();
+        terminated.push(0);
+        let is_named = unsafe {
+            self.information.call(&[terminated.as_ptr() as usize, 0, 0, 0, 0, 0, name.as_mut_ptr() as usize, name.len()]) as u32 != 0
+        };
+        let mut length = 0;
+        while is_named && length < name.len() && name[length] != 0 {
+            length += 1;
+        }
+        length
     }
 
     /// Opens a volume or image for reading only, with share mode 7.
