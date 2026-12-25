@@ -6,7 +6,7 @@ from Rattle.text.specs use AfterSpace, Border, CaretAt, Distance, FitsFrom, Fitt
 from Rattle.text.types use Line
 from native.Nat use max-eq_left, min-le_left
 from native.Bool use eqb, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
-from native.List use drop, drop-drop, drop_of_length-le, get_elem?, get_or, length, length-drop, length-take, take, take-append-drop
+from native.List use drop, drop-drop, drop-take, drop_of_length-le, get_elem?, get_or, length, length-drop, length-take, take, take-append-drop
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -398,3 +398,67 @@ wrap_done text ends place start (suc fuel) past =
   let yes : leb (length text) start ≡ true = (leb-eq-true_iff (length text) start).1 past in
   ap (λ y. cond y [] (record { start = start; len = LengthAt text ends place start }
     ∷ WrapFuel text ends place (start + LengthAt text ends place start) fuel)) yes
+
+-- No space stands behind the last one.
+behind_last : (xs : List ℕ) → AfterSpace (drop (AfterSpace xs) xs) ≡ 0
+behind_last [] = refl
+behind_last (c ∷ rest) = by (behind_last rest) (ltb 0 (AfterSpace rest)) (eqb c 32) refl refl
+  where
+    by : AfterSpace (drop (AfterSpace rest) rest) ≡ 0 → (later space : Bool) → ltb 0 (AfterSpace rest) ≡ later →
+      eqb c 32 ≡ space → AfterSpace (drop (AfterSpace (c ∷ rest)) (c ∷ rest)) ≡ 0
+    by before true _ is _ =
+      let head : AfterSpace (c ∷ rest) ≡ suc (AfterSpace rest) = grind (is) in
+      ap (λ k. AfterSpace (drop k (c ∷ rest))) head ∙ before
+    by _ false true is here =
+      let none : AfterSpace rest ≡ 0 = omega ((ltb-eq-false_iff 0 (AfterSpace rest)).0 is) in
+      let head : AfterSpace (c ∷ rest) ≡ 1 = grind (is, here) in
+      ap (λ k. AfterSpace (drop k (c ∷ rest))) head ∙ none
+    by _ false false is here =
+      let head : AfterSpace (c ∷ rest) ≡ 0 = grind (is, here) in
+      ap (λ k. AfterSpace (drop k (c ∷ rest))) head ∙ head
+
+-- The same within the first `n` letters.
+pub after_space_behind : (xs : List ℕ) (n : ℕ) →
+  AfterSpace (take (n - AfterSpace (take n xs)) (drop (AfterSpace (take n xs)) xs)) ≡ 0
+after_space_behind xs n =
+  ap AfterSpace (sym (drop-take (AfterSpace (take n xs)) n xs)) ∙ behind_last (take n xs)
+
+-- If the first `r` letters have no space, the last space among more letters stands behind them.
+pub after_space_past : (xs : List ℕ) (r n : ℕ) → AfterSpace (take r xs) ≡ 0 →
+  (AfterSpace (take n xs) ≡ 0) ⊎ (r < AfterSpace (take n xs))
+after_space_past [] _ zero _ = inl refl
+after_space_past [] _ (suc _) _ = inl refl
+after_space_past (_ ∷ _) _ zero _ = inl refl
+after_space_past (c ∷ rest) zero (suc n) _ = by (AfterSpace (take (suc n) (c ∷ rest))) refl
+  where
+    by : (k : ℕ) → AfterSpace (take (suc n) (c ∷ rest)) ≡ k →
+      (AfterSpace (take (suc n) (c ∷ rest)) ≡ 0) ⊎ (0 < AfterSpace (take (suc n) (c ∷ rest)))
+    by zero is = inl is
+    by (suc _) is = inr (omega is)
+after_space_past (c ∷ rest) (suc r) (suc n) none =
+  by (after_space_past rest r n) (ltb 0 (AfterSpace (take r rest))) (eqb c 32) refl refl
+  where
+    by : (AfterSpace (take r rest) ≡ 0 → (AfterSpace (take n rest) ≡ 0) ⊎ (r < AfterSpace (take n rest))) →
+      (later space : Bool) → ltb 0 (AfterSpace (take r rest)) ≡ later → eqb c 32 ≡ space →
+      (AfterSpace (take (suc n) (c ∷ rest)) ≡ 0) ⊎ (suc r < AfterSpace (take (suc n) (c ∷ rest)))
+    by _ true _ is _ =
+      let some : 0 < AfterSpace (take r rest) = (ltb-eq-true_iff 0 (AfterSpace (take r rest))).0 is in
+      let head : AfterSpace (take (suc r) (c ∷ rest)) ≡ suc (AfterSpace (take r rest)) = grind (is) in
+      absurd (omega (head, none))
+    by _ false true is here =
+      let head : AfterSpace (take (suc r) (c ∷ rest)) ≡ 1 = grind (is, here) in
+      absurd (omega (head, none))
+    by before false false is here =
+      let inner : AfterSpace (take r rest) ≡ 0 = omega ((ltb-eq-false_iff 0 (AfterSpace (take r rest))).0 is) in
+      elim (before inner) [
+        | inl empty ↦
+          let still : ltb 0 (AfterSpace (take n rest)) ≡ false =
+            (ltb-eq-false_iff 0 (AfterSpace (take n rest))).1 (omega empty) in
+          inl (grind (still, here))
+        | inr further ↦
+          let found : ltb 0 (AfterSpace (take n rest)) ≡ true =
+            (ltb-eq-true_iff 0 (AfterSpace (take n rest))).1 (omega further) in
+          let head : AfterSpace (take (suc n) (c ∷ rest)) ≡ suc (AfterSpace (take n rest)) = grind (found) in
+          inr (omega (head, further))
+      ]
+

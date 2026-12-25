@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use Lift, ThisTarget, cond, inl, inr, length
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌^◌, ◌<◌, ◌≤◌
-from Rattle.app.specs use Clicked, ClickedBody, ClickedWindow, Erased, Keyed, Tabbed, Pressed, TypedWindow, Does, FocusOf, NodesOf, Placed, Typed, Erasing,
+from Prim.Native.Nat use ℕ, zero, suc, ◌-◌, ◌^◌, ◌<◌, ◌≤◌, ◌+◌, ◌*◌
+from Rattle.app.specs use Largest, LongestEnds, Clicked, ClickedBody, ClickedWindow, Erased, Keyed, Tabbed, Pressed, TypedWindow, Does, FocusOf, NodesOf, Placed, Typed, Erasing,
   OnlyField
 from Rattle.text.specs use CaretAt
 from Rattle.text.types use Ends
@@ -10,7 +10,7 @@ from Rattle.app.types use Tab
 from Rattle.app.crate.contracts use impl-App-tab-ensures-does
 from Rattle.app.crate.needs use impl-App-key-returns-else-focus-clause-does-goal, impl-App-key-returns-then-id-len-clause-does-goal,
   impl-App-backspace-returns-else-focus-clause-does-goal, impl-App-backspace-returns-then-id-len-clause-does-goal,
-  impl-App-click-returns-else-clicked-clause-does-goal
+  impl-App-click-returns-else-top-clause-does-goal
 from Rattle.scene.specs use Active, Seen, On, Around, IsAt, Holds
 from Rattle.layers.specs use At, Modal
 from Rattle.scene.types use Node
@@ -22,6 +22,7 @@ from Rattle.app.crate.needs use impl-App-backspace-node-node-requires-goal,
   impl-App-click-in_bounds-value-2-goal, impl-App-click-in_bounds-value-goal,
   impl-App-click-invariant_of-self-goal, impl-App-click-node-node-requires-goal,
   impl-App-click-overflow_sub-x-goal, impl-App-click-returns-clause-does-goal,
+  impl-App-click-returns-clause-fast-goal, impl-App-tab-returns-clause-fast-goal,
   impl-App-click-returns-clause-no_redraw-goal, impl-App-click-returns-clause-nodes_kept-goal,
   impl-App-close_top-drop-value-allowed-goal,
   impl-App-key-node-node-requires-goal, impl-App-key-returns-clause-does-goal,
@@ -42,7 +43,7 @@ from RattleTyping.Scalars use FitsIn, InRange, int_sort
 from Rattle.window.types use Window
 from Rattle.field.types use Field
 from native.List use get_elem?, set, length-set
-from std.List use List
+from std.List use List, [], ◌∷◌
 from std.Bool use false, false≢true, true, true≢false
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -98,18 +99,18 @@ impl-App-close_top-drop-value-allowed known = grind_qf
 
 pub impl-App-click-in_bounds-value {𝓁} : impl-App-click-in_bounds-value-goal {𝓁}
 impl-App-click-in_bounds-value known =
-  let (_, at, _, _, _, _) = known.clicked-w.ensures.there known.in-Some.field-0 known.in-Some.is in
+  let (_, at, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
   grind (at_bound known.deref.result.now known.in-Some.field-0 at, known.ranges.self-invariant.same_length)
 
 pub impl-App-click-in_bounds-value-2 {𝓁} : impl-App-click-in_bounds-value-2-goal {𝓁}
 impl-App-click-in_bounds-value-2 known =
-  let (_, at, _, _, _, _) = known.clicked-w.ensures.there known.in-Some.field-0 known.in-Some.is in
+  let (_, at, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
   grind (at_bound known.deref.result.now known.in-Some.field-0 at, known.ranges.self-invariant.same_length)
 
 pub impl-App-click-node-node-requires {𝓁} : impl-App-click-node-node-requires-goal {𝓁}
 impl-App-click-node-node-requires known =
   let (_, at_i, _) = known.click-answer.ensures.only_there known.in-Some-pressed.field-0 known.in-Some-pressed.is in
-  let (_, at_w, _, _, _, _) = known.clicked-w.ensures.there known.in-Some.field-0 known.in-Some.is in
+  let (_, at_w, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
   let nodes_same : known.element-value-2.value.elements.nodes ≡ known.element-value.value.elements.nodes =
     grind (known.element-value-2.is, known.end-value, known.element-value.is,
       known.click-answer.ensures.same_elements, known.deref-in-Some.ensures.value,
@@ -188,8 +189,8 @@ impl-App-key-returns-clause-does known =
   let v = known.in-Some.field-0 in
   let same_window : (w at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w → v ≡ w =
     λ w at focus_is typed.
-      let (low, above) = known.typed_window-w.ensures.from_focus at v focus_is known.in-Some.is in
-      typed_unique old.layers at v w low above (known.typed_window-w.ensures.moved at v focus_is known.in-Some.is) typed in
+      let (low, above) = known.typed_window-typed.ensures.from_focus at v focus_is known.in-Some.is in
+      typed_unique old.layers at v w low above (known.typed_window-typed.ensures.moved at v focus_is known.in-Some.is) typed in
   ( (λ w i target_is. elim known.after-match-deref_mut.branch [
       | inl way ↦
         let same_w : w ≡ known.in-Some.field-0 = grind only (way.value-is, target_is) in
@@ -197,7 +198,7 @@ impl-App-key-returns-clause-does known =
         let loose : (win : Window) → get_elem? old.windows w ≡ some win → (FocusOf win ≡ some i)
               × ((node : Node) → get_elem? (NodesOf win) i ≡ some node
                  → ((f : Field) → get_elem? old.fields node.id ≡ some (some f)
-                      → (f' : Field) → get_elem? known.args.self.new.fields node.id ≡ some (some f') → Typed f f' known.args.character known.after-match-deref_mut.value)
+                      → (f' : Field) → get_elem? known.args.self.new.fields node.id ≡ some (some f') → Typed f f' known.args.character known.after-match-deref_mut.value.0)
                    × OnlyField old.fields known.args.self.new.fields node.id) =
           grind (same_w, same_i, way.value-is, target_is,
         known.focus-i.ensures.value, known.node-node.ensures.value, way.insert.ensures.inserted,
@@ -209,7 +210,7 @@ impl-App-key-returns-clause-does known =
           grind (known.end-self, known.deref_mut.ensures.before, known.deref_mut.ensures.after, way.end-value,
             way.end-value-2) in
         ( (λ at focus_is. grind (same_w,
-        known.typed_window-w.ensures.from_focus at known.in-Some.field-0 focus_is known.in-Some.is))
+        known.typed_window-typed.ensures.from_focus at known.in-Some.field-0 focus_is known.in-Some.is))
         , (λ (win : Window) (old_at : get_elem? old.windows w ≡ some win).
             let (focused, at_focus) = loose win old_at in
             (focused, λ (node : Node) (at_node : get_elem? (NodesOf win) i ≡ some node).
@@ -253,8 +254,8 @@ impl-App-key-returns-else-focus-clause-does known =
   let v = known.in-Some.field-0 in
   let same_window : (w at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w → v ≡ w =
     λ w at focus_is typed.
-      let (low, above) = known.typed_window-w.ensures.from_focus at v focus_is known.in-Some.is in
-      typed_unique old.layers at v w low above (known.typed_window-w.ensures.moved at v focus_is known.in-Some.is) typed in
+      let (low, above) = known.typed_window-typed.ensures.from_focus at v focus_is known.in-Some.is in
+      typed_unique old.layers at v w low above (known.typed_window-typed.ensures.moved at v focus_is known.in-Some.is) typed in
   ( (λ w i target_is. absurd (grind only (target_is)))
   , (λ _. (known.end-self, refl))
   , (λ at w i win node f focus_is typed old_at focus_i at_node held.
@@ -269,8 +270,8 @@ impl-App-key-returns-then-id-len-clause-does known =
   let v = known.in-Some.field-0 in
   let same_window : (w at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w → v ≡ w =
     λ w at focus_is typed.
-      let (low, above) = known.typed_window-w.ensures.from_focus at v focus_is known.in-Some.is in
-      typed_unique old.layers at v w low above (known.typed_window-w.ensures.moved at v focus_is known.in-Some.is) typed in
+      let (low, above) = known.typed_window-typed.ensures.from_focus at v focus_is known.in-Some.is in
+      typed_unique old.layers at v w low above (known.typed_window-typed.ensures.moved at v focus_is known.in-Some.is) typed in
   ( (λ w i target_is. absurd (grind only (target_is)))
   , (λ _. (known.end-self, refl))
   , (λ at w i win node f focus_is typed old_at focus_i at_node held.
@@ -304,8 +305,8 @@ impl-App-backspace-returns-clause-does known =
   let v = known.in-Some.field-0 in
   let same_window : (w at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w → v ≡ w =
     λ w at focus_is typed.
-      let (low, above) = known.typed_window-w.ensures.from_focus at v focus_is known.in-Some.is in
-      typed_unique old.layers at v w low above (known.typed_window-w.ensures.moved at v focus_is known.in-Some.is) typed in
+      let (low, above) = known.typed_window-typed.ensures.from_focus at v focus_is known.in-Some.is in
+      typed_unique old.layers at v w low above (known.typed_window-typed.ensures.moved at v focus_is known.in-Some.is) typed in
   ( (λ w i target_is. elim known.after-match-deref_mut.branch [
       | inl way ↦
         let same_w : w ≡ known.in-Some.field-0 = grind only (way.value-is, target_is) in
@@ -313,7 +314,7 @@ impl-App-backspace-returns-clause-does known =
         let loose : (win : Window) → get_elem? old.windows w ≡ some win → (FocusOf win ≡ some i)
               × ((node : Node) → get_elem? (NodesOf win) i ≡ some node
                  → ((f : Field) → get_elem? old.fields node.id ≡ some (some f)
-                      → (f' : Field) → get_elem? known.args.self.new.fields node.id ≡ some (some f') → Erasing f f' known.after-match-deref_mut.value)
+                      → (f' : Field) → get_elem? known.args.self.new.fields node.id ≡ some (some f') → Erasing f f' known.after-match-deref_mut.value.0)
                    × OnlyField old.fields known.args.self.new.fields node.id) =
           grind (same_w, same_i, way.value-is, target_is,
         known.focus-i.ensures.value, known.node-node.ensures.value,
@@ -325,7 +326,7 @@ impl-App-backspace-returns-clause-does known =
           grind (known.end-self, known.deref_mut.ensures.before, known.deref_mut.ensures.after, way.end-value,
             way.end-value-2) in
         ( (λ at focus_is. grind (same_w,
-        known.typed_window-w.ensures.from_focus at known.in-Some.field-0 focus_is known.in-Some.is))
+        known.typed_window-typed.ensures.from_focus at known.in-Some.field-0 focus_is known.in-Some.is))
         , (λ (win : Window) (old_at : get_elem? old.windows w ≡ some win).
             let (focused, at_focus) = loose win old_at in
             (focused, λ (node : Node) (at_node : get_elem? (NodesOf win) i ≡ some node).
@@ -369,8 +370,8 @@ impl-App-backspace-returns-else-focus-clause-does known =
   let v = known.in-Some.field-0 in
   let same_window : (w at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w → v ≡ w =
     λ w at focus_is typed.
-      let (low, above) = known.typed_window-w.ensures.from_focus at v focus_is known.in-Some.is in
-      typed_unique old.layers at v w low above (known.typed_window-w.ensures.moved at v focus_is known.in-Some.is) typed in
+      let (low, above) = known.typed_window-typed.ensures.from_focus at v focus_is known.in-Some.is in
+      typed_unique old.layers at v w low above (known.typed_window-typed.ensures.moved at v focus_is known.in-Some.is) typed in
   ( (λ w i target_is. absurd (grind only (target_is)))
   , (λ _. (known.end-self, refl))
   , (λ at w i win node f focus_is typed old_at focus_i at_node held.
@@ -385,8 +386,8 @@ impl-App-backspace-returns-then-id-len-clause-does known =
   let v = known.in-Some.field-0 in
   let same_window : (w at : ℕ) → old.focus_window ≡ some at → TypedWindow old.layers at w → v ≡ w =
     λ w at focus_is typed.
-      let (low, above) = known.typed_window-w.ensures.from_focus at v focus_is known.in-Some.is in
-      typed_unique old.layers at v w low above (known.typed_window-w.ensures.moved at v focus_is known.in-Some.is) typed in
+      let (low, above) = known.typed_window-typed.ensures.from_focus at v focus_is known.in-Some.is in
+      typed_unique old.layers at v w low above (known.typed_window-typed.ensures.moved at v focus_is known.in-Some.is) typed in
   ( (λ w i target_is. absurd (grind only (target_is)))
   , (λ _. (known.end-self, refl))
   , (λ at w i win node f focus_is typed old_at focus_i at_node held.
@@ -402,7 +403,7 @@ impl-App-backspace-returns-then-id-len-clause-does known =
 
 pub impl-App-click-invariant_of-self {𝓁} : impl-App-click-invariant_of-self-goal {𝓁}
 impl-App-click-invariant_of-self known =
-  let (layer, at, _, _, _, _) = known.clicked-w.ensures.there known.in-Some.field-0 known.in-Some.is in
+  let (layer, at, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
   let at_old : get_elem? known.args.self.old.layers known.in-Some.field-0 ≡ some layer =
     grind (known.deref.ensures.value, at) in
   let selected_bound : known.in-Some.field-0 < length known.args.self.old.layers =
@@ -439,6 +440,54 @@ impl-App-click-returns-clause-nodes_kept known =
     nodes_kept_set known.args.self.old.windows known.args.self.new.windows known.in-Some.field-0
       known.element-value.value known.borrow-click.new old_at new_is same_nodes w win win' old_at_w new_at_w
 
+-- The largest window is at least as large as each of them.
+within_largest : (windows : List Window) (i : ℕ) (win : Window) → get_elem? windows i ≡ some win →
+  length (NodesOf win) ≤ Largest windows
+within_largest [] _ _ found = absurd (grind only (found))
+within_largest (first ∷ rest) zero win found =
+  let same : first ≡ win = grind only (found) in
+  omega (ap (λ one. length (NodesOf one)) same)
+within_largest (first ∷ rest) (suc i) win found =
+  omega (within_largest rest i win (grind only (found)))
+
+-- No measured text has more letters than the longest.
+within_longest : (ends : List Ends) (i : ℕ) (one : Ends) → get_elem? ends i ≡ some one → length one.at ≤ LongestEnds ends
+within_longest [] _ _ found = absurd (grind only (found))
+within_longest (first ∷ rest) zero one found =
+  let same : first ≡ one = grind only (found) in
+  omega (ap (λ e. length e.at) same)
+within_longest (first ∷ rest) (suc i) one found =
+  omega (within_longest rest i one (grind only (found)))
+
+-- One round for each window above the point, one for each element of the window that takes the click, and one for each letter
+-- before the caret of the field there.
+pub impl-App-click-returns-clause-fast {𝓁} : impl-App-click-returns-clause-fast-goal {𝓁}
+impl-App-click-returns-clause-fast known =
+  let at_w : get_elem? known.args.self.old.windows known.in-Some.field-0 ≡ some known.element-value.value =
+    grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let base : known.borrow-add.new ≤ length known.args.self.old.layers + Largest known.args.self.old.windows =
+    omega (
+      known.add.ensures.value, known.clicked-top.ensures.fast, ap length known.deref.ensures.value,
+      known.click-answer.ensures.fast,
+      within_largest known.args.self.old.windows known.in-Some.field-0 known.element-value.value at_w
+    ) in
+  elim known.after-match-pressed.branch [
+    | inl way ↦ elim way.if-id-len.branch [
+      | inl fields ↦ elim fields.after-match-deref_mut.branch [
+        | inl field ↦ elim field.after-if-x-left.branch [
+          | inl placed ↦
+            omega (base, placed.steps-is, placed.add-then-len-len.ensures.value, placed.place.ensures.fast.1,
+              placed.len-then-id-len.ensures.value, placed.len-then-id-len-2.ensures.value, placed.if-len-len.is,
+              within_longest known.args.ends.now _ placed.element-ends.value placed.element-ends.is)
+          | inr stays ↦ omega (base, stays.steps-is)
+        ]
+        | inr no_field ↦ omega (base, no_field.steps-is)
+      ]
+      | inr no_id ↦ omega (base, no_id.steps-is)
+    ]
+    | inr way ↦ omega (base, way.steps-is)
+  ]
+
 pub impl-App-click-returns-clause-no_redraw {𝓁} : impl-App-click-returns-clause-no_redraw-goal {𝓁}
 impl-App-click-returns-clause-no_redraw known =
   λ h. elim known.after-match-pressed.branch [
@@ -460,7 +509,7 @@ pub impl-App-click-returns-clause-does {𝓁} : impl-App-click-returns-clause-do
 unfolding Clicked At Modal Active Seen On IsAt Holds
 impl-App-click-returns-clause-does known =
   let (layer, at, layer_left, layer_right, layer_top, layer_bottom) =
-    known.clicked-w.ensures.there known.in-Some.field-0 known.in-Some.is in
+    known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
   let old = known.args.self.old in
   let v = known.in-Some.field-0 in
   (λ w i target_is. elim known.after-match-pressed.branch [
@@ -481,14 +530,14 @@ impl-App-click-returns-clause-does known =
         λ j lt at_j.
           let at_j' : At known.deref.result.now j known.args.x known.args.y =
             grind (known.deref.ensures.value, at_j) in
-          known.clicked-w.ensures.topmost known.in-Some.field-0 j known.in-Some.is
+          known.clicked-top.ensures.topmost known.in-Some.field-0 j known.in-Some.is
             (grind (same_w, lt)) at_j' in
       let not_beneath : (j : ℕ) → (lt : w < j) →
           (modal_j : Modal known.args.self.old.layers j) → ⊥ =
         λ j lt modal_j.
           let modal_j' : Modal known.deref.result.now j =
             grind (known.deref.ensures.value, modal_j) in
-          known.clicked-w.ensures.not_beneath known.in-Some.field-0 j known.in-Some.is
+          known.clicked-top.ensures.not_beneath known.in-Some.field-0 j known.in-Some.is
             (grind (same_w, lt)) modal_j' in
       grind (at_old, topmost_window, not_beneath,
         λ (win : Window) (old_at : get_elem? known.args.self.old.windows w ≡ some win).
@@ -673,13 +722,13 @@ impl-App-click-returns-clause-does known =
         | inl under ↦
           let there : At known.deref.result.now w known.args.x known.args.y =
             grind (known.deref.ensures.value, lands_at) in
-          absurd (known.clicked-w.ensures.topmost v w known.in-Some.is under there)
+          absurd (known.clicked-top.ensures.topmost v w known.in-Some.is under there)
         | inr over ↦
           let which : (w < v) ⊎ (v ≡ w) = omega in
           elim which [
             | inl higher ↦
               let there : At old.layers v known.args.x known.args.y =
-                grind (known.deref.ensures.value, known.clicked-w.ensures.there v known.in-Some.is) in
+                grind (known.deref.ensures.value, known.clicked-top.ensures.there v known.in-Some.is) in
               absurd (above v higher there)
             | inr same ↦ same
           ]
@@ -716,31 +765,50 @@ impl-App-click-returns-clause-does known =
         absurd (top j above_i seen at_new)
     ])
 
-pub impl-App-click-returns-else-clicked-clause-does {𝓁} : impl-App-click-returns-else-clicked-clause-does-goal {𝓁}
+pub impl-App-click-returns-else-top-clause-does {𝓁} : impl-App-click-returns-else-top-clause-does-goal {𝓁}
 unfolding Clicked At Modal
-impl-App-click-returns-else-clicked-clause-does known =
+impl-App-click-returns-else-top-clause-does known =
   ( (λ w i target_is. absurd (grind only (target_is)))
   , (λ _. known.end-self)
   , (λ w i win lands _ _ _ _.
       let (lands_at, _, beneath) = lands in
       let there : At known.deref.result.now w known.args.x known.args.y = grind (known.deref.ensures.value, lands_at) in
-      let (m, higher, modal) = known.clicked-w.ensures.none w known.in-None.is there in
+      let (m, higher, modal) = known.clicked-top.ensures.none w known.in-None.is there in
       let modal_old : Modal known.args.self.old.layers m = grind (known.deref.ensures.value, modal) in
       absurd (beneath m higher modal_old)) )
 
 pub impl-App-tab-returns-clause-nodes_kept {𝓁} : impl-App-tab-returns-clause-nodes_kept-goal {𝓁}
 impl-App-tab-returns-clause-nodes_kept known =
-  let old_at : get_elem? known.args.self.old.windows known.match-focus_window.w ≡
+  let old_at : get_elem? known.args.self.old.windows known.match-focus_window.value-field-0 ≡
       some known.element-value.value =
     grind (known.deref_mut.ensures.before, known.element-value.is) in
   let new_is : known.args.self.new.windows ≡
-      set known.args.self.old.windows known.match-focus_window.w known.borrow-tab.new =
+      set known.args.self.old.windows known.match-focus_window.value-field-0 known.borrow-tab.new =
     grind (known.end-self, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
   let same_nodes : known.borrow-tab.new.elements.nodes ≡ known.element-value.value.elements.nodes =
     grind (known.tab-answer.ensures.same_elements) in
   λ w win win' old_at_w new_at_w.
-    nodes_kept_set known.args.self.old.windows known.args.self.new.windows known.match-focus_window.w
+    nodes_kept_set known.args.self.old.windows known.args.self.new.windows known.match-focus_window.value-field-0
       known.element-value.value known.borrow-tab.new old_at new_is same_nodes w win win' old_at_w new_at_w
+
+-- One round for each window above the focus, and at most two for each element of the window that takes Tab.
+pub impl-App-tab-returns-clause-fast {𝓁} : impl-App-tab-returns-clause-fast-goal {𝓁}
+impl-App-tab-returns-clause-fast known =
+  let at_w : get_elem? known.args.self.old.windows known.match-focus_window.value-field-0 ≡
+      some known.element-value.value =
+    grind (known.deref_mut.ensures.before, known.element-value.is) in
+  let fits = within_largest known.args.self.old.windows known.match-focus_window.value-field-0
+    known.element-value.value at_w in
+  let last : known.match-focus.value.1 ≡ known.borrow-add.new = elim known.match-focus.branch [
+    | inl way ↦ ap (λ v. v.1) way.value-is
+    | inr way ↦ ap (λ v. v.1) way.value-is
+  ] in
+  elim known.match-focus_window.branch [
+    | inl way ↦ omega (last, known.add.ensures.value, known.tab-answer.ensures.fast, fits,
+        way.value-field-1-is, way.typed-w.ensures.fast, ap length way.deref.ensures.value)
+    | inr way ↦ omega (last, known.add.ensures.value, known.tab-answer.ensures.fast, fits, way.value-field-1-is,
+        way.none-in-None.ensures.value)
+  ]
 
 pub impl-App-tab-returns-clause-no_redraw {𝓁} : impl-App-tab-returns-clause-no_redraw-goal {𝓁}
 impl-App-tab-returns-clause-no_redraw known =
@@ -766,16 +834,16 @@ impl-App-tab-returns-clause-no_redraw known =
 pub impl-App-tab-returns-clause-does {𝓁} : impl-App-tab-returns-clause-does-goal {𝓁}
 unfolding Tabbed
 impl-App-tab-returns-clause-does known =
-  let old_at_selected : get_elem? known.args.self.old.windows known.match-focus_window.w ≡
+  let old_at_selected : get_elem? known.args.self.old.windows known.match-focus_window.value-field-0 ≡
       some known.element-value.value =
     grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let old_bound : known.match-focus_window.w < length known.args.self.old.windows =
+  let old_bound : known.match-focus_window.value-field-0 < length known.args.self.old.windows =
     at_bound _ _ old_at_selected in
-  let layers_bound : known.match-focus_window.w < length known.args.self.old.layers =
+  let layers_bound : known.match-focus_window.value-field-0 < length known.args.self.old.layers =
     grind (old_bound, known.ranges.self-invariant.same_length) in
   (λ w i target_is win old_at win' new_at. elim known.match-focus.branch [
     | inl way ↦
-      let same_w : w ≡ known.match-focus_window.w = grind only (way.value-is, target_is) in
+      let same_w : w ≡ known.match-focus_window.value-field-0 = grind only (way.value-is, target_is) in
       let same_i : i ≡ way.in-Some-focus.field-0 = grind only (way.value-is, target_is) in
       let focus_new : known.element-value-2.value.focus ≡ some way.in-Some-focus.field-0 =
         grind (known.focus.ensures.value, way.in-Some-focus.is) in
@@ -804,7 +872,7 @@ impl-App-tab-returns-clause-does known =
         grind (new_selected, new_at_borrow, focus_new, same_i) in
       (λ at focus_is. elim known.match-focus_window.branch [
         | inl way ↦
-          grind (same_w, way.w-is, way.in-Some.is, focus_is, way.deref.ensures.value,
+          grind (same_w, way.value-field-0-is, way.in-Some.is, focus_is, way.deref.ensures.value,
             way.typed-w.ensures.never_lower, way.typed-w.ensures.not_beneath, way.typed-w.ensures.moved)
         | inr way ↦ absurd (grind only (way.in-None.is, focus_is))
       ], grind (active_win, seen_new, on_new, node_new, at_node_new, visible_new, around_new,
@@ -842,19 +910,19 @@ impl-App-press-returns-clause-does known =
           let same_i : i ≡ way.in-Some-focus.field-0 = grind only (way.value-is, target_is) in
           (λ at focus_is.
             grind (same_w, known.in-Some.is, focus_is,
-              known.typed_window-w.ensures.from_focus at known.in-Some.field-0 focus_is known.in-Some.is,
-              known.typed_window-w.ensures.moved at known.in-Some.field-0 focus_is known.in-Some.is),
+              known.typed_window-typed.ensures.from_focus at known.in-Some.field-0 focus_is known.in-Some.is,
+              known.typed_window-typed.ensures.moved at known.in-Some.field-0 focus_is known.in-Some.is),
            λ win old_at.
             grind (same_w, same_i, known.deref.ensures.value, known.element-value.is, old_at,
               known.focus.ensures.value, way.in-Some-focus.is))),
         (λ no_focus.
-          let none_result = known.typed_window-w.ensures.none_focus no_focus in
+          let none_result = known.typed_window-typed.ensures.none_focus no_focus in
           absurd (grind only (none_result, known.in-Some.is, way.value-is))),
         (λ w i focus_is no_modal win old_at focus_i.
           let (actual_le, _) =
-            known.typed_window-w.ensures.from_focus w known.in-Some.field-0 focus_is known.in-Some.is in
+            known.typed_window-typed.ensures.from_focus w known.in-Some.field-0 focus_is known.in-Some.is in
           let actual_modal =
-            known.typed_window-w.ensures.moved w known.in-Some.field-0 focus_is known.in-Some.is in
+            known.typed_window-typed.ensures.moved w known.in-Some.field-0 focus_is known.in-Some.is in
           let cases : (w < known.in-Some.field-0) ⊎ (w ≡ known.in-Some.field-0) = omega in
           elim cases [
             | inl lt ↦ absurd (no_modal known.in-Some.field-0 lt (actual_modal lt))
@@ -868,9 +936,9 @@ impl-App-press-returns-clause-does known =
         (λ no_focus. grind (way.value-is)),
         (λ w i focus_is no_modal win old_at focus_i.
           let (actual_le, _) =
-            known.typed_window-w.ensures.from_focus w known.in-Some.field-0 focus_is known.in-Some.is in
+            known.typed_window-typed.ensures.from_focus w known.in-Some.field-0 focus_is known.in-Some.is in
           let actual_modal =
-            known.typed_window-w.ensures.moved w known.in-Some.field-0 focus_is known.in-Some.is in
+            known.typed_window-typed.ensures.moved w known.in-Some.field-0 focus_is known.in-Some.is in
           let cases : (w < known.in-Some.field-0) ⊎ (w ≡ known.in-Some.field-0) = omega in
           elim cases [
             | inl lt ↦ absurd (no_modal known.in-Some.field-0 lt (actual_modal lt))

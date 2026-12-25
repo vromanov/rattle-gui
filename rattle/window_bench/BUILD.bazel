@@ -5,5 +5,10 @@ rattle_binary(
     proved = False,
     o3 = True,
     whole_program = True,
-    deps = ["//crates/scene", "//crates/window", "@rattle//library/std"],
+    deps = [
+        "//crates/scene",
+        "//crates/steps",
+        "//crates/window",
+        "@rattle//library/std",
+    ],
 )

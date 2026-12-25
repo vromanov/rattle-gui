@@ -1,0 +1,144 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ranges ⦃this_target : ThisTarget⦄ where
+
+-- The child ranges of a well formed tree hold every node but the root, each once.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, take_next
+from Rattle.flow.specs use HasParent, UniqueParents, WellFormed, sum_children
+from Rattle.flow.types use Node
+from native.List use get_elem?, length, set, take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The node at `i` claims the node `k`.
+abbrev pub Owns : List Node → ℕ → ℕ → Type 0
+Owns xs i k = (node : Node) × (get_elem? xs i ≡ some node) × (node.first_child ≤ k)
+  × (k < node.first_child + node.child_count)
+
+sum_snoc : (xs : List Node) (node : Node) → sum_children (xs ++ [ node ]) ≡ sum_children xs + node.child_count
+sum_snoc [] _ = grind
+sum_snoc (x ∷ xs) node = grind (sum_snoc xs node)
+
+pub sum_children_take_next : (xs : List Node) (i : ℕ) (node : Node) →
+  get_elem? xs i ≡ some node → sum_children (take (i + 1) xs) ≡ sum_children (take i xs) + node.child_count
+sum_children_take_next xs i node found = ap sum_children (take_next xs i found) ∙ sum_snoc (take i xs) node
+
+pub sum_children_all : (xs : List Node) → sum_children (take (length xs) xs) ≡ sum_children xs
+sum_children_all xs = ap sum_children (take_of_length-le xs (grind))
+
+claims : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
+claims zero = inl refl
+claims (suc _) = inr (omega)
+
+none_owned : (xs : List Node) → ((i k : ℕ) → Owns xs i k → ⊥) → sum_children xs ≡ 0
+none_owned [] _ = refl
+none_owned (x ∷ rest) free =
+  let empty : x.child_count ≡ 0 = elim (claims x.child_count) [
+    | inl none ↦ none
+    | inr some_one ↦ absurd (free 0 x.first_child (x, grind, omega, omega some_one))
+  ] in
+  let tail : sum_children rest ≡ 0 =
+    none_owned rest (λ i k (node, at_i, low, high). free (suc i) k (node, grind (at_i), low, high)) in
+  grind (empty, tail)
+
+sum_set : (xs : List Node) (i : ℕ) (old new : Node) → get_elem? xs i ≡ some old →
+  sum_children (set xs i new) + old.child_count ≡ sum_children xs + new.child_count
+sum_set [] _ _ _ found = absurd (grind only (found))
+sum_set (x ∷ rest) zero old new found =
+  let same : x ≡ old = grind only (found) in
+  grind (same)
+sum_set (x ∷ rest) (suc i) old new found =
+  grind (sum_set rest i old new (grind only (found)))
+
+same_or_not : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same_or_not zero zero = inl refl
+same_or_not zero (suc _) = inr (λ is. absurd (omega is))
+same_or_not (suc _) zero = inr (λ is. absurd (omega is))
+same_or_not (suc a) (suc b) = elim (same_or_not a b) [
+  | inl same ↦ inl (ap suc same)
+  | inr differ ↦ inr (λ is. differ (omega is))
+]
+
+below_or : (k t : ℕ) → k ≢ t → k < suc t → k < t
+below_or k t differ bound =
+  let cases : (k < t) ⊎ ((k ≡ t) ⊎ (t < k)) = omega in
+  elim cases [
+    | inl below ↦ below
+    | inr (inl same) ↦ absurd (differ same)
+    | inr (inr above) ↦ absurd (omega (above, bound))
+  ]
+
+-- Each node from 1 to before `n` is claimed, by one node only, and nothing else is claimed.
+partitioned : (n : ℕ) (xs : List Node) →
+  ((i k : ℕ) → Owns xs i k → (1 ≤ k) × (k < n)) →
+  ((k i j : ℕ) → Owns xs i k → Owns xs j k → i ≡ j) →
+  ((k : ℕ) → 1 ≤ k → k < n → (i : ℕ) × Owns xs i k) →
+  sum_children xs ≡ n - 1
+partitioned zero xs inside _ _ =
+  none_owned xs (λ i k owns. absurd (omega ((inside i k owns).0, (inside i k owns).1))) ∙ omega
+partitioned (suc zero) xs inside _ _ =
+  none_owned xs (λ i k owns. absurd (omega ((inside i k owns).0, (inside i k owns).1))) ∙ omega
+partitioned (suc (suc m)) xs inside once cover =
+  let t = suc m in
+  let (i, (x, at_i, low, high)) = cover t (omega) (omega) in
+  let last = x.first_child + x.child_count - 1 in
+  let ends : x.first_child + x.child_count ≡ suc (suc m) =
+    omega ((inside i last (x, at_i, omega high, omega high)).1, high) in
+  let less : Node = record x { child_count = x.child_count - 1 } in
+  let shorter = set xs i less in
+  let bound : i < length xs = at_bound xs i at_i in
+  let back : (j k : ℕ) → Owns shorter j k → Owns xs j k × (k < t) = λ j k (node, at_j, from, to).
+    elim (same_or_not j i) [
+      | inl here ↦
+        let is : node ≡ less =
+          grind only (at_j, at_set_same xs i less bound, here) in
+        let from_x : x.first_child ≤ k = omega (from, ap (λ n. n.first_child) is) in
+        let to_x : k < x.first_child + x.child_count - 1 =
+          omega (to, ap (λ n. n.first_child) is, ap (λ n. n.child_count) is) in
+        ( (x, ap (get_elem? xs) here ∙ at_i, from_x, omega to_x)
+        , omega (to_x, ends)
+        )
+      | inr away ↦
+        let at_old : get_elem? xs j ≡ some node = sym (at_set_other xs i j less away) ∙ at_j in
+        let owns : Owns xs j k = (node, at_old, from, to) in
+        let below : k < t = elim (same_or_not k t) [
+          | inl last_one ↦
+            let is_i : j ≡ i = once t j i (subst (Owns xs j) last_one owns) (x, at_i, low, high) in
+            absurd (away is_i)
+          | inr other ↦ omega ((inside j k owns).1, below_or k t other (inside j k owns).1)
+        ] in
+        (owns, below)
+    ] in
+  let rest : sum_children shorter ≡ suc m - 1 = partitioned (suc m) shorter
+    (λ j k owns. ((inside j k (back j k owns).0).0, (back j k owns).1))
+    (λ k j l one other. once k j l (back j k one).0 (back l k other).0)
+    (λ k first below.
+      let (j, (node, at_j, from, to)) = cover k first (omega below) in
+      elim (same_or_not j i) [
+        | inl here ↦
+          let is : node ≡ x = grind only (at_j, at_i, here) in
+          (i, (less, at_set_same xs i less bound, omega (from, ap (λ n. n.first_child) is),
+            omega (below, ends, low)))
+        | inr away ↦ (j, (node, at_set_other xs i j less away ∙ at_j, from, to))
+      ]) in
+  omega (sum_set xs i x less at_i, rest, low, high)
+
+pub children_of_tree : (nodes : List Node) → WellFormed nodes → sum_children nodes ≡ length nodes - 1
+unfolding WellFormed HasParent UniqueParents
+children_of_tree nodes formed =
+  partitioned (length nodes) nodes
+    (λ i k (node, at_i, from, to).
+      let below : k < length nodes = omega ((formed.0 i node at_i).0, to) in
+      let (child, at_k) = has_some nodes k below in
+      (omega ((formed.0 i node at_i).1 k child from to at_k), below))
+    (λ k i j (first, at_i, from_i, to_i) (second, at_j, from_j, to_j).
+      let below : k < length nodes = omega ((formed.0 i first at_i).0, to_i) in
+      let (child, at_k) = has_some nodes k below in
+      formed.2 k i j child first second at_k at_i at_j from_i to_i from_j to_j)
+    (λ k first below.
+      let (child, at_k) = has_some nodes k below in
+      let (i, parent, at_i, from, to) = formed.1 k child (omega first) at_k in
+      (i, (parent, at_i, from, to)))

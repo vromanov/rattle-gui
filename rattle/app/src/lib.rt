@@ -8,6 +8,7 @@
 use field::Field;
 use layers::Layer;
 use scene::Node;
+use steps::Steps;
 use text::Ends;
 use window::Window;
 
@@ -137,14 +138,18 @@ impl App {
     /// The edge measures them. They matter only for a click on a field: a field whose ends are missing, or are not one for
     /// each of its characters, keeps its caret.
     /// Memory: that of the function the event dispatches to.
-    pub fn update(&mut self, event: Event, ends: &[Ends]) -> Answer
+    pub fn update(&mut self, event: Event, ends: &[Ends]) -> (Answer, Steps)
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures nodes_kept {
             (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
             → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
         }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Does event self.old self.new ends.now result }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Does event self.old self.new ends.now result.0 }
+        ensures fast {
+            result.1 ≤ length self.old.layers
+                + max (2 * specs.Largest self.old.windows) (specs.Largest self.old.windows + specs.LongestEnds ends.now)
+        }
     {
         match event {
             Event::Click { x, y } => self.click(x, y, ends),
@@ -157,20 +162,23 @@ impl App {
 
     /// A click goes to the topmost window at the point, and in it to the element on top there.
     /// If that element holds a field, the caret goes where the click falls.
-    fn click(&mut self, x: i32, y: i32, ends: &[Ends]) -> Answer
+    fn click(&mut self, x: i32, y: i32, ends: &[Ends]) -> (Answer, Steps)
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures nodes_kept {
             (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
             → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
         }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Clicked self.old self.new x y ends.now result }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Clicked self.old self.new x y ends.now result.0 }
+        ensures fast { result.1 ≤ length self.old.layers + specs.Largest self.old.windows + specs.LongestEnds ends.now }
         spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
     {
-        let Some(w) = layers::clicked(&self.layers, x, y) else {
-            return Answer { target: None, redraw: false };
+        let (top, mut steps) = layers::clicked(&self.layers, x, y);
+        let Some(w) = top else {
+            return (Answer { target: None, redraw: false }, steps);
         };
-        let answer = self.windows[w].click(x, y);
+        let (answer, more) = self.windows[w].click(x, y);
+        steps.add(more);
         let mut redraw = answer.redraw;
         let mut target = None;
         if let Some(i) = answer.pressed {
@@ -185,7 +193,7 @@ impl App {
                 if let Some(field) = &mut self.fields[id] {
                     let before = field.caret();
                     if x >= node.area.left && id < ends.len() && ends[id].len() == field.len() {
-                        field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]);
+                        steps.add(field.place(((x as i64) - (node.area.left as i64)) as u32, &ends[id]));
                     }
                     if field.caret() != before {
                         redraw = true;
@@ -193,129 +201,139 @@ impl App {
                 }
             }
         }
-        Answer { target, redraw }
+        (Answer { target, redraw }, steps)
     }
 
     /// The window that keys go to: the one with the focus, or the topmost modal one above it.
-    fn typed_window(&self) -> Option<usize>
-        ensures within { (w : ℕ) → result ≡ Some w → w < length self.now.layers }
+    fn typed_window(&self) -> (Option<usize>, Steps)
+        ensures within { (w : ℕ) → result.0 ≡ Some w → w < length self.now.layers }
         ensures from_focus {
-            (at w : ℕ) → self.now.focus_window ≡ Some at → result ≡ Some w
+            (at w : ℕ) → self.now.focus_window ≡ Some at → result.0 ≡ Some w
             → (at ≤ w) × ((j : ℕ) → w < j → Modal self.now.layers j → ⊥)
         }
         ensures moved {
-            (at w : ℕ) → self.now.focus_window ≡ Some at → result ≡ Some w → at < w → Modal self.now.layers w
+            (at w : ℕ) → self.now.focus_window ≡ Some at → result.0 ≡ Some w → at < w → Modal self.now.layers w
         }
-        ensures none { result ≡ None → self.now.focus_window ≡ None }
-        ensures none_focus { self.now.focus_window ≡ None → result ≡ None }
+        ensures none { result.0 ≡ None → self.now.focus_window ≡ None }
+        ensures none_focus { self.now.focus_window ≡ None → result.0 ≡ None }
+        ensures fast { result.1 ≤ length self.now.layers - 1 }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
         let Some(w) = self.focus_window else {
-            return None;
+            return (None, Steps::none());
         };
-        Some(layers::typed(&self.layers, w))
+        let (to, steps) = layers::typed(&self.layers, w);
+        (Some(to), steps)
     }
 
     /// A character goes to the field that has the focus, if the window that gets keys has one there.
     /// Memory: room for one more character. The library's `Vec::insert` promises no bound on it.
-    fn key(&mut self, character: u32) -> Answer
+    fn key(&mut self, character: u32) -> (Answer, Steps)
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures same_windows { self.new.windows ≡ self.old.windows }
         ensures same_focus_window { self.new.focus_window ≡ self.old.focus_window }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Keyed self.old self.new character result }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Keyed self.old self.new character result.0 }
+        ensures fast { result.1 ≤ length self.old.layers - 1 }
     {
-        let Some(w) = self.typed_window() else {
-            return Answer { target: None, redraw: false };
+        let (typed, steps) = self.typed_window();
+        let Some(w) = typed else {
+            return (Answer { target: None, redraw: false }, steps);
         };
         let Some(i) = self.windows[w].focus() else {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         };
         let node = self.windows[w].node(i);
         let id = node.id as usize;
         if id >= self.fields.len() {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         }
         if let Some(field) = &mut self.fields[id] {
             let changed = field.insert(character).is_ok();
-            Answer { target: Some((w, i)), redraw: changed }
+            (Answer { target: Some((w, i)), redraw: changed }, steps)
         } else {
-            Answer { target: None, redraw: false }
+            (Answer { target: None, redraw: false }, steps)
         }
     }
 
     /// Backspace takes the character before the caret out of the field that has the focus.
     /// Memory: this function asks for none. The library's `Vec::remove` promises nothing about it.
-    fn backspace(&mut self) -> Answer
+    fn backspace(&mut self) -> (Answer, Steps)
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures same_windows { self.new.windows ≡ self.old.windows }
         ensures same_focus_window { self.new.focus_window ≡ self.old.focus_window }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Erased self.old self.new result }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Erased self.old self.new result.0 }
+        ensures fast { result.1 ≤ length self.old.layers - 1 }
     {
-        let Some(w) = self.typed_window() else {
-            return Answer { target: None, redraw: false };
+        let (typed, steps) = self.typed_window();
+        let Some(w) = typed else {
+            return (Answer { target: None, redraw: false }, steps);
         };
         let Some(i) = self.windows[w].focus() else {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         };
         let node = self.windows[w].node(i);
         let id = node.id as usize;
         if id >= self.fields.len() {
-            return Answer { target: None, redraw: false };
+            return (Answer { target: None, redraw: false }, steps);
         }
         if let Some(field) = &mut self.fields[id] {
             let changed = field.erase().is_some();
-            Answer { target: Some((w, i)), redraw: changed }
+            (Answer { target: Some((w, i)), redraw: changed }, steps)
         } else {
-            Answer { target: None, redraw: false }
+            (Answer { target: None, redraw: false }, steps)
         }
     }
 
     /// Tab moves the focus on in the window that gets keys, or in the topmost one when nothing has the focus yet.
-    fn tab(&mut self) -> Answer
+    fn tab(&mut self) -> (Answer, Steps)
         ensures same_layers { self.new.layers ≡ self.old.layers }
         ensures nodes_kept {
             (w : ℕ) (win win' : Win) → item_at self.old.windows w ≡ Some win
             → item_at self.new.windows w ≡ Some win' → win'.elements.nodes ≡ win.elements.nodes
         }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures does { specs.Tabbed self.old self.new result }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures does { specs.Tabbed self.old self.new result.0 }
+        ensures fast { result.1 ≤ length self.old.layers - 1 + 2 * specs.Largest self.old.windows }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
-        let w = match self.focus_window {
+        let (w, mut steps) = match self.focus_window {
             Some(w) => layers::typed(&self.layers, w),
             None => {
                 if self.layers.is_empty() {
-                    return Answer { target: None, redraw: false };
+                    return (Answer { target: None, redraw: false }, Steps::none());
                 }
-                self.layers.len() - 1
+                (self.layers.len() - 1, Steps::none())
             }
         };
-        let answer = self.windows[w].tab();
+        let (answer, more) = self.windows[w].tab();
+        steps.add(more);
         let mut redraw = answer.redraw;
         if self.focus_window != Some(w) {
             self.focus_window = Some(w);
             redraw = true;
         }
         match self.windows[w].focus() {
-            Some(i) => Answer { target: Some((w, i)), redraw },
-            None => Answer { target: None, redraw },
+            Some(i) => (Answer { target: Some((w, i)), redraw }, steps),
+            None => (Answer { target: None, redraw }, steps),
         }
     }
 
     /// Press reports the element that has the focus in the window that has it, and changes nothing.
-    fn press(&mut self) -> Answer
+    fn press(&mut self) -> (Answer, Steps)
         ensures { self.new ≡ self.old }
-        ensures does { specs.Pressed self.old self.new result }
+        ensures does { specs.Pressed self.old self.new result.0 }
+        ensures fast { result.1 ≤ length self.old.layers - 1 }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
-        let Some(w) = self.typed_window() else {
-            return Answer { target: None, redraw: false };
+        let (typed, steps) = self.typed_window();
+        let Some(w) = typed else {
+            return (Answer { target: None, redraw: false }, steps);
         };
         match self.windows[w].focus() {
-            Some(i) => Answer { target: Some((w, i)), redraw: false },
-            None => Answer { target: None, redraw: false },
+            Some(i) => (Answer { target: Some((w, i)), redraw: false }, steps),
+            None => (Answer { target: None, redraw: false }, steps),
         }
     }
 

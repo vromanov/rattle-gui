@@ -29,13 +29,17 @@ fn main() -> u8 {
         let mut sum = 0usize;
         for round in 0..rounds {
             let start = Instant::now();
-            let answer = window.update(black_box(Event::Tab));
+            let (answer, steps) = window.update(black_box(Event::Tab));
+            steps.forget();
             let tab = start.elapsed().as_nanos();
             let start = Instant::now();
-            let click = window.update(black_box(Event::Click { x: (round * 37 % 1000) as i32, y: (round * 11 % 1000) as i32 }));
+            let (click, steps) =
+                window.update(black_box(Event::Click { x: (round * 37 % 1000) as i32, y: (round * 11 % 1000) as i32 }));
+            steps.forget();
             let clicked = start.elapsed().as_nanos();
             let start = Instant::now();
-            let drawn = window.draw(&mut out);
+            let (drawn, steps) = window.draw(&mut out);
+            steps.forget();
             let draw = start.elapsed().as_nanos();
             sum += black_box(drawn) + answer.redraw as usize + click.redraw as usize;
             for (at, time) in [tab, clicked, draw].into_iter().enumerate() {

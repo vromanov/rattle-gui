@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, max, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, positive_part
 from Rattle.app.types use Answer, App, Backspace, Click, Event, Key, Press, Tab
 from Rattle.field.types use Field
@@ -11,7 +11,7 @@ from Rattle.scene.types use Node
 from Rattle.window.types use Window
 from native.List use drop, get_elem? as item_at, length, take
 from std.Bool use false, true
-from std.List use List, ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -21,6 +21,16 @@ abbrev pub NodesOf : Window → List Node
 NodesOf win = win.elements.nodes
 abbrev pub FocusOf : Window → Option ℕ
 FocusOf win = win.focus
+
+-- How many elements the window with the most of them has.
+abbrev pub Largest : List Window → ℕ
+Largest [] = 0
+Largest (win ∷ rest) = max (length (NodesOf win)) (Largest rest)
+
+-- How many letters the longest of the measured texts has.
+abbrev pub LongestEnds : List Ends → ℕ
+LongestEnds [] = 0
+LongestEnds (ends ∷ rest) = max (length ends.at) (LongestEnds rest)
 
 -- The window that gets keys: the focused one, or the topmost modal one above it.
 abbrev pub TypedWindow : List Layer → ℕ → ℕ → Type 0

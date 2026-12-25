@@ -14,7 +14,8 @@ impl-Scene-first_active = record {
     let nodes = now.self.now.nodes in
     (now.i ≤ length nodes)
     × Remembers nodes now.i now.pass.is_hidden now.pass.hidden
-    × ((j : ℕ) → now.start ≤ j → j < now.i → Active nodes j → ⊥);
+    × ((j : ℕ) → now.start ≤ j → j < now.i → Active nodes j → ⊥)
+    × (now.steps ≡ now.i);
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }
 
@@ -25,7 +26,8 @@ impl-Scene-top_at = record {
     let nodes = now.self.now.nodes in
     (now.i ≤ length nodes)
     × Remembers nodes now.i now.pass.is_hidden now.pass.hidden
-    × TopSoFar nodes now.x now.y now.i now.top;
+    × TopSoFar nodes now.x now.y now.i now.top
+    × (now.steps ≡ now.i);
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }
 
@@ -39,6 +41,7 @@ impl-Scene-draw = record {
     × DrawnSoFar nodes now.focus now.i now.count now.out.old
     × (now.count ≤ now.i)
     × (length now.out.old ≡ length now.args.out.old)
-    × ((k : ℕ) → now.count ≤ k → get_elem? now.out.old k ≡ get_elem? now.args.out.old k);
+    × ((k : ℕ) → now.count ≤ k → get_elem? now.out.old k ≡ get_elem? now.args.out.old k)
+    × (now.steps ≡ now.i);
   loop-i-measure = λ now. length now.self.nodes - now.i;
 }

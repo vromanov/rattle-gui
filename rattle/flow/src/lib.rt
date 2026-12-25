@@ -5,6 +5,7 @@
 //! Nodes stand before their children. The first node is the root.
 
 use layout::{share, Rect};
+use steps::Steps;
 
 ghost { from native.List use get_elem? as item_at };
 ghost { from Rattle.layout.types use Rect as LayoutRect };
@@ -153,25 +154,27 @@ fn place_at(direction: Direction, inner: Rect, offset: u64, size: u64) -> Rect
 }
 
 /// Lays out the direct children of one group. The caller keeps the places after them.
-/// Steps: two passes over the children.
 /// Memory: none.
-fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Placement])
+fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Placement]) -> Steps
     requires {
         length children.now < 2 ^ 31 × length children.now ≤ length out.old
         × specs.Fits inner
     }
     ensures { specs.ChildrenLayout parent children.now inner out.new }
     ensures rest { specs.Kept (length children.now) out.old out.new }
+    ensures fast { result ≡ 2 * length children.now }
     spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     if children.len() == 0 {
-        return;
+        return steps;
     }
     let direction = parent.direction;
     let mut total_min: u64 = 0;
     let mut total_weight: u64 = 0;
     let mut i = 0;
     while i < children.len() {
+        steps.one();
         let child = children[i];
         total_min += min_main(direction, &child) as u64;
         total_weight += child.weight as u64;
@@ -185,6 +188,7 @@ fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Place
     let mut remaining_weight = total_weight;
     i = 0;
     while i < children.len() {
+        steps.one();
         let child = children[i];
         let minimum = min_main(direction, &child);
         let allocation = if total_min <= usable as u64 {
@@ -201,12 +205,12 @@ fn place_children(children: &[Node], parent: Node, inner: Rect, out: &mut [Place
         remaining_weight = remaining_weight.saturating_sub(child.weight as u64);
         i += 1;
     }
+    steps
 }
 
 /// Marks the overflow sign of every node and keeps every rectangle.
-/// Steps: one pass over the nodes.
 /// Memory: none.
-fn mark_overflows(nodes: &[Node], outer: Rect, out: &mut [Placement])
+fn mark_overflows(nodes: &[Node], outer: Rect, out: &mut [Placement]) -> Steps
     requires {
         length nodes.now < 2 ^ 31 × length nodes.now ≤ length out.old
         × specs.RootPlaced nodes.now outer out.old × specs.TreeGroups nodes.now out.old
@@ -215,43 +219,50 @@ fn mark_overflows(nodes: &[Node], outer: Rect, out: &mut [Placement])
     ensures { specs.RootPlaced nodes.now outer out.new }
     ensures { specs.TreeGroups nodes.now out.new }
     ensures rest { specs.Kept (length nodes.now) out.old out.new }
+    ensures fast { result ≡ length nodes.now }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     let mut i = 0;
     for &node in nodes {
+        steps.one();
         let placed = out[i];
         out[i] = with_overflow(&node, placed);
         i += 1;
     }
+    steps
 }
 
 /// Lays out a flat tree without recursion. The root is node zero.
-/// Steps: a fixed number of passes over the nodes.
 /// Memory: none.
-pub fn arrange_into(nodes: &[Node], outer: Rect, out: &mut [Placement])
+pub fn arrange_into(nodes: &[Node], outer: Rect, out: &mut [Placement]) -> Steps
     requires {
         length nodes.now < 2 ^ 31 × length nodes.now ≤ length out.old
         × specs.Fits outer × specs.WellFormed nodes.now
     }
     ensures { specs.TreeLayout nodes.now outer out.new }
     ensures rest { specs.Kept (length nodes.now) out.old out.new }
+    ensures fast { result ≡ 5 * length nodes.now - 3 }
     spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
+    let mut steps = Steps::none();
     if nodes.len() == 0 {
-        return;
+        return steps;
     }
     let root = nodes[0];
     out[0] = Placement { rect: outer, overflow: overflow_for(&root, outer) };
     let mut i = 0;
     for &parent in nodes {
+        steps.one();
         if parent.child_count != 0 {
             let first = parent.first_child;
             let end = first + parent.child_count;
             let parent_rect = out[i].rect;
             let inner_rect = inner(&parent, parent_rect);
-            place_children(&nodes[first..end], parent, inner_rect, &mut out[first..end]);
+            steps.add(place_children(&nodes[first..end], parent, inner_rect, &mut out[first..end]));
             let mut j = first;
             for &child in &nodes[first..end] {
+                steps.one();
                 let placed = out[j];
                 out[j] = with_overflow(&child, placed);
                 j += 1;
@@ -259,5 +270,6 @@ pub fn arrange_into(nodes: &[Node], outer: Rect, out: &mut [Placement])
         }
         i += 1;
     }
-    mark_overflows(nodes, outer, out);
+    steps.add(mark_overflows(nodes, outer, out));
+    steps
 }

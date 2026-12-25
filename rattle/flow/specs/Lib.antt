@@ -47,6 +47,11 @@ abbrev pub sum_weight : List Node → ℕ
 sum_weight [] = 0
 sum_weight (node ∷ rest) = node.weight + sum_weight rest
 
+-- How many children the nodes claim, all together.
+abbrev pub sum_children : List Node → ℕ
+sum_children [] = 0
+sum_children (node ∷ rest) = node.child_count + sum_children rest
+
 abbrev pub gaps : ℕ → ℕ → ℕ
 gaps gap count = gap * (count - 1)
 

@@ -17,14 +17,16 @@ clicked-loop-i-init known = (
     omega known.len-i.ensures.value,
     (λ j after (_, at_j, _, _, _, _).
       absurd (omega (at_bound known.args.layers.now j at_j, known.len-i.ensures.value, after))),
-    (λ j after (_, at_j, _). absurd (omega (at_bound known.args.layers.now j at_j, known.len-i.ensures.value, after)))
+    (λ j after (_, at_j, _). absurd (omega (at_bound known.args.layers.now j at_j, known.len-i.ensures.value, after))),
+    omega (known.none-steps.ensures.value, known.len-i.ensures.value)
   )
 
 pub typed-loop-i-init {𝓁} : typed-loop-i-init-goal {𝓁}
 typed-loop-i-init known = (
     omega,
     omega,
-    (λ j after (_, at_j, _). absurd (omega (at_bound known.args.layers.now j at_j, known.len.ensures.value, known.i.is, after)))
+    (λ j after (_, at_j, _). absurd (omega (at_bound known.args.layers.now j at_j, known.len.ensures.value, known.i.is, after))),
+    omega (known.none-steps.ensures.value, known.i.is, known.len.ensures.value, known.requires)
   )
 
 -- The modal window isn't at the point, and no window above it is, so one that is at the point is beneath it.

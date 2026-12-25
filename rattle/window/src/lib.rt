@@ -4,6 +4,7 @@
 //! A whole window: what it shows, where the focus is, and what an event does. The renderer and Windows stay outside.
 
 use scene::{Command, Node, Scene};
+use steps::Steps;
 
 ghost { from Rattle.scene.specs use Active, Draws, IsAt, Seen };
 ghost { from Rattle.scene.types use Command as Drawn, Node as Item };
@@ -49,19 +50,25 @@ fn is_same(one: Option<usize>, other: Option<usize>) -> bool
 }
 
 /// Where the focus goes after the elements changed: it stays if it can, and otherwise it goes on to the next active one.
-fn keep_focus(elements: &Scene, focus: Option<usize>) -> Option<usize>
-    ensures active { (i : ℕ) → result ≡ Some i → Active elements.now.nodes i }
-    ensures stays { (i : ℕ) → focus ≡ Some i → Active elements.now.nodes i → result ≡ Some i }
-    ensures lost { (i j : ℕ) → result ≡ None → focus ≡ Some i → Active elements.now.nodes j → ⊥ }
-    ensures not_given { focus ≡ None → result ≡ None }
+fn keep_focus(elements: &Scene, focus: Option<usize>) -> (Option<usize>, Steps)
+    ensures active { (i : ℕ) → result.0 ≡ Some i → Active elements.now.nodes i }
+    ensures stays { (i : ℕ) → focus ≡ Some i → Active elements.now.nodes i → result.0 ≡ Some i }
+    ensures lost { (i j : ℕ) → result.0 ≡ None → focus ≡ Some i → Active elements.now.nodes j → ⊥ }
+    ensures not_given { focus ≡ None → result.0 ≡ None }
+    ensures fast { result.1 ≤ 2 * length elements.now.nodes }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
     let Some(at) = focus else {
-        return None;
+        return (None, Steps::none());
     };
-    match elements.first_active(at) {
-        Some(i) => Some(i),
-        None => elements.first_active(0),
+    let (later, mut steps) = elements.first_active(at);
+    match later {
+        Some(i) => (Some(i), steps),
+        None => {
+            let (from_start, more) = elements.first_active(0);
+            steps.add(more);
+            (from_start, steps)
+        }
     }
 }
 
@@ -75,54 +82,57 @@ impl Window {
     }
 
     /// Does what the event asks for.
-    pub fn update(&mut self, event: Event) -> Answer
-        ensures does { specs.Does event self.old self.new result.pressed }
-        ensures only_active { (i : ℕ) → result.pressed ≡ Some i → Active self.new.elements.nodes i }
+    pub fn update(&mut self, event: Event) -> (Answer, Steps)
+        ensures does { specs.Does event self.old self.new result.0.pressed }
+        ensures only_active { (i : ℕ) → result.0.pressed ≡ Some i → Active self.new.elements.nodes i }
         ensures same_elements { self.new.elements ≡ self.old.elements }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result.0.redraw ≡ true → self.new ≡ self.old → ⊥ }
+        ensures fast { result.1 ≤ 2 * length self.old.elements.nodes }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         match event {
             Event::Click { x, y } => self.click(x, y),
             Event::Tab => self.tab(),
-            Event::Press => Answer { pressed: self.focus, redraw: false },
+            Event::Press => (Answer { pressed: self.focus, redraw: false }, Steps::none()),
         }
     }
 
     /// Presses the element that one sees at the point and gives it the focus. A disabled one takes the click and does nothing.
-    pub fn click(&mut self, x: i32, y: i32) -> Answer
-        ensures only_active { (i : ℕ) → result.pressed ≡ Some i → Active self.old.elements.nodes i }
-        ensures only_there { (i : ℕ) → result.pressed ≡ Some i → IsAt self.old.elements.nodes i x y }
+    pub fn click(&mut self, x: i32, y: i32) -> (Answer, Steps)
+        ensures only_active { (i : ℕ) → result.0.pressed ≡ Some i → Active self.old.elements.nodes i }
+        ensures only_there { (i : ℕ) → result.0.pressed ≡ Some i → IsAt self.old.elements.nodes i x y }
         ensures only_topmost {
-            (i j : ℕ) → result.pressed ≡ Some i → i < j → Seen self.old.elements.nodes j
+            (i j : ℕ) → result.0.pressed ≡ Some i → i < j → Seen self.old.elements.nodes j
             → IsAt self.old.elements.nodes j x y → ⊥
         }
         ensures not_lost {
-            (i : ℕ) → result.pressed ≡ None → Active self.old.elements.nodes i → IsAt self.old.elements.nodes i x y
+            (i : ℕ) → result.0.pressed ≡ None → Active self.old.elements.nodes i → IsAt self.old.elements.nodes i x y
             → (j : ℕ) × (i < j) × Seen self.old.elements.nodes j × IsAt self.old.elements.nodes j x y
         }
-        ensures gets_focus { (i : ℕ) → result.pressed ≡ Some i → self.new.focus ≡ Some i }
+        ensures gets_focus { (i : ℕ) → result.0.pressed ≡ Some i → self.new.focus ≡ Some i }
         ensures same_elements { self.new.elements ≡ self.old.elements }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures none_unchanged { result.pressed ≡ None → self.new ≡ self.old }
-        ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures none_unchanged { result.0.pressed ≡ None → self.new ≡ self.old }
+        ensures redraw_needed { result.0.redraw ≡ true → self.new ≡ self.old → ⊥ }
+        ensures fast { result.1 ≡ length self.old.elements.nodes }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
-        let Some(i) = self.elements.top_at(x, y) else {
-            return Answer { pressed: None, redraw: false };
+        let (top, steps) = self.elements.top_at(x, y);
+        let Some(i) = top else {
+            return (Answer { pressed: None, redraw: false }, steps);
         };
         if !self.elements.node(i).enabled {
-            return Answer { pressed: None, redraw: false };
+            return (Answer { pressed: None, redraw: false }, steps);
         }
         let redraw = !is_same(self.focus, Some(i));
         self.focus = Some(i);
-        Answer { pressed: Some(i), redraw }
+        (Answer { pressed: Some(i), redraw }, steps)
     }
 
     /// Moves the focus to the next active element, and after the last one to the first.
-    pub fn tab(&mut self) -> Answer
-        ensures nothing_pressed { result.pressed ≡ None }
+    pub fn tab(&mut self) -> (Answer, Steps)
+        ensures nothing_pressed { result.0.pressed ≡ None }
         ensures first {
             (i j : ℕ) → self.old.focus ≡ None → self.new.focus ≡ Some i → Active self.old.elements.nodes j → i ≤ j
         }
@@ -136,17 +146,18 @@ impl Window {
         }
         ensures none { (j : ℕ) → self.new.focus ≡ None → Active self.old.elements.nodes j → ⊥ }
         ensures same_elements { self.new.elements ≡ self.old.elements }
-        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
-        ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
+        ensures no_redraw { result.0.redraw ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result.0.redraw ≡ true → self.new ≡ self.old → ⊥ }
+        ensures fast { result.1 ≤ 2 * length self.old.elements.nodes }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
     {
-        let next = match self.focus {
+        let (next, steps) = match self.focus {
             Some(at) => self.elements.after(at),
             None => self.elements.first_active(0),
         };
         let redraw = !is_same(self.focus, next);
         self.focus = next;
-        Answer { pressed: None, redraw }
+        (Answer { pressed: None, redraw }, steps)
     }
 
     /// The element with the focus, or nothing.
@@ -176,7 +187,7 @@ impl Window {
 
     /// Shows or hides an element, and with it everything inside it. It says whether something changed.
     /// The focus stays where it is if it can, and otherwise it goes on to the next active element.
-    pub fn set_visible(&mut self, i: usize, visible: bool) -> bool
+    pub fn set_visible(&mut self, i: usize, visible: bool) -> (bool, Steps)
         requires { i < length self.old.elements.nodes }
         ensures done {
             (node : Item) → item_at self.old.elements.nodes i ≡ Some node
@@ -188,20 +199,22 @@ impl Window {
         ensures focus_lost {
             (at j : ℕ) → self.new.focus ≡ None → self.old.focus ≡ Some at → Active self.new.elements.nodes j → ⊥
         }
-        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures no_redraw { result.0 ≡ false → self.new ≡ self.old }
+        ensures fast { result.1 ≤ 2 * length self.old.elements.nodes }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         if self.elements.node(i).visible == visible {
-            return false;
+            return (false, Steps::none());
         }
         self.elements.set_visible(i, visible);
-        self.focus = keep_focus(&self.elements, self.focus);
-        true
+        let (focus, steps) = keep_focus(&self.elements, self.focus);
+        self.focus = focus;
+        (true, steps)
     }
 
     /// Lets an element be pressed, or not. It says whether something changed.
     /// The focus stays where it is if it can, and otherwise it goes on to the next active element.
-    pub fn set_enabled(&mut self, i: usize, enabled: bool) -> bool
+    pub fn set_enabled(&mut self, i: usize, enabled: bool) -> (bool, Steps)
         requires { i < length self.old.elements.nodes }
         ensures done {
             (node : Item) → item_at self.old.elements.nodes i ≡ Some node
@@ -213,34 +226,37 @@ impl Window {
         ensures focus_lost {
             (at j : ℕ) → self.new.focus ≡ None → self.old.focus ≡ Some at → Active self.new.elements.nodes j → ⊥
         }
-        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures no_redraw { result.0 ≡ false → self.new ≡ self.old }
+        ensures fast { result.1 ≤ 2 * length self.old.elements.nodes }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         if self.elements.node(i).enabled == enabled {
-            return false;
+            return (false, Steps::none());
         }
         self.elements.set_enabled(i, enabled);
-        self.focus = keep_focus(&self.elements, self.focus);
-        true
+        let (focus, steps) = keep_focus(&self.elements, self.focus);
+        self.focus = focus;
+        (true, steps)
     }
 
     /// Writes what is to be drawn into `out` and says how many commands that are.
-    pub fn draw(&self, out: &mut [Command]) -> usize
+    pub fn draw(&self, out: &mut [Command]) -> (usize, Steps)
         requires { length self.now.elements.nodes ≤ length out.old }
         ensures only_seen {
-            (k : ℕ) (it : Drawn) → k < result → item_at out.new k ≡ Some it
+            (k : ℕ) (it : Drawn) → k < result.0 → item_at out.new k ≡ Some it
             → Draws self.now.elements.nodes self.now.focus it
         }
         ensures none_missing {
             (j : ℕ) → Seen self.now.elements.nodes j
-            → (k : ℕ) × (it : Drawn) × (k < result) × (item_at out.new k ≡ Some it) × (it.index ≡ j)
+            → (k : ℕ) × (it : Drawn) × (k < result.0) × (item_at out.new k ≡ Some it) × (it.index ≡ j)
         }
         ensures in_order {
-            (k l : ℕ) (one other : Drawn) → k < l → l < result → item_at out.new k ≡ Some one
+            (k l : ℕ) (one other : Drawn) → k < l → l < result.0 → item_at out.new k ≡ Some one
             → item_at out.new l ≡ Some other → one.index < other.index
         }
-        ensures rest { (k : ℕ) → result ≤ k → item_at out.new k ≡ item_at out.old k }
-        ensures fits { (result ≤ length self.now.elements.nodes) × (length out.new ≡ length out.old) }
+        ensures rest { (k : ℕ) → result.0 ≤ k → item_at out.new k ≡ item_at out.old k }
+        ensures fits { (result.0 ≤ length self.now.elements.nodes) × (length out.new ≡ length out.old) }
+        ensures fast { result.1 ≡ length self.now.elements.nodes }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         self.elements.draw(self.focus, out)

@@ -139,11 +139,33 @@ new = "        let mut text = self.text;\n        text.pop();\n        text\n"
 [[bug]]
 name = "place_ignores_widths"
 meaning = "a click places the caret at the pixel offset, not at the character it falls on"
-old = "        self.move_to(ends.caret_at(offset));"
-new = "        self.move_to(offset as usize);"
+old = '''
+        let (at, steps) = ends.caret_at(offset);
+        self.move_to(at);'''
+new = '''
+        let (_, steps) = ends.caret_at(offset);
+        self.move_to(offset as usize);'''
 
 [[bug]]
 name = "place_past_the_text"
 meaning = "a click behind the text puts the caret behind the text"
-old = "        self.move_to(ends.caret_at(offset));"
-new = "        self.caret = offset as usize;"
+old = '''
+        let (at, steps) = ends.caret_at(offset);
+        self.move_to(at);'''
+new = '''
+        let (_, steps) = ends.caret_at(offset);
+        self.caret = offset as usize;'''
+
+[[bug]]
+name = "click_places_twice"
+meaning = "the caret goes to the right place, but the text is walked twice to find it"
+old = '''
+        self.move_to(at);
+        steps
+'''
+new = '''
+        self.move_to(at);
+        let (_, again) = ends.caret_at(offset);
+        steps.add(again);
+        steps
+'''

@@ -59,3 +59,25 @@ name = "visible_row_empty"
 meaning = "a visible row has zero length"
 old = '        rows.push(Row { start, len: 1 });'
 new = '        rows.push(Row { start, len: 0 });'
+
+[[bug]]
+name = "rows_past_the_end"
+meaning = "the right rows are shown, but a round is made for each allowed row past the end"
+old = '''
+    while 0 < left && start < state.total {
+        steps.one();
+        rows.push(Row { start, len: 1 });
+        start += 1;
+        left -= 1;
+    }
+'''
+new = '''
+    while 0 < left {
+        steps.one();
+        if start < state.total {
+            rows.push(Row { start, len: 1 });
+            start += 1;
+        }
+        left -= 1;
+    }
+'''

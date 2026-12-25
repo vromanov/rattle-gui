@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌
 from Rattle.text.crate.given use encode-given, fit-given, impl-Ends-caret_at-given, impl-Ends-of-given, wrap-given
 from Rattle.text.specs use AfterSpace, Border, CaretAt, Fitting, Last, LetterEnds, RisingFrom, Utf16, Wrap, WrapFuel
 from native.List use drop, length, take
@@ -13,7 +13,8 @@ abbrev pub encode {𝓁} : encode-given {𝓁, _}
 encode = record {
   loop-character = λ now.
     (now.out ++ Utf16 now.character-iterator ≡ Utf16 now.text.now)
-    × (now.character-iterator ≡ drop (length now.text.now - length now.character-iterator) now.text.now);
+    × (now.character-iterator ≡ drop (length now.text.now - length now.character-iterator) now.text.now)
+    × (now.steps + length now.character-iterator ≡ length now.text.now);
 }
 
 -- The first `i` letters have their ends, and their units rise up to `last`. What is left of the units rises on from there exactly
@@ -29,7 +30,8 @@ impl-Ends-of = record {
     × RisingFrom 0 now.at
     × (Last 0 now.at ≡ now.last)
     × (RisingFrom now.last (drop now.unit now.units.now) → RisingFrom 0 now.units.now)
-    × (RisingFrom 0 now.units.now → RisingFrom now.last (drop now.unit now.units.now));
+    × (RisingFrom 0 now.units.now → RisingFrom now.last (drop now.unit now.units.now))
+    × (now.steps ≡ now.i);
   loop-i-measure = λ now. length now.text - now.i;
 }
 
@@ -39,7 +41,8 @@ impl-Ends-caret_at = record {
   loop-caret = λ now.
     (now.caret ≤ length now.self.now.at)
     × (now.begins ≡ Border 0 now.self.now.at now.caret)
-    × (CaretAt 0 now.self.now.at now.offset ≡ now.caret + CaretAt now.begins (drop now.caret now.self.now.at) now.offset);
+    × (CaretAt 0 now.self.now.at now.offset ≡ now.caret + CaretAt now.begins (drop now.caret now.self.now.at) now.offset)
+    × (now.steps ≡ now.caret);
   loop-caret-measure = λ now. length now.self.at - now.caret;
 }
 
@@ -48,19 +51,27 @@ abbrev pub fit {𝓁} : fit-given {𝓁, _}
 fit = record {
   loop-kept = λ now.
     (now.kept ≤ length now.ends.now.at)
-    × (Fitting now.limit now.ends.now.at ≡ now.kept + Fitting now.limit (drop now.kept now.ends.now.at));
+    × (Fitting now.limit now.ends.now.at ≡ now.kept + Fitting now.limit (drop now.kept now.ends.now.at))
+    × (now.steps ≡ now.kept)
+    × (now.kept ≤ length now.text.now);
   loop-kept-measure = λ now. length now.text - now.kept;
 }
 
 -- The lines made so far and the lines from `start` on make the whole wrap. In the inner loop, the letters from `start` to `next`
 -- fit, and `after_space` stands behind the last space among them.
+-- The letters from `start` to before `m` have been looked at already: they fit from `start` and hold no space. Five rounds for
+-- two letters pay for the lines, the first looks and, less one, the second looks at these.
 abbrev pub wrap {𝓁} : wrap-given {𝓁, _}
 wrap = record {
   loop-start = λ now.
     (now.start ≤ length now.text.now)
     × (length now.lines ≤ now.start)
     × (now.lines ++ WrapFuel now.text.now now.ends.now.at now.place now.start (length now.text.now - length now.lines)
-        ≡ Wrap now.text.now now.ends.now.at now.place);
+        ≡ Wrap now.text.now now.ends.now.at now.place)
+    × ((m : ℕ) × (now.start ≤ m) × (m ≤ length now.text.now)
+       × (now.start < m → Border 0 now.ends.now.at m ≤ Border 0 now.ends.now.at now.start + now.place)
+       × (AfterSpace (take (m - now.start) (drop now.start now.text.now)) ≡ 0)
+       × (2 * now.steps ≤ 5 * now.start + (2 * (m - now.start) - 1)));
   loop-start-measure = λ now. length now.text - now.start;
   loop-next = λ now.
     (now.start ≤ now.next)
@@ -69,6 +80,8 @@ wrap = record {
     × (now.begins ≤ Border 0 now.ends.now.at now.next)
     × (Fitting (now.begins + now.place) (drop now.start now.ends.now.at)
         ≡ (now.next - now.start) + Fitting (now.begins + now.place) (drop now.next now.ends.now.at))
-    × (now.after_space ≡ now.start + AfterSpace (take (now.next - now.start) (drop now.start now.text.now)));
+    × (now.after_space ≡ now.start + AfterSpace (take (now.next - now.start) (drop now.start now.text.now)))
+    × (now.start < now.next → Border 0 now.ends.now.at now.next ≤ now.begins + now.place)
+    × (now.looked ≡ now.next - now.start);
   loop-next-measure = λ now. length now.text - now.next;
 }

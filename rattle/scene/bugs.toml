@@ -39,26 +39,44 @@ new = "if self.is_hidden && node.depth >= self.hidden {"
 [[bug]]
 name = "skips_every_second"
 meaning = "Tab passes over elements"
-old = "                return Some(i);\n            }\n            i += 1;"
-new = "                return Some(i);\n            }\n            i += if i + 1 < self.nodes.len() { 2 } else { 1 };"
+old = '''
+                return (Some(i), steps);
+            }
+            i += 1;'''
+new = '''
+                return (Some(i), steps);
+            }
+            i += if i + 1 < self.nodes.len() { 2 } else { 1 };'''
 
 [[bug]]
 name = "tab_stays"
 meaning = "Tab leaves the focus where it is"
-old = "match self.first_active(focus + 1) {"
-new = "match self.first_active(focus) {"
+old = 'let (later, mut steps) = self.first_active(focus + 1);'
+new = 'let (later, mut steps) = self.first_active(focus);'
 
 [[bug]]
 name = "no_way_round"
 meaning = "after the last element Tab goes nowhere"
-old = "None => self.first_active(0),"
-new = "None => None,"
+old = '''
+                (from_start, steps)
+            }
+        }
+    }
+}'''
+new = '''
+                (None, steps)
+            }
+        }
+    }
+}'''
 
 [[bug]]
 name = "tab_allocates"
 meaning = "each Tab copies the whole list"
-old = "        match self.first_active(focus + 1) {"
-new = "        let _copy = self.nodes.to_vec();\n        match self.first_active(focus + 1) {"
+old = '        let (later, mut steps) = self.first_active(focus + 1);'
+new = '''
+        let _copy = self.nodes.to_vec();
+        let (later, mut steps) = self.first_active(focus + 1);'''
 
 [[bug]]
 name = "click_goes_beneath"
@@ -111,11 +129,26 @@ new = "Some(at) => i > 0 && at == i - 1,"
 [[bug]]
 name = "draws_beyond"
 meaning = "an old command after the last new one is cleared"
-old = "        count\n    }"
-new = "        if count < out.len() && count > 0 {\n            out[count] = out[0];\n        }\n        count\n    }"
+old = '''
+        (count, steps)
+    }'''
+new = '''
+        if count < out.len() && count > 0 {
+            out[count] = out[0];
+        }
+        (count, steps)
+    }'''
 
 [[bug]]
 name = "no_children"
 meaning = "no element can hold another one"
 old = "        let count = self.nodes.len();\n        if count == 0 {"
 new = "        if node.depth > 0 {\n            return false;\n        }\n        let count = self.nodes.len();\n        if count == 0 {"
+
+[[bug]]
+name = "tab_reads_three_times"
+meaning = "Tab finds the right element, but it reads the whole list once more before"
+old = "let (later, mut steps) = self.first_active(focus + 1);"
+new = '''let (_, mut steps) = self.first_active(0);
+        let (later, more) = self.first_active(focus + 1);
+        steps.add(more);'''
