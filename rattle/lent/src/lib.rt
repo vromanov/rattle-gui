@@ -58,7 +58,7 @@ impl Files {
         let result = unsafe {
             self.information.call(&[search.handle, 14, buffer.as_mut_ptr() as usize, buffer.len() * 2])
         };
-        if result == 0 { unsafe { self.last_error.call(&[]) as u32 } } else { 0 }
+        if result as u32 == 0 { unsafe { self.last_error.call(&[]) as u32 } } else { 0 }
     }
 
     pub fn close(&self, search: Search) {
