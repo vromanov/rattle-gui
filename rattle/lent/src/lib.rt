@@ -197,6 +197,23 @@ impl Screen {
         }
     }
 
+    /// Whether Windows uses a dark application theme. Older Windows keeps the dark theme.
+    pub fn dark_mode(&self) -> bool {
+        let Some(theme) = Library::load("uxtheme.dll") else { return true };
+        let Some(dark) = theme.function("ShouldAppsUseDarkMode") else { return true };
+        unsafe { dark.call(&[]) as u32 != 0 }
+    }
+
+    /// The accent colour that DWM gives, or white if it is unavailable.
+    pub fn accent(&self) -> u32 {
+        let Some(dwm) = Library::load("dwmapi.dll") else { return 0xffffff };
+        let Some(get) = dwm.function("DwmGetColorizationColor") else { return 0xffffff };
+        let mut colour = [0u32; 1];
+        let mut opaque = [0u32; 1];
+        let result = unsafe { get.call(&[colour.as_mut_ptr() as usize, opaque.as_mut_ptr() as usize]) };
+        if result == 0 { colour[0] & 0xffffff } else { 0xffffff }
+    }
+
     /// Segoe UI, whose letters are `pixels` high.
     pub fn font(&self, pixels: u32) -> Font {
         let face = wide("Segoe UI");
