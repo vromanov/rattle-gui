@@ -1,0 +1,143 @@
+#![dialect(Rust)]
+
+use std::alloc::{alloc, dealloc, Layout};
+use windows::{Function, Library};
+
+const ALIGN: usize = 4096;
+
+#[derive(Clone, Copy)]
+pub struct Volume {
+    create: Function,
+    read: Function,
+    set_pointer: Function,
+    close: Function,
+}
+
+/// An opened volume. It has no `Drop`: `close` consumes it.
+pub struct VolumeHandle {
+    volume: Volume,
+    handle: usize,
+    no_buffering: bool,
+}
+
+struct Aligned {
+    pointer: *mut u8,
+    length: usize,
+    layout: Layout,
+}
+
+impl Aligned {
+    fn new(length: usize) -> Option<Aligned> {
+        let layout = Layout::from_size_align(length, ALIGN).ok()?;
+        let pointer = unsafe { alloc(layout) };
+        if pointer.is_null() { None } else { Some(Aligned { pointer, length, layout }) }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u8] {
+        unsafe { std::slice::from_raw_parts_mut(self.pointer, self.length) }
+    }
+}
+
+impl Drop for Aligned {
+    fn drop(&mut self) {
+        unsafe { dealloc(self.pointer, self.layout) };
+    }
+}
+
+impl Volume {
+    pub fn open() -> Volume {
+        let kernel = Library::load("kernel32.dll").unwrap();
+        Volume {
+            create: kernel.get("CreateFileW"),
+            read: kernel.get("ReadFile"),
+            set_pointer: kernel.get("SetFilePointerEx"),
+            close: kernel.get("CloseHandle"),
+        }
+    }
+
+    /// Opens a volume or image for reading only, with share mode 7.
+    pub fn open_path(&self, path: &[u16], no_buffering: bool) -> Option<VolumeHandle> {
+        let mut terminated = Vec::with_capacity(path.len() + 1);
+        terminated.extend_from_slice(path);
+        if terminated.last() != Some(&0) {
+            terminated.push(0);
+        }
+        let flags = if no_buffering { 0x2000_0000 } else { 0 };
+        let handle = unsafe {
+            self.create.call(&[terminated.as_ptr() as usize, 0x8000_0000, 7, 0, 3, flags, 0])
+        };
+        if handle == 0 || handle == usize::MAX {
+            None
+        } else {
+            Some(VolumeHandle { volume: *self, handle, no_buffering })
+        }
+    }
+}
+
+impl VolumeHandle {
+    fn set_position(&self, offset: u64) -> bool {
+        unsafe { self.volume.set_pointer.call(&[self.handle, offset as usize, 0, 0]) as u32 != 0 }
+    }
+
+    fn read_plain(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
+        let mut out = vec![0u8; length];
+        let mut done = 0;
+        while done < length {
+            if !self.set_position(offset.checked_add(done as u64)?) {
+                return None;
+            }
+            let mut count = [0u32; 1];
+            let is_read = unsafe {
+                self.volume.read.call(&[
+                    self.handle, out.as_mut_ptr() as usize + done, length - done,
+                    count.as_mut_ptr() as usize, 0,
+                ]) as u32 != 0
+            };
+            if !is_read || count[0] == 0 || count[0] as usize > length - done {
+                return None;
+            }
+            done += count[0] as usize;
+        }
+        Some(out)
+    }
+
+    fn read_aligned(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
+        let base = (offset / ALIGN as u64).checked_mul(ALIGN as u64)?;
+        let prefix = (offset - base) as usize;
+        let total = prefix.checked_add(length)?;
+        let rounded = total.checked_add(ALIGN - 1)? / ALIGN * ALIGN;
+        let mut buffer = Aligned::new(rounded)?;
+        let mut done = 0;
+        while done < rounded {
+            if !self.set_position(base.checked_add(done as u64)?) {
+                return None;
+            }
+            let mut count = [0u32; 1];
+            let is_read = unsafe {
+                self.volume.read.call(&[
+                    self.handle, buffer.pointer as usize + done, rounded - done,
+                    count.as_mut_ptr() as usize, 0,
+                ]) as u32 != 0
+            };
+            if !is_read || count[0] == 0 || count[0] as usize > rounded - done {
+                return None;
+            }
+            done += count[0] as usize;
+        }
+        let bytes = buffer.as_mut_slice();
+        Some(bytes[prefix..prefix + length].to_vec())
+    }
+
+    /// Reads exactly `length` bytes at `offset`. Unbuffered reads use aligned storage.
+    pub fn read_at(&self, offset: u64, length: usize) -> Option<Vec<u8>> {
+        if length == 0 {
+            return Some(Vec::new());
+        }
+        if self.no_buffering { self.read_aligned(offset, length) } else { self.read_plain(offset, length) }
+    }
+
+    pub fn close(self) {
+        let VolumeHandle { volume, handle, .. } = self;
+        unsafe { volume.close.call(&[handle]) };
+    }
+}
