@@ -3,6 +3,8 @@
 
 //! Pure scrolling state and visible rows for long lists.
 
+use steps::Steps;
+
 /// A scroll position in rows. `offset` is the first visible row.
 #[derive(Clone, Copy)]
 pub struct Scroll {
@@ -65,19 +67,22 @@ pub fn shorten(state: Scroll, new_total: usize) -> Scroll
 }
 
 /// Gives only the rows that fit in the window. The loop has at most `visible` rounds.
-pub fn visible_rows(state: Scroll) -> Vec<Row>
-    ensures { result ≡ specs.VisibleRows state }
-    ensures bounded { length result ≤ state.visible }
+pub fn visible_rows(state: Scroll) -> (Vec<Row>, Steps)
+    ensures { result.0 ≡ specs.VisibleRows state }
+    ensures bounded { length result.0 ≤ state.visible }
+    ensures fast { result.1 ≡ length result.0 }
 {
+    let mut steps = Steps::none();
     let mut rows = Vec::new();
     let mut start = state.offset;
     let mut left = state.visible;
     while 0 < left && start < state.total {
+        steps.one();
         rows.push(Row { start, len: 1 });
         start += 1;
         left -= 1;
     }
-    rows
+    (rows, steps)
 }
 
 /// Keys that move a list window.
