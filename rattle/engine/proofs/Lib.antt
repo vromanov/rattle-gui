@@ -1,6 +1,50 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.buffer.contracts use FrameList-read-Hidden
+from Rattle.engine.crate.needs use impl-Driver-feed-loop-input-preserved-goal, impl-Driver-feed-returns-clause-fast-goal
+from Rattle.engine.specs use Answered, Fed, Spent
+from Rattle.engine.types use Answer
+from Rattle.steps.contracts use Steps-read-Hidden
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- One input more is passed on. It costs a round and what `step` takes, which the program bounds.
+pub impl-Driver-feed-loop-input-preserved {𝓁} : ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄
+  → ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → impl-Driver-feed-loop-input-preserved-goal {𝓁}
+impl-Driver-feed-loop-input-preserved generics known =
+  let input = known.in-Some.field-0 in
+  let rest = known.borrow-next.new in
+  let is_next : known.loop-input.input-iterator ≡ (input ∷ rest) =
+    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
+  let passed = known.step-orders.ensures.passed in
+  let done : Answered generics.P-Program.updates known.loop-input.program input known.borrow-step.new = (passed.0, passed.1) in
+  ( (λ final left. known.loop-input.invariant.0 final
+      (subst (λ list. Fed (Answered generics.P-Program.updates) list known.loop-input.program final) (sym is_next) (known.borrow-step.new, done, left)))
+  , grind (default_tactic, known.join-all.ensures.value, known.step-orders.ensures.timer, known.loop-input.invariant.1)
+  , (λ quiet. grind (default_tactic, known.join-all.ensures.value, known.step-orders.ensures.nothing, known.loop-input.invariant.2, quiet))
+  , (λ final more left.
+      let used = known.step-orders.result.1 in
+      let here : Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound (input ∷ rest) known.loop-input.program final (1 + used + more) =
+        ( known.borrow-step.new, more, done, left, omega known.step-orders.ensures.fast ) in
+      let whole = known.loop-input.invariant.3 final (1 + used + more)
+        (subst (λ list. Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound list known.loop-input.program final (1 + used + more))
+          (sym is_next) here) in
+      subst (λ n. Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound known.args.inputs known.args.program.old final n)
+        (omega (known.one.ensures.value, known.add.ensures.value)) whole)
+  )
+
+-- No input is left.
+pub impl-Driver-feed-returns-clause-fast {𝓁} : ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄
+  → ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄ → impl-Driver-feed-returns-clause-fast-goal {𝓁}
+impl-Driver-feed-returns-clause-fast generics known =
+  let is_end : known.loop-input.input-iterator ≡ [] = grind (default_tactic, known.next.ensures.value, known.in-None.is) in
+  let nothing : Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound known.loop-input.input-iterator known.loop-input.program
+      known.args.program.new 0 =
+    subst (λ list. Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound list known.loop-input.program known.args.program.new 0)
+      (sym is_end) (sym known.end-program, refl) in
+  subst (λ n. Spent (Answered generics.P-Program.updates) generics.P-Program.update_bound known.args.inputs known.args.program.old known.args.program.new n)
+    omega (known.loop-input.invariant.3 known.args.program.new 0 nothing)

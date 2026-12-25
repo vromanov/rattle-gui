@@ -75,8 +75,12 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
         while let Some(event) = screen.event() {
             match class_of(event.message, event.wparam) {
                 Class::Paint => {
-                    obey(&screen, driver.feed(&mut program, vec![sized(&screen, dpi)]));
-                    if !frame(&program, &mut picture) {
+                    let (orders, steps) = driver.feed(&mut program, vec![sized(&screen, dpi)]);
+                    steps.forget();
+                    obey(&screen, orders);
+                    let (drawn, steps) = frame(&program, &mut picture);
+                    steps.forget();
+                    if !drawn {
                         picture.clear();
                     }
                     paint(&screen, &driver, &picture, &large, &small);
@@ -84,7 +88,9 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                 Class::Settings => {
                     screen.follow_theme();
                     let inputs = vec![Input::LessMotion(screen.reduced_motion()), Input::Theme(look(&screen))];
-                    obey(&screen, driver.feed(&mut program, inputs));
+                    let (orders, steps) = driver.feed(&mut program, inputs);
+                    steps.forget();
+                    obey(&screen, orders);
                 }
                 Class::Scale => {
                     let new_dpi = dpi_of(event.wparam);
@@ -94,19 +100,25 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, mut program: P, mut news: impl F
                     screen.give_back_font(small);
                     large = screen.font(font_pixels(true, dpi));
                     small = screen.font(font_pixels(false, dpi));
-                    obey(&screen, driver.feed(&mut program, vec![sized(&screen, dpi)]));
+                    let (orders, steps) = driver.feed(&mut program, vec![sized(&screen, dpi)]);
+                    steps.forget();
+                    obey(&screen, orders);
                 }
                 Class::News => {
                     let mut inputs = vec![sized(&screen, dpi)];
                     if let Some(told) = news() {
                         inputs.push(Input::News(told));
                     }
-                    obey(&screen, driver.feed(&mut program, inputs));
+                    let (orders, steps) = driver.feed(&mut program, inputs);
+                    steps.forget();
+                    obey(&screen, orders);
                 }
                 Class::Other => {
                     let input = input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi);
                     if let Some(input) = input {
-                        obey(&screen, driver.feed(&mut program, vec![input]));
+                        let (orders, steps) = driver.feed(&mut program, vec![input]);
+                        steps.forget();
+                        obey(&screen, orders);
                     }
                 }
             }

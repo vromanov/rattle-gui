@@ -7,6 +7,7 @@
 use animation::Animation;
 use draw::{Palette, Picture};
 use layout::Rect;
+use steps::Steps;
 
 pub mod messages;
 
@@ -76,29 +77,38 @@ pub trait Program<N: Drop> {
     /// Whether the state draws more than any list can hold.
     ghost too_large: { Self → Type 0 };
 
+    /// The most steps that `update` takes, from the first state and the input to the second one.
+    ghost update_bound: { Self → types.Input N → Self → ℕ };
+
+    /// The most steps that `make_room` takes.
+    ghost room_bound: { Self → ℕ };
+
+    /// The most steps that `view` takes.
+    ghost view_bound: { Self → ℕ };
+
     /// Does what the input asks for.
-    /// Steps: its own.
     /// Memory: its own.
-    fn update(&mut self, input: Input<N>) -> Answer
-        ensures passed { updates self.old input self.new result }
-        ensures no_redraw { result.redraw ≡ None → self.new ≡ self.old }
-        ensures redraw_needed { (area : ScreenRect) → result.redraw ≡ Some area → self.new ≡ self.old → ⊥ }
-        ensures covers { (area : ScreenRect) → result.redraw ≡ Some area → changed_in self.old self.new area }
-        ensures animates { result.animate ≡ true → result.redraw ≡ None → ⊥ };
+    fn update(&mut self, input: Input<N>) -> (Answer, Steps)
+        ensures passed { updates self.old input self.new result.0 }
+        ensures no_redraw { result.0.redraw ≡ None → self.new ≡ self.old }
+        ensures redraw_needed { (area : ScreenRect) → result.0.redraw ≡ Some area → self.new ≡ self.old → ⊥ }
+        ensures covers { (area : ScreenRect) → result.0.redraw ≡ Some area → changed_in self.old self.new area }
+        ensures animates { result.0.animate ≡ true → result.0.redraw ≡ None → ⊥ }
+        ensures fast { result.1 ≤ update_bound self.old input self.new };
 
     /// Makes the picture large enough for `view`. `false` if no picture can be.
-    /// Steps: its own.
     /// Memory: the lists of the picture, if they are too small.
-    fn make_room(&self, out: &mut Picture) -> bool
-        ensures there { result ≡ true → fits self.now out.new }
-        ensures refused { result ≡ false → too_large self.now };
+    fn make_room(&self, out: &mut Picture) -> (bool, Steps)
+        ensures there { result.0 ≡ true → fits self.now out.new }
+        ensures refused { result.0 ≡ false → too_large self.now }
+        ensures fast { result.1 ≤ room_bound self.now };
 
     /// Draws the state anew. It changes nothing but the picture.
-    /// Steps: its own.
     /// Memory: none.
-    fn view(&self, out: &mut Picture)
+    fn view(&self, out: &mut Picture) -> Steps
         requires { fits self.now out.old }
-        ensures { drawn self.now out.new };
+        ensures { drawn self.now out.new }
+        ensures fast { result ≤ view_bound self.now };
 }
 
 /// What the window has to draw again.
@@ -213,27 +223,27 @@ impl Driver {
     }
 
     /// Passes one input on to the program, and says what the window has to do then.
-    /// Steps: those of `update`.
     /// Memory: that of `update`.
-    pub fn step<N: Drop, P: Program<N>>(&mut self, program: &mut P, input: Input<N>) -> Orders
+    pub fn step<N: Drop, P: Program<N>>(&mut self, program: &mut P, input: Input<N>) -> (Orders, Steps)
         ensures passed {
             (answer : types.Answer) × P-Program.updates program.old input program.new answer
-            × specs.Follows input answer self.old self.new result
+            × specs.Follows input answer self.old self.new result.0
         }
-        ensures timer { specs.running self.old.motion.active result.timer ≡ self.new.motion.active }
+        ensures timer { specs.running self.old.motion.active result.0.timer ≡ self.new.motion.active }
         ensures nothing {
-            result.redraw ≡ types.Redraw.Nothing
+            result.0.redraw ≡ types.Redraw.Nothing
             → (program.new ≡ program.old) × (self.new.motion.value ≡ self.old.motion.value) × (self.new.palette ≡ self.old.palette)
         }
         ensures something {
-            (result.redraw ≡ types.Redraw.Nothing → ⊥)
+            (result.0.redraw ≡ types.Redraw.Nothing → ⊥)
             → program.new ≡ program.old → self.new.motion.value ≡ self.old.motion.value → self.new.palette ≡ self.old.palette → ⊥
         }
-        ensures area { (area : ScreenRect) → result.redraw ≡ types.Redraw.Area area → P-Program.changed_in program.old program.new area }
+        ensures area { (area : ScreenRect) → result.0.redraw ≡ types.Redraw.Area area → P-Program.changed_in program.old program.new area }
         ensures ends { specs.ends_always input ≡ true → self.new.motion.active ≡ true → self.new.motion.value ≡ 0 }
         ensures less {
             input ≡ types.Input.LessMotion true → (self.new.motion.active ≡ false) × (self.new.motion.value ≡ 1000)
         }
+        ensures fast { result.1 ≤ P-Program.update_bound program.old input program.new }
     {
         let effect = effect_of(&input);
         let before = self.motion;
@@ -249,7 +259,7 @@ impl Driver {
             Effect::EndsIfChanged => {}
             Effect::Passes => {}
         }
-        let answer = program.update(input);
+        let (answer, steps) = program.update(input);
         if let Effect::EndsIfChanged = effect {
             if let Some(_) = answer.redraw {
                 self.motion = animation::update(self.motion, animation::Event::User);
@@ -273,41 +283,48 @@ impl Driver {
                 }
             }
         };
-        Orders { redraw, timer }
+        (Orders { redraw, timer }, steps)
     }
 
     /// Passes inputs on in their order, each once, and gives the orders of all of them together.
-    /// Steps: those of `step` for each input.
     /// Memory: that of `step`.
-    pub fn feed<N: Drop, P: Program<N>>(&mut self, program: &mut P, inputs: Vec<Input<N>>) -> Orders
+    pub fn feed<N: Drop, P: Program<N>>(&mut self, program: &mut P, inputs: Vec<Input<N>>) -> (Orders, Steps)
         ensures fed {
             specs.Fed (λ old input new. (answer : types.Answer) × P-Program.updates old input new answer) inputs program.old program.new
         }
-        ensures timer { specs.running self.old.motion.active result.timer ≡ self.new.motion.active }
+        ensures timer { specs.running self.old.motion.active result.0.timer ≡ self.new.motion.active }
         ensures nothing {
-            result.redraw ≡ types.Redraw.Nothing
+            result.0.redraw ≡ types.Redraw.Nothing
             → (program.new ≡ program.old) × (self.new.motion.value ≡ self.old.motion.value) × (self.new.palette ≡ self.old.palette)
         }
+        ensures fast {
+            specs.Spent (specs.Answered P-Program.updates) P-Program.update_bound inputs program.old program.new result.1
+        }
     {
+        let mut steps = Steps::none();
         let mut all = Orders { redraw: Redraw::Nothing, timer: Timer::Keep };
         for input in inputs {
-            let orders = self.step(program, input);
+            steps.one();
+            let (orders, stepped) = self.step(program, input);
+            steps.add(stepped);
             all = join(all, orders);
         }
-        all
+        (all, steps)
     }
 }
 
 /// Makes the picture large enough and draws the program into it. `false` if no picture can be large enough, and then nothing is drawn.
-/// Steps: those of `make_room` and `view`.
 /// Memory: that of `make_room`.
-pub fn frame<N: Drop, P: Program<N>>(program: &P, out: &mut Picture) -> bool
-    ensures drawn { result ≡ true → P-Program.drawn program.now out.new }
-    ensures refused { result ≡ false → P-Program.too_large program.now }
+pub fn frame<N: Drop, P: Program<N>>(program: &P, out: &mut Picture) -> (bool, Steps)
+    ensures drawn { result.0 ≡ true → P-Program.drawn program.now out.new }
+    ensures refused { result.0 ≡ false → P-Program.too_large program.now }
+    ensures fast { result.1 ≤ P-Program.room_bound program.now + P-Program.view_bound program.now }
 {
-    if !program.make_room(out) {
-        return false;
+    let (fits, mut steps) = program.make_room(out);
+    if !fits {
+        return (false, steps);
     }
-    program.view(out);
-    true
+    let viewed = program.view(out);
+    steps.add(viewed);
+    (true, steps)
 }

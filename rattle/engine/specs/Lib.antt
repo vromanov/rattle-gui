@@ -134,6 +134,16 @@ abbrev pub Fed : {P I : Type 0} → (P → I → P → Type 0) → List I → P 
 Fed step [] old new = old ≡ new
 Fed {P} step (input ∷ rest) old new = (middle : P) × step old input middle × Fed step rest middle new
 
+-- The program gave some answer to the input.
+abbrev pub Answered : {P I : Type 0} → (P → I → P → Answer → Type 0) → P → I → P → Type 0
+Answered updates old input new = (answer : Answer) × updates old input new answer
+
+-- What passing the inputs on costs: a round for each, and no more than `most` says for what the program does with it.
+abbrev pub Spent : {P I : Type 0} → (P → I → P → Type 0) → (P → I → P → ℕ) → List I → P → P → ℕ → Type 0
+Spent step most [] old new steps = (old ≡ new) × (steps ≡ 0)
+Spent {P} step most (input ∷ rest) old new steps = (middle : P) × (more : ℕ) × step old input middle
+  × Spent step most rest middle new more × (steps ≤ 1 + most old input middle + more)
+
 abbrev pub dpi_of : ℕ → ℕ
 dpi_of wparam = wparam % 65536
 

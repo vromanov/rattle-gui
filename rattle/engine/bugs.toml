@@ -3,14 +3,14 @@
 [[bug]]
 name = "input_twice"
 meaning = "the program gets one input two times"
-old = "let answer = program.update(input);"
-new = "let _ = program.update(Input::Tick);\n        let answer = program.update(input);"
+old = "let (answer, steps) = program.update(input);"
+new = "let (_, first) = program.update(Input::Tick);\n        first.forget();\n        let (answer, steps) = program.update(input);"
 
 [[bug]]
 name = "input_dropped"
 meaning = "the program gets another input than the one that came"
-old = "let answer = program.update(input);"
-new = "let answer = program.update(Input::Tick);"
+old = "let (answer, steps) = program.update(input);"
+new = "let (answer, steps) = program.update(Input::Tick);"
 
 [[bug]]
 name = "moved_does_not_end"
@@ -64,12 +64,12 @@ new = "Some(area) => Redraw::All,"
 name = "step_does_nothing"
 meaning = "a lazy step keeps the input"
 old = "        let effect = effect_of(&input);\n"
-new = "        return Orders { redraw: Redraw::Nothing, timer: Timer::Keep };\n        let effect = effect_of(&input);\n"
+new = "        return (Orders { redraw: Redraw::Nothing, timer: Timer::Keep }, Steps::none());\n        let effect = effect_of(&input);\n"
 
 [[bug]]
 name = "feed_skips_all"
 meaning = "no input is passed on"
-old = "            let orders = self.step(program, input);\n            all = join(all, orders);\n"
+old = "            let (orders, stepped) = self.step(program, input);\n            steps.add(stepped);\n            all = join(all, orders);\n"
 new = ""
 
 [[bug]]
@@ -87,13 +87,13 @@ new = "(_, other) => other,"
 [[bug]]
 name = "frame_lazy"
 meaning = "nothing is drawn, and the caller is told that it can't be"
-old = "    if !program.make_room(out) {"
+old = "    if !fits {"
 new = "    if true {"
 
 [[bug]]
 name = "frame_no_view"
 meaning = "the picture stays as it was"
-old = "    program.view(out);\n"
+old = "    let viewed = program.view(out);\n    steps.add(viewed);\n"
 new = ""
 
 # The messages of Windows.
@@ -153,3 +153,15 @@ meaning = "a lazy answer: the window is never drawn"
 file = "src/messages.rt"
 old = "    if message == WM_PAINT {\n        Class::Paint\n"
 new = "    if message == WM_PAINT {\n        Class::Other\n"
+
+[[bug]]
+name = "input_counted_twice"
+meaning = "each input costs one step more than it says"
+old = "            steps.one();\n"
+new = "            steps.one();\n            steps.one();\n"
+
+[[bug]]
+name = "room_made_twice"
+meaning = "the right frame, but its room is made twice"
+old = "    let (fits, mut steps) = program.make_room(out);\n"
+new = "    let (fits, mut steps) = program.make_room(out);\n    let (_, again) = program.make_room(out);\n    steps.add(again);\n"

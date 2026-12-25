@@ -167,6 +167,7 @@ impl Picture {
         }
         ensures bounded { length self.new.texts.items ≤ length self.old.texts.items + 20 }
         ensures fast { result + 2 * length self.old.texts.items ≡ 2 * length self.new.texts.items }
+        ensures short { (k : ℕ) → 1 ≤ k → number < 10 ^ k → length self.new.texts.items ≤ length self.old.texts.items + k }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         words::push_number(&mut self.texts, number)
