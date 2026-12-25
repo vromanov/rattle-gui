@@ -111,6 +111,27 @@ pub trait Program<N: Drop> {
         ensures fast { result ≤ view_bound self.now };
 }
 
+/// The rectangle that has `part` thousandths of the way from `tile` to `area` behind it.
+/// Steps: constant.
+pub fn grown(tile: Rect, area: Rect, part: u32) -> Rect
+    requires { specs.Fits tile area }
+    requires { part ≤ 1000 }
+    ensures { result ≡ specs.grown tile area part }
+    ensures inside { specs.Holds area result }
+    ensures holds { specs.Holds result tile }
+    ensures at_start { part ≡ 0 → result ≡ tile }
+    ensures at_end { part ≡ 1000 → result ≡ area }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let left = tile.x - ((tile.x - area.x) as u64 * part as u64 / 1000) as u32;
+    let top = tile.y - ((tile.y - area.y) as u64 * part as u64 / 1000) as u32;
+    let beside = (area.x + area.width) - (tile.x + tile.width);
+    let below = (area.y + area.height) - (tile.y + tile.height);
+    let right = tile.x + tile.width + (beside as u64 * part as u64 / 1000) as u32;
+    let bottom = tile.y + tile.height + (below as u64 * part as u64 / 1000) as u32;
+    Rect { x: left, y: top, width: right - left, height: bottom - top }
+}
+
 /// What the window has to draw again.
 #[derive(Clone, Copy)]
 pub enum Redraw {

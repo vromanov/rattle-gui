@@ -165,3 +165,15 @@ name = "room_made_twice"
 meaning = "the right frame, but its room is made twice"
 old = "    let (fits, mut steps) = program.make_room(out);\n"
 new = "    let (fits, mut steps) = program.make_room(out);\n    let (_, again) = program.make_room(out);\n    steps.add(again);\n"
+
+[[bug]]
+name = "grown_leaves_area"
+meaning = "the growing rectangle goes beyond the area"
+old = "let right = tile.x + tile.width + (beside as u64 * part as u64 / 1000) as u32;"
+new = "let right = tile.x + tile.width + (beside as u64 * part as u64 / 500) as u32;"
+
+[[bug]]
+name = "grown_stays_a_tile"
+meaning = "a lazy answer: the rectangle never moves"
+old = "    let left = tile.x - ((tile.x - area.x) as u64 * part as u64 / 1000) as u32;\n"
+new = "    if true {\n        return tile;\n    }\n    let left = tile.x - ((tile.x - area.x) as u64 * part as u64 / 1000) as u32;\n"

@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
 from Rattle.animation.types use Animation
 from Rattle.draw.types use Palette
 from Rattle.engine.types use All, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
@@ -36,6 +36,29 @@ ends_always (Theme palette) = false
 ends_always (LessMotion less) = false
 ends_always Tick = false
 ends_always (News news) = false
+
+-- `b` lies in `a`.
+abbrev pub Holds : Rect → Rect → Type 0
+Holds a b = (a.x ≤ b.x) × (b.x + b.width ≤ a.x + a.width) × (a.y ≤ b.y) × (b.y + b.height ≤ a.y + a.height)
+
+-- A zoom can move between these two: the tile lies in the area, and the far corner of the area is a number of a window.
+abbrev pub Fits : (tile area : Rect) → Type 0
+Fits tile area = Holds area tile × (area.x + area.width < 2 ^ 32) × (area.y + area.height < 2 ^ 32)
+
+abbrev pub rect : (x y width height : ℕ) → Rect
+rect x y width height = record { x = x; y = y; width = width; height = height; }
+
+-- A side of a rectangle that has `part` thousandths of its way behind it.
+abbrev pub lowered : (from to part : ℕ) → ℕ
+lowered from to part = from - (from - to) * part / 1000
+
+abbrev pub raised : (from to part : ℕ) → ℕ
+raised from to part = from + (to - from) * part / 1000
+
+abbrev pub grown : (tile area : Rect) → (part : ℕ) → Rect
+grown tile area part = rect (lowered tile.x area.x part) (lowered tile.y area.y part)
+  (raised (tile.x + tile.width) (area.x + area.width) part - lowered tile.x area.x part)
+  (raised (tile.y + tile.height) (area.y + area.height) part - lowered tile.y area.y part)
 
 abbrev pub animation : (value step : ℕ) → (reduced active : Bool) → Animation
 animation value step reduced active = record { value = value; step = step; reduced = reduced; active = active; }
