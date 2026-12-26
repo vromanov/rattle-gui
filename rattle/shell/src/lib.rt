@@ -149,8 +149,14 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, program: P, news: impl FnMut(&P)
 
 /// Like `run`, with the colours of `theme` in place of the ones that Windows is set to, if it is given. A test takes its
 /// pictures of both themes so, without changing the person's setting.
-pub fn run_as<N: Drop, P: Program<N>>(
-    title: &str, mut theme: Option<Theme>, mut program: P, mut news: impl FnMut(&P) -> Option<N>,
+pub fn run_as<N: Drop, P: Program<N>>(title: &str, theme: Option<Theme>, program: P, mut news: impl FnMut(&P) -> Option<N>) {
+    run_taking(title, theme, program, move |program: &mut P| news(program));
+}
+
+/// Like `run_as`, for a program from which `news` takes something out before it answers, such as large values to be freed
+/// away from the window's thread.
+pub fn run_taking<N: Drop, P: Program<N>>(
+    title: &str, mut theme: Option<Theme>, mut program: P, mut news: impl FnMut(&mut P) -> Option<N>,
 ) {
     let screen = Screen::open(title).expect("Windows opened no window");
     let mut driver = Driver::new(screen.reduced_motion(), look(&screen, &theme));
@@ -174,7 +180,7 @@ pub fn run_as<N: Drop, P: Program<N>>(
                     // What there is already is shown with the first picture, not a round of the timer later.
                     if is_first {
                         is_first = false;
-                        if let Some(told) = news(&program) {
+                        if let Some(told) = news(&mut program) {
                             inputs.push(Input::News(told));
                         }
                     }
@@ -215,7 +221,7 @@ pub fn run_as<N: Drop, P: Program<N>>(
                 }
                 Class::News => {
                     let mut inputs = vec![sized(&screen, dpi)];
-                    if let Some(told) = news(&program) {
+                    if let Some(told) = news(&mut program) {
                         inputs.push(Input::News(told));
                     }
                     let (orders, steps) = driver.feed(&mut program, inputs);
