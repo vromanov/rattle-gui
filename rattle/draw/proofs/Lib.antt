@@ -4,7 +4,6 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.draw.crate.needs use impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
-  mix-overflow_add-result-2-goal,
   fill_colour-returns-clause-between-goal
 from Rattle.draw.specs use AllReadable, AllSound, Amid, Between, Sound, all_bounded, colour, filled, mix, part, written
 from Rattle.draw.types use Command, Dark, Light, Palette
@@ -15,8 +14,10 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from std.Bool use true
+from Rattle.core.specs.Lemmas.Auto use auto
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto, mul-le-mul_right)
+
 
 -- An item of a list with one more item is one of the list, or the new one.
 one_more : {A : Type 0} (list : List A) (new : A) (i : ℕ) (item : A) → get_elem? (list ++ [ new ]) i ≡ some item
@@ -60,19 +61,6 @@ part_small from to strength low_from low_to within =
   let other : to * (1000 - strength) ≤ 255 * (1000 - strength) = mul-le-mul_right (1000 - strength) low_to in
   let both : from * strength + to * (1000 - strength) ≤ 255000 = omega (one, other, within) in
   omega both
-
-pub mix-overflow_add-result-2 {𝓁} : mix-overflow_add-result-2-goal {𝓁}
-mix-overflow_add-result-2 known =
-  let from = known.args.from in
-  let to = known.args.to in
-  let strength = known.args.strength in
-  let low : known.low.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.low.is)
-    (part_small (from % 256) (to % 256) strength omega omega known.requires) in
-  let middle : known.middle.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.middle.is)
-    (part_small (from / 256 % 256) (to / 256 % 256) strength omega omega known.requires) in
-  let high : known.high.result ≤ 255 = subst (λ n. n ≤ 255) (sym known.high.is)
-    (part_small (from / 65536 % 256) (to / 65536 % 256) strength omega omega known.requires) in
-  omega (low, middle, high)
 
 -- `c` weighed by the strength and by the rest of 1000 is `c` a thousand times.
 whole_of : (c strength : ℕ) → strength ≤ 1000 → c * strength + c * (1000 - strength) ≡ c * 1000
