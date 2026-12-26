@@ -6,18 +6,15 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌
 from Rattle.button.specs use Check, State, box_fills, box_of, box_side, check_commands, commands, grounds, look, style, tick_style
 from Rattle.draw.specs use written
 from Rattle.draw.types use Command, Style
-from Rattle.gallery.crate.needs use block_in-returns-clause-below-goal, block_in-returns-clause-captions-goal,
-  block_in-returns-clause-samples-goal, block_in-returns-clause-section-goal,
-  row_label-returns-else-label_area-clause-areas-goal
-from Rattle.gallery.specs use EachInside, area_of, areas, label_at, listing, row_areas
-from Rattle.layout.specs use Within, indented, sum
+from Rattle.gallery.crate.needs use row_label-returns-else-label_area-clause-areas-goal
+from Rattle.gallery.specs use area_of, areas, label_at, listing, row_areas
+from Rattle.layout.specs use indented, sum
 from Rattle.layout.types use Rect
 use Rattle.switch.specs as switching
 from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
 
 pub areas_append : (first second : List Command) → areas (first ++ second) ≡ areas first ++ areas second
 areas_append [] second = refl
@@ -91,31 +88,6 @@ box_drawn record { button = record { area = some at; enabled = enabled; over = o
   let label = indented at (sum (box_side at) (at.height / 4)) in
   areas_append fills (tick ∷ [ written label (style shown.face) (from + 1) to ])
   ∙ sym (areas_append fills (tick0 ∷ [ written label (style shown.face) (0 + 1) 0 ]))
-
--- A part of a part is a part.
-within : (outer middle inner : Rect) → Within outer middle → Within middle inner → Within outer inner
-within outer middle inner (left, right, top, bottom) (left_, right_, top_, bottom_) =
-  (omega (left, left_), omega (right, right_), omega (top, top_), omega (bottom, bottom_))
-
-each_within : (outer middle : Rect) (rects : List Rect) → Within outer middle → EachInside middle rects
-  → EachInside outer rects
-each_within outer middle rects around each i r found = within outer middle r around (each i r found)
-
-pub block_in-returns-clause-section {𝓁} : block_in-returns-clause-section-goal {𝓁}
-block_in-returns-clause-section known =
-  within known.args.page known.args.at _ known.requires.inside known.block.ensures.section
-
-pub block_in-returns-clause-captions {𝓁} : block_in-returns-clause-captions-goal {𝓁}
-block_in-returns-clause-captions known =
-  each_within known.args.page known.args.at _ known.requires.inside known.block.ensures.captions
-
-pub block_in-returns-clause-samples {𝓁} : block_in-returns-clause-samples-goal {𝓁}
-block_in-returns-clause-samples known =
-  each_within known.args.page known.args.at _ known.requires.inside known.block.ensures.samples
-
-pub block_in-returns-clause-below {𝓁} : block_in-returns-clause-below-goal {𝓁}
-block_in-returns-clause-below known =
-  within known.args.page known.args.at _ known.requires.inside known.block.ensures.below
 
 -- A row that isn't seen has no label.
 pub row_label-returns-else-label_area-clause-areas {𝓁} : row_label-returns-else-label_area-clause-areas-goal {𝓁}
