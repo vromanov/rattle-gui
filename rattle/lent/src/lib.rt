@@ -70,6 +70,22 @@ pub fn keep_scan_setting(key: &str, number: u32) -> u32 {
     }
 }
 
+/// The bytes that a file takes on the disk, as `GetCompressedFileSizeW` says for its name, such as those of a file that
+/// Windows packed itself. `path` is the whole path as `long_path` starts it, ended by a zero. `None` if Windows doesn't say.
+/// A size whose low half is all ones reads as that failure: no disk gives out such a number of bytes.
+pub fn taken_size(path: &[u16]) -> Option<u64> {
+    if path.last() != Some(&0) {
+        return None;
+    }
+    let kernel = Library::load("kernel32.dll").unwrap();
+    let mut high = 0u32;
+    let high_to: *mut u32 = &mut high;
+    let low = unsafe {
+        kernel.get("GetCompressedFileSizeW").call(&[path.as_ptr() as usize, high_to as usize]) as u32
+    };
+    if low == u32::MAX { None } else { Some((high as u64) << 32 | low as u64) }
+}
+
 /// The used and the free bytes of the drive whose root `root` is, as `long_path` gives it. `None` if `root` is no root of a drive
 /// of this computer, or Windows doesn't say.
 pub fn drive_space(root: &[u16]) -> Option<(u64, u64)> {

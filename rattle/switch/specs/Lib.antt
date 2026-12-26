@@ -1,7 +1,8 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.draw.specs use filled, written
 from Rattle.draw.types use Command, Style
-from Rattle.layout.specs use holds_at, indented, point, shrunk, sum
+from Rattle.layout.specs use holds_at, point, sum
+pub from Rattle.layout.specs use indented, shrunk
 from Rattle.layout.types use Rect
 from Rattle.scene.types use Area, Node
 from Rattle.switch.types use Switch
