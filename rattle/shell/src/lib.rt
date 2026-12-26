@@ -150,7 +150,7 @@ pub fn run<N: Drop, P: Program<N>>(title: &str, program: P, news: impl FnMut(&P)
 /// Like `run`, with the colours of `theme` in place of the ones that Windows is set to, if it is given. A test takes its
 /// pictures of both themes so, without changing the person's setting.
 pub fn run_as<N: Drop, P: Program<N>>(
-    title: &str, theme: Option<Theme>, mut program: P, mut news: impl FnMut(&P) -> Option<N>,
+    title: &str, mut theme: Option<Theme>, mut program: P, mut news: impl FnMut(&P) -> Option<N>,
 ) {
     let screen = Screen::open(title).expect("Windows opened no window");
     let mut driver = Driver::new(screen.reduced_motion(), look(&screen, &theme));
@@ -191,6 +191,12 @@ pub fn run_as<N: Drop, P: Program<N>>(
                     screen.follow_theme();
                     let inputs = vec![Input::LessMotion(screen.reduced_motion()), Input::Theme(look(&screen, &theme))];
                     let (orders, steps) = driver.feed(&mut program, inputs);
+                    steps.forget();
+                    scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
+                }
+                Class::Colours => {
+                    theme = Some(if event.wparam == 1 { Theme::Light } else { Theme::Dark });
+                    let (orders, steps) = driver.feed(&mut program, vec![Input::Theme(look(&screen, &theme))]);
                     steps.forget();
                     scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                 }

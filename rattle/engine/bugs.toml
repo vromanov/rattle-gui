@@ -357,3 +357,10 @@ meaning = "the wheel's point has its sides swapped"
 file = "src/messages.rt"
 old = "(signed(lparam % 65536), signed(lparam / 65536 % 65536))"
 new = "(signed(lparam / 65536 % 65536), signed(lparam % 65536))"
+
+[[bug]]
+name = "colours_unheard"
+meaning = "a test that chooses the light colours keeps the ones of Windows"
+file = "src/messages.rt"
+old = "        Class::Colours\n"
+new = "        Class::Other\n"

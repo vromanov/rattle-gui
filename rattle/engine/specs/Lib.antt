@@ -4,7 +4,7 @@ from Rattle.draw.types use Palette
 from Rattle.engine.types use All, Animate, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
   Input, Keep, Key, Key-Type, Less, LessMotion, Moved, News, Nothing, Orders, Passes, Pressed, Redraw, Sized, Start, Steps, Stop, Tab, Theme,
   Tick, Timer, Free, Delete, Down, End, Home, Left, PageDown, PageUp, Released, Right, Space, Typed, Up, Wheel, Mark, Moves, Moving, Scene, Take, Zoom
-from Rattle.engine.types use messages-Class, Character, Other, Paint, Scale, Settings, Wheeled
+from Rattle.engine.types use messages-Class, Character, Colours, Other, Paint, Scale, Settings, Wheeled
 from Rattle.layout.types use Rect
 from RattleIntegers.Integer use ℤ, neg_ℤ, pos, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
 from RattleGenerated.Prelude use ⊤
@@ -256,7 +256,8 @@ class_of message wparam = cond (eqb message 15) Paint
   (cond (eqb message 736) Scale
   (cond (eqb message 275 && cond (eqb wparam 2) false true) News
   (cond (eqb message 522) Wheeled
-  (cond (eqb message 258) Character Other)))))
+  (cond (eqb message 258) Character
+  (cond (eqb message 32769) Colours Other))))))
 
 -- The signed distance of the wheel, in the high word of `wparam`: 120 is one step away from the person.
 abbrev pub wheel_of : ℕ → ℤ

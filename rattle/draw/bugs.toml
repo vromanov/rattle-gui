@@ -61,12 +61,6 @@ old = "Theme::Light => palette.accent,"
 new = "Theme::Light => colour,"
 
 [[bug]]
-name = "light_keeps_colours"
-meaning = "a light theme does not turn a tile's colour around"
-old = "Theme::Light => invert(colour),"
-new = "Theme::Light => colour,"
-
-[[bug]]
 name = "mix_backwards"
 meaning = "full strength gives the colour behind"
 old = "let low = (from % 256 * strength + to % 256 * (FULL - strength)) / FULL;"
@@ -113,17 +107,76 @@ new = "        Theme::Light => 0xf0f0f0,"
 [[bug]]
 name = "light_hint_bright"
 meaning = "the light theme hint is too bright"
-old = "        Theme::Light => 0x606060,"
+old = "        Theme::Light => 0x585858,"
 new = "        Theme::Light => 0xa8a29c,"
-
-[[bug]]
-name = "invert_loses_high_byte"
-meaning = "inversion changes the high byte of a colour"
-old = "    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216"
-new = "    low + middle * 256 + high * 65536"
 
 [[bug]]
 name = "number_made_twice"
 meaning = "the picture is right, but the number is also written into a list of its own first"
 old = "words::push_number(&mut self.texts, number)"
 new = "let mut other = FrameList::new(0u16, 20);\n        let wasted = words::push_number(&mut other, number);\n        let mut steps = words::push_number(&mut self.texts, number);\n        steps.add(wasted);\n        steps"
+
+[[bug]]
+name = "light_hint_weak"
+meaning = "the light hint has less than 4.5 of contrast on what is off"
+old = "        Theme::Light => 0x585858,"
+new = "        Theme::Light => 0x606060,"
+
+[[bug]]
+name = "tile_loses_high_byte"
+meaning = "a light colour loses its high byte"
+old = """
+        + colour / 16777216 * 16777216
+}"""
+new = """
+
+}"""
+
+[[bug]]
+name = "tile_keeps_dark"
+meaning = "a light theme leaves the tiles dark"
+old = "        Theme::Light => light_of(colour),"
+new = "        Theme::Light => colour,"
+
+[[bug]]
+name = "tile_loses_hue"
+meaning = "a tile gets another hue: the lightness is taken from the largest part alone"
+old = "    let ends = most + least;"
+new = "    let ends = most + most;"
+
+[[bug]]
+name = "tile_not_clamped"
+meaning = "a part of a light colour runs into the next one"
+old = "    if light < 255 { light } else { 255 }"
+new = "    light"
+
+[[bug]]
+name = "on_is_turned"
+meaning = "what is on has no light colour of its own"
+old = "            Theme::Light => 0xb7ada5,"
+new = "            Theme::Light => light_of(colour),"
+
+[[bug]]
+name = "off_too_dark"
+meaning = "what is off is too dark for its letters in light"
+old = "            Theme::Light => 0xd5d0cd,"
+new = "            Theme::Light => 0x808080,"
+
+[[bug]]
+name = "light_allocates"
+meaning = "a light colour takes new memory"
+old = """
+    let ends = most + least;"""
+new = """
+    let ends = most + least;
+    let scratch: Vec<u8> = Vec::with_capacity(8);
+    drop(scratch);"""
+
+[[bug]]
+name = "light_lazy"
+meaning = "a lazy light theme gives black"
+old = """
+    light_part(low, ends) + light_part(middle, ends) * 256 + light_part(high, ends) * 65536
+        + colour / 16777216 * 16777216"""
+new = """
+    0"""
