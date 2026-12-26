@@ -1,6 +1,6 @@
 # The list in the gallery: the mouse, the wheel, the keys, the bar, both themes, 100 and 200 %. Run it from the repo's
 # folder:
-#   out/hands.exe rattle/gallery/scripts/list.txt
+#   out/hands.exe crates/gallery/scripts/list.txt
 # "Try it" has a million rows. Its inside starts at 19 443, a row is 24 high, the bar is at x 149 to 165.
 # How far one step of the wheel goes is Windows' setting, so the wheel is only checked against itself.
 run out/gallery.exe dark

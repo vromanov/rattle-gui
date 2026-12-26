@@ -1,5 +1,5 @@
 # The switch in the gallery: the mouse, the keys, both themes, 100 and 200 %. Run it from the repo's folder:
-#   out/hands.exe rattle/gallery/scripts/switch.txt
+#   out/hands.exe crates/gallery/scripts/switch.txt
 # The pictures are compared with each other and not with stored ones: the accent colour and the fonts are the machine's.
 run out/gallery.exe dark
 scale 100

@@ -8,7 +8,7 @@ events, focus, drawing commands and the ready parts. What calls Windows is thin,
 The gallery shows each ready part in each state:
 
 ```
-coil exe rattle/gallery_exe gallery.exe
+coil exe crates/gallery_exe gallery.exe
 gallery.exe dark
 ```
 
@@ -34,11 +34,11 @@ It uses `rattle-base`. `diskmap` is its first program. Its windows are tested wi
 ## Commands
 
 ```
-coil all rattle                                  # the verdict and the planted bugs of every library
-coil exe rattle/gallery_exe gallery.exe          # the gallery
+coil all crates                                  # the verdict and the planted bugs of every library
+coil exe crates/gallery_exe gallery.exe          # the gallery
 ```
 
-`coil` reads `rattle/crates.paths` from its next version. Until then both commands stop at the first crate of another
+`coil` reads `crates/crates.paths` from its next version. Until then both commands stop at the first crate of another
 repository, with `declares no library`.
 
 How to build, prove and stay fast: see the repository `coil`.

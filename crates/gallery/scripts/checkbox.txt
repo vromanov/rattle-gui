@@ -1,5 +1,5 @@
 # The checkbox in the gallery: the mouse, the keys, both themes, 100 and 200 %. Run it from the repo's folder:
-#   out/hands.exe rattle/gallery/scripts/checkbox.txt
+#   out/hands.exe crates/gallery/scripts/checkbox.txt
 # "Try it" is at 26 352.
 run out/gallery.exe dark
 scale 100

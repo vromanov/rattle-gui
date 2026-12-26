@@ -1,5 +1,5 @@
 # The button in the gallery: the mouse, the keys, both themes, 100 and 200 %. Run it from the repo's folder:
-#   out/hands.exe rattle/gallery/scripts/button.txt
+#   out/hands.exe crates/gallery/scripts/button.txt
 # "Try it" is at 92 228. The line "Uses: N" under it counts the uses.
 run out/gallery.exe dark
 scale 100
