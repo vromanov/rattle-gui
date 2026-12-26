@@ -15,6 +15,56 @@ pub use windows::Event;
 /// SWP_NOZORDER | SWP_NOACTIVATE.
 const QUIETLY: usize = 0x14;
 
+const WM_KEYDOWN: u32 = 0x100;
+const WM_KEYUP: u32 = 0x101;
+const WM_SYSCOMMAND: u32 = 0x112;
+const WM_MOUSEMOVE: u32 = 0x200;
+const WM_LBUTTONDOWN: u32 = 0x201;
+const WM_LBUTTONUP: u32 = 0x202;
+const WM_RBUTTONDOWN: u32 = 0x204;
+const WM_NCLBUTTONDOWN: u32 = 0xa1;
+const WM_NCLBUTTONUP: u32 = 0xa2;
+const SC_SIZE: usize = 0xf000;
+/// How far an arrow moves an edge, as in Windows. With Ctrl it moves by one pixel.
+const ARROW: i32 = 8;
+
+/// A resize of the window that runs. Windows has a loop of its own for it, inside of which a program hears nothing and
+/// draws nothing, because the window procedure only queues what it is told. So the program takes the press on the border,
+/// and the "Size" of the window's menu, before Windows does, and moves the edges itself.
+#[derive(Clone, Copy)]
+pub struct Sizing {
+    /// The edges that move: -1 the left or the upper one, 1 the right or the lower one, 0 none yet.
+    across: i32,
+    down: i32,
+    /// The window as it was at the start: left, top, right and bottom on the screen.
+    before: [i32; 4],
+    /// Where on the screen the mouse took the edge. `None` while the arrows move it.
+    grip: Option<(i32, i32)>,
+    /// How far the arrows have moved the edges.
+    moved: (i32, i32),
+}
+
+/// The edges at the part of the border that was pressed, if it is one that sizes. `HTGROWBOX` and `HTLEFT` to
+/// `HTBOTTOMRIGHT`.
+fn edges_of(part: usize) -> Option<(i32, i32)> {
+    match part {
+        10 => Some((-1, 0)),
+        11 => Some((1, 0)),
+        12 => Some((0, -1)),
+        13 => Some((-1, -1)),
+        14 => Some((1, -1)),
+        15 => Some((0, 1)),
+        16 => Some((-1, 1)),
+        4 | 17 => Some((1, 1)),
+        _ => None,
+    }
+}
+
+/// The point that the second argument of a message of the mouse holds.
+fn point_of(lparam: usize) -> (i32, i32) {
+    (lparam as u16 as i16 as i32, (lparam >> 16) as u16 as i16 as i32)
+}
+
 const HKEY_CURRENT_USER: usize = 0xffff_ffff_8000_0001;
 /// RRF_RT_REG_DWORD.
 const ONLY_A_NUMBER: usize = 0x10;
@@ -269,6 +319,13 @@ pub struct Screen {
     get_key_state: Function,
     set_capture: Function,
     release_capture: Function,
+    get_capture: Function,
+    cursor_position: Function,
+    window_at: Function,
+    client_to_screen: Function,
+    update_window: Function,
+    metrics: Function,
+    track_mouse: Function,
     screen_to_client: Function,
     create_font: Function,
     create_dc: Function,
@@ -343,6 +400,13 @@ impl Screen {
                 get_key_state: user.get("GetKeyState"),
                 set_capture: user.get("SetCapture"),
                 release_capture: user.get("ReleaseCapture"),
+                get_capture: user.get("GetCapture"),
+                cursor_position: user.get("GetCursorPos"),
+                window_at: user.get("WindowFromPoint"),
+                client_to_screen: user.get("ClientToScreen"),
+                update_window: user.get("UpdateWindow"),
+                metrics: user.get("GetSystemMetrics"),
+                track_mouse: user.get("TrackMouseEvent"),
                 screen_to_client: user.get("ScreenToClient"),
                 create_font: gdi.get("CreateFontW"),
                 create_dc: gdi.get("CreateCompatibleDC"),
@@ -420,19 +484,137 @@ impl Screen {
         }
     }
 
-    /// Waits for a message and lets Windows handle it. `false` when the window is gone.
-    pub fn wait(&self) -> bool {
+    /// Waits for a message and lets Windows handle it, but for those that resize the window: `sizing` holds that resize
+    /// from one call to the next. `false` when the window is gone.
+    pub fn wait(&self, sizing: &mut Option<Sizing>) -> bool {
         let mut message: [usize; 6] = [0; 6];
         let at = message.as_mut_ptr() as usize;
         let got = unsafe { self.get_message.call(&[at, 0, 0, 0]) as u32 };
         if got == 0 || got == 0xffff_ffff {
             return false;
         }
-        unsafe {
-            self.translate_message.call(&[at]);
-            self.dispatch_message.call(&[at]);
+        if message[0] != self.window || !self.sizes(sizing, message[1] as u32, message[2], message[3]) {
+            unsafe {
+                self.translate_message.call(&[at]);
+                self.dispatch_message.call(&[at]);
+            }
         }
         true
+    }
+
+    /// Takes a message that starts, moves or ends a resize of the window. `false` leaves it to Windows.
+    fn sizes(&self, sizing: &mut Option<Sizing>, message: u32, wparam: usize, lparam: usize) -> bool {
+        // The mouse was taken away, as by another window that came to the front: the resize ends where it is.
+        if sizing.is_some() && !self.has_mouse() {
+            *sizing = None;
+        }
+        let Some(mut running) = *sizing else {
+            let start = match message {
+                WM_NCLBUTTONDOWN => edges_of(wparam).map(|(across, down)| (across, down, Some(point_of(lparam)))),
+                // `SC_SIZE` alone is the "Size" of the menu, which the arrows do.
+                WM_SYSCOMMAND if wparam == SC_SIZE => Some((0, 0, None)),
+                _ => None,
+            };
+            let Some((across, down, grip)) = start else { return false };
+            let mut before: [i32; 4] = [0; 4];
+            unsafe {
+                self.window_rect.call(&[self.window, before.as_mut_ptr() as usize]);
+                self.set_capture.call(&[self.window]);
+            }
+            *sizing = Some(Sizing { across, down, before, grip, moved: (0, 0) });
+            return true;
+        };
+        match message {
+            WM_MOUSEMOVE => {
+                if let Some(grip) = running.grip {
+                    // A move without the left button: it came up, and the window didn't hear it.
+                    if wparam & 1 == 0 {
+                        self.stop_sizing(sizing);
+                        return true;
+                    }
+                    let now = self.mouse_on_screen(lparam);
+                    self.stretch(&running, (now.0 - grip.0, now.1 - grip.1));
+                }
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_NCLBUTTONUP | WM_RBUTTONDOWN => self.stop_sizing(sizing),
+            WM_KEYDOWN => {
+                let (across, down) = match wparam {
+                    0x25 => (-1, 0),
+                    0x27 => (1, 0),
+                    0x26 => (0, -1),
+                    0x28 => (0, 1),
+                    0x0d => {
+                        self.stop_sizing(sizing);
+                        return true;
+                    }
+                    // Esc gives the window its old place back.
+                    0x1b => {
+                        self.stretch(&running, (0, 0));
+                        self.stop_sizing(sizing);
+                        return true;
+                    }
+                    _ => return true,
+                };
+                // The first arrow to a side takes its edge, as in Windows, and each further one moves it.
+                let step = if (unsafe { self.get_key_state.call(&[0x11]) } as u16 & 0x8000) != 0 { 1 } else { ARROW };
+                if across != 0 && running.across == 0 {
+                    running.across = across;
+                } else if down != 0 && running.down == 0 {
+                    running.down = down;
+                } else {
+                    running.moved = (running.moved.0 + across * step, running.moved.1 + down * step);
+                    self.stretch(&running, running.moved);
+                }
+                *sizing = Some(running);
+            }
+            // The keys that were taken don't reach the program when they come up either.
+            WM_KEYUP => {}
+            _ => return false,
+        }
+        true
+    }
+
+    fn stop_sizing(&self, sizing: &mut Option<Sizing>) {
+        *sizing = None;
+        self.release_mouse();
+    }
+
+    /// Where the mouse is on the screen. A desktop without one, as of a test, has only what its message says.
+    fn mouse_on_screen(&self, lparam: usize) -> (i32, i32) {
+        let mut point: [i32; 2] = [0; 2];
+        if unsafe { self.cursor_position.call(&[point.as_mut_ptr() as usize]) } != 0 {
+            return (point[0], point[1]);
+        }
+        let (x, y) = point_of(lparam);
+        point = [x, y];
+        unsafe { self.client_to_screen.call(&[self.window, point.as_mut_ptr() as usize]) };
+        (point[0], point[1])
+    }
+
+    /// Moves the edges this far from where they were, within the sizes that Windows allows, and has the window painted.
+    fn stretch(&self, sizing: &Sizing, by: (i32, i32)) {
+        // SM_CXMINTRACK, SM_CYMINTRACK, SM_CXMAXTRACK and SM_CYMAXTRACK.
+        let metric = |which: usize| (unsafe { self.metrics.call(&[which]) }) as i32;
+        let (narrowest, lowest) = (metric(34), metric(35));
+        let (widest, highest) = (metric(59).max(narrowest), metric(60).max(lowest));
+        let [mut left, mut top, mut right, mut bottom] = sizing.before;
+        if sizing.across < 0 {
+            left = left.saturating_add(by.0).clamp(right.saturating_sub(widest), right.saturating_sub(narrowest));
+        } else if sizing.across > 0 {
+            right = right.saturating_add(by.0).clamp(left.saturating_add(narrowest), left.saturating_add(widest));
+        }
+        if sizing.down < 0 {
+            top = top.saturating_add(by.1).clamp(bottom.saturating_sub(highest), bottom.saturating_sub(lowest));
+        } else if sizing.down > 0 {
+            bottom = bottom.saturating_add(by.1).clamp(top.saturating_add(lowest), top.saturating_add(highest));
+        }
+        unsafe {
+            self.set_window_pos.call(&[
+                self.window, 0, left as usize, top as usize, (right - left) as usize, (bottom - top) as usize, QUIETLY,
+            ]);
+            // `WM_PAINT` comes now. Left to itself it waits until the mouse rests.
+            self.update_window.call(&[self.window]);
+        }
     }
 
     /// The oldest event that a message caused.
@@ -472,6 +654,37 @@ impl Screen {
 
     pub fn release_mouse(&self) {
         unsafe { self.release_capture.call(&[]) };
+    }
+
+    /// Whether the messages of the mouse come to this window also from outside of it.
+    pub fn has_mouse(&self) -> bool {
+        (unsafe { self.get_capture.call(&[]) }) as usize == self.window
+    }
+
+    /// How many rows one step of the wheel moves, as the person has set it. `u32::MAX` means a page.
+    pub fn wheel_lines(&self) -> u32 {
+        // `SPI_GETWHEELSCROLLLINES`. Windows' own number where it doesn't answer.
+        let mut lines: [u32; 1] = [3];
+        unsafe { self.system_parameters.call(&[0x68, 0, lines.as_mut_ptr() as usize, 0]) };
+        lines[0]
+    }
+
+    /// Asks Windows to say `WM_MOUSELEAVE` once the mouse is no longer over this window. It asks only while the mouse is
+    /// over it: for a move that a program posted, with the mouse elsewhere or on a desktop without one, Windows would say
+    /// at once that the mouse left.
+    pub fn watch_mouse_leaving(&self) {
+        let mut point: [i32; 2] = [0; 2];
+        if unsafe { self.cursor_position.call(&[point.as_mut_ptr() as usize]) } == 0 {
+            return;
+        }
+        // A point goes by value, the first number in the low half.
+        let at = (point[1] as u32 as usize) << 32 | point[0] as u32 as usize;
+        if unsafe { self.window_at.call(&[at]) } as usize != self.window {
+            return;
+        }
+        // TRACKMOUSEEVENT: its size and `TME_LEAVE`, the window, and the time for hovering, which isn't asked for.
+        let request: [usize; 3] = [2 << 32 | 24, self.window, 0];
+        unsafe { self.track_mouse.call(&[request.as_ptr() as usize]) };
     }
 
     /// The point of the inside of the window that is at this point of the screen.

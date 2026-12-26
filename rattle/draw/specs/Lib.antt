@@ -1,5 +1,5 @@
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌, min
-from Rattle.draw.types use Caption, Centre, Command, Dark, Fill, Hint, Light, Look, Palette, Style, Theme, Title, TitleRight, Write
+from Rattle.draw.types use Caption, Centre, CentreHint, Command, Dark, Fill, Hint, Light, Look, Palette, Style, Theme, Title, TitleRight, Write
 from Rattle.layout.types use Rect
 from RattleGenerated.Prelude use ⊤
 from native.Bool use eqb, leb, ltb
@@ -68,7 +68,8 @@ colour palette c = cond (eqb c 0x1e1a18) (background palette)
   (cond (eqb c 0xa8a29c) (hint palette)
   (cond (eqb c 0x5a5048) (in_theme palette.theme c 0xb7ada5)
   (cond (eqb c 0x322d2a) (in_theme palette.theme c 0xd5d0cd)
-  (in_theme palette.theme c (light_of c)))))))
+  (cond (eqb c 0x463f3a) (in_theme palette.theme c 0xc6bfb9)
+  (in_theme palette.theme c (light_of c))))))))
 
 abbrev pub part : (from to strength : ℕ) → ℕ
 part from to strength = (from * strength + to * (1000 - strength)) / 1000
@@ -103,6 +104,7 @@ look_of TitleRight = look true 0xf0f0f0 0x8826
 look_of Caption = look false 0xf0f0f0 0x8824
 look_of Hint = look false 0xa8a29c 0x8824
 look_of Centre = look true 0xf0f0f0 0x8825
+look_of CentreHint = look true 0xa8a29c 0x8825
 
 abbrev pub font_pixels : (is_large : Bool) → (dpi : ℕ) → ℕ
 font_pixels is_large dpi = cond is_large 15 12 * dpi / 96 % 2 ^ 32
@@ -165,10 +167,11 @@ abbrev pub Readable : (a b : ℕ) → Type 0
 Readable a b = readable_by a b ≡ true
 
 -- Every text that can stand on every ground of this palette: large, small and hint letters on the background, and those
--- on what is on and on what is off. No accent colour of Windows is behind a text or in one: it only rings what has the focus.
+-- on what is on, on what is off and on what the mouse is over. No accent colour of Windows is behind a text or in one: it only rings what has the focus.
 abbrev pub AllReadable : Palette → Type 0
 AllReadable p = Readable (colour p 0xf0f0f0) (colour p 0x1e1a18) × Readable (colour p 0xa8a29c) (colour p 0x1e1a18)
-  × Readable (colour p 0xf0f0f0) (colour p 0x5a5048) × Readable (colour p 0xa8a29c) (colour p 0x322d2a)
+  × Readable (colour p 0xf0f0f0) (colour p 0x5a5048) × Readable (colour p 0xa8a29c) (colour p 0x322d2a) × Readable (colour p 0xf0f0f0) (colour p 0x322d2a)
+  × Readable (colour p 0xf0f0f0) (colour p 0x463f3a)
 
 -- The two numbers of `v` hold the curve of sRGB: the fifth power of each against the twelfth of its argument, which is
 -- `(1000 v + 14025) / 269025`.

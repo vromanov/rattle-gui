@@ -22,6 +22,8 @@ pub const HINT: u32 = 0xa8a29c;
 /// What a part fills behind a text: what is on, with `FOREGROUND` letters, and what is off, with `HINT` letters.
 pub const ON: u32 = 0x5a5048;
 pub const OFF: u32 = 0x322d2a;
+/// What a button fills behind its caption while the mouse is over it. Only `FOREGROUND` letters are readable on it.
+pub const HOVER: u32 = 0x463f3a;
 
 /// The strength of a colour that is not mixed with anything.
 pub const FULL: u32 = 1000;
@@ -42,6 +44,8 @@ pub enum Style {
     Hint,
     /// Large letters in the middle.
     Centre,
+    /// Large and darker letters in the middle.
+    CentreHint,
 }
 
 /// What a renderer has to draw.
@@ -385,6 +389,12 @@ pub fn colour(palette: Palette, colour: u32) -> u32
             Theme::Light => 0xd5d0cd,
         };
     }
+    if colour == HOVER {
+        return match palette.theme {
+            Theme::Dark => colour,
+            Theme::Light => 0xc6bfb9,
+        };
+    }
     match palette.theme {
         Theme::Dark => colour,
         Theme::Light => light_of(colour),
@@ -441,6 +451,7 @@ pub fn look_of(style: Style) -> Look
         Style::Caption => Look { is_large: false, colour: FOREGROUND, place: 0x8824 },
         Style::Hint => Look { is_large: false, colour: HINT, place: 0x8824 },
         Style::Centre => Look { is_large: true, colour: FOREGROUND, place: 0x8825 },
+        Style::CentreHint => Look { is_large: true, colour: HINT, place: 0x8825 },
     }
 }
 

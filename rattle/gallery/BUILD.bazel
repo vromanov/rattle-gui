@@ -5,10 +5,13 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "//crates/buffer",
+        "//crates/button",
         "//crates/draw",
         "//crates/engine",
         "//crates/flow",
         "//crates/layout",
+        "//crates/list",
+        "//crates/listbox",
         "//crates/steps",
         "//crates/switch",
         "@rattle//library/std",

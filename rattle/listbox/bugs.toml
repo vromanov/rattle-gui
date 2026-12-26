@@ -1,0 +1,134 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "partial_row_counted"
+meaning = "a row that is cut at the bottom counts as seen, so it is drawn outside"
+old = "smaller(shrunk(at, ring_of(self.row)).height / self.row, self.most)"
+new = "smaller(shrunk(at, ring_of(self.row)).height / self.row + 1, self.most)"
+
+[[bug]]
+name = "rows_beyond_room"
+meaning = "more rows are seen than the program has room for"
+old = "smaller(shrunk(at, ring_of(self.row)).height / self.row, self.most)"
+new = "shrunk(at, ring_of(self.row)).height / self.row"
+
+[[bug]]
+name = "scrolled_past_the_end"
+meaning = "the list can be scrolled so that it shows fewer rows than fit"
+old = "let first = smaller(self.offset, last);"
+new = "let first = smaller(self.offset, self.total);"
+
+[[bug]]
+name = "click_selects_the_next"
+meaning = "a click selects the row below the one under the mouse"
+old = "if i < shown { Some(first + i) } else { None }"
+new = "if i + 1 < shown { Some(first + i + 1) } else { None }"
+
+[[bug]]
+name = "up_wraps_to_the_end"
+meaning = "Up on the first row jumps to the last"
+old = "ScrollKey::Up => row.saturating_sub(1),"
+new = "ScrollKey::Up => if row == 0 { last } else { row - 1 },"
+
+[[bug]]
+name = "key_without_focus"
+meaning = "a list without the focus reacts to a key"
+old = "if !self.focused || self.total == 0 || self.area.is_none() {\n            return false;"
+new = "if self.total == 0 || self.area.is_none() {\n            return false;"
+
+[[bug]]
+name = "selection_out_of_sight"
+meaning = "a key selects a row and leaves it out of sight"
+old = "            let moved = list::reveal(self.position(), row as usize);\n            self.offset = smaller_row(moved.offset, self.total);\n"
+new = ""
+
+[[bug]]
+name = "wheel_elsewhere"
+meaning = "the wheel moves the list also when the mouse is beside it"
+old = "        if !self.reached(x, y) {\n            return false;\n        }\n        let before = self.look();\n        let amount"
+new = "        let before = self.look();\n        let amount"
+
+[[bug]]
+name = "wheel_upside_down"
+meaning = "the wheel moves the list the wrong way"
+old = "rows, steps > 0);"
+new = "rows, steps < 0);"
+
+[[bug]]
+name = "page_is_one_row"
+meaning = "the wheel setting of a page moves one row"
+old = "let amount = if lines == PAGE { self.visible() } else { lines };"
+new = "let amount = if lines == PAGE { 1 } else { lines };"
+
+[[bug]]
+name = "click_puts_the_light_out"
+meaning = "when the window gives the mouse back after a click, the row under the mouse stops looking lit"
+old = "        if self.grab.is_none() {\n            return false;\n        }\n"
+new = ""
+
+[[bug]]
+name = "thumb_stays_held"
+meaning = "after a drag the list still follows the mouse"
+old = "        let before = self.look();\n        self.grab = None;\n"
+new = "        let before = self.look();\n"
+
+[[bug]]
+name = "drag_jumps_under_the_mouse"
+meaning = "a held thumb jumps so that its top is under the mouse"
+old = "self.grab = Some(taken - thumb.top);"
+new = "self.grab = Some(0);"
+
+[[bug]]
+name = "thumb_leaves_the_bar"
+meaning = "the thumb of a list at its end reaches below the bar"
+old = "let top = if down < free as u64 { down as u32 } else { free };"
+new = "let top = if down < free as u64 { down as u32 } else { track };"
+
+[[bug]]
+name = "thumb_vanishes"
+meaning = "the thumb of a very long list has no height, so it can't be taken"
+old = "let wanted = if share < least { least } else { share };"
+new = "let wanted = share;"
+
+[[bug]]
+name = "redraw_missed"
+meaning = "a new selection that is the only change isn't drawn"
+old = "|| !is_same(before.over, after.over) || before.ringed != after.ringed"
+new = "|| before.ringed != after.ringed"
+
+[[bug]]
+name = "always_redrawn"
+meaning = "the list asks to be drawn again when nothing looks different"
+old = "before.first != after.first || before.shown != after.shown ||"
+new = "true ||"
+
+[[bug]]
+name = "ring_unseen"
+meaning = "the focus has no ring"
+old = "            out.fill(at, MARKED, MARKED);\n            out.fill(self.inner(at), OFF, OFF);"
+new = "            out.fill(at, OFF, OFF);\n            out.fill(self.inner(at), OFF, OFF);"
+
+[[bug]]
+name = "label_of_a_hidden_row"
+meaning = "a row that isn't seen gets a place below the list"
+old = "        if i >= shown {\n            return None;\n        }\n"
+new = ""
+
+[[bug]]
+name = "lazy_wheel"
+meaning = "the wheel does nothing"
+old = "        if !self.reached(x, y) {\n            return false;\n        }\n        let before = self.look();\n        let amount"
+new = "        return false;\n        #[allow(unreachable_code)]\n        let before = self.look();\n        let amount"
+
+[[bug]]
+name = "frame_allocates"
+meaning = "each frame takes new memory"
+old = "        let Some(at) = self.area else { return };\n        let look = self.look();\n"
+new = "        let Some(at) = self.area else { return };\n        let mut kept: Vec<u32> = Vec::new();\n        kept.push(1);\n        let look = self.look();\n"
+
+[[bug]]
+name = "held_unseen"
+meaning = "a held thumb looks like one at rest"
+old = "let colour = if look.held { MARKED } else { HINT };"
+new = "let colour = HINT;"
+

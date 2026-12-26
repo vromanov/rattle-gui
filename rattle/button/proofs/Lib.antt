@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.button.crate.needs use impl-Button-draw-returns-else-area-clause-commands-goal,
+  impl-Button-draw-returns-else-area-clause-texts-goal, impl-Checkbox-draw-returns-else-area-clause-commands-goal,
+  impl-Checkbox-draw-returns-else-area-clause-texts-goal, write_tick-returns-then-not-checked-clause-commands-goal,
+  write_tick-returns-then-not-checked-clause-texts-goal
+from Rattle.button.specs use check, check_commands, check_texts, check_texts_in, commands, state, texts, tick_commands, tick_text
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append_assoc)
+
+-- A part that isn't shown draws nothing.
+pub impl-Button-draw-returns-else-area-clause-commands {𝓁} : impl-Button-draw-returns-else-area-clause-commands-goal {𝓁}
+impl-Button-draw-returns-else-area-clause-commands known =
+  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.commands.items, commands, state)
+
+pub impl-Button-draw-returns-else-area-clause-texts {𝓁} : impl-Button-draw-returns-else-area-clause-texts-goal {𝓁}
+impl-Button-draw-returns-else-area-clause-texts known =
+  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.texts.items, texts, state)
+
+pub impl-Checkbox-draw-returns-else-area-clause-commands {𝓁} : impl-Checkbox-draw-returns-else-area-clause-commands-goal {𝓁}
+impl-Checkbox-draw-returns-else-area-clause-commands known =
+  grind only (known.end-out, known.in-None.is, known.area-at.ensures.value, append-nil known.args.out.old.commands.items,
+    check_commands, check, state)
+
+pub impl-Checkbox-draw-returns-else-area-clause-texts {𝓁} : impl-Checkbox-draw-returns-else-area-clause-texts-goal {𝓁}
+impl-Checkbox-draw-returns-else-area-clause-texts known =
+  grind only (known.end-out, known.in-None.is, known.area-at.ensures.value, append-nil known.args.out.old.texts.items,
+    check_texts, check_texts_in, check, state)
+
+-- A box that isn't ticked has no tick.
+pub write_tick-returns-then-not-checked-clause-commands {𝓁} : write_tick-returns-then-not-checked-clause-commands-goal {𝓁}
+write_tick-returns-then-not-checked-clause-commands known =
+  grind only (known.end-out, known.if-not-checked.is, append-nil known.args.out.old.commands.items, tick_commands)
+
+pub write_tick-returns-then-not-checked-clause-texts {𝓁} : write_tick-returns-then-not-checked-clause-texts-goal {𝓁}
+write_tick-returns-then-not-checked-clause-texts known =
+  grind only (known.end-out, known.if-not-checked.is, append-nil known.args.out.old.texts.items, tick_text)

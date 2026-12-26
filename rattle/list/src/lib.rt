@@ -138,6 +138,24 @@ pub fn bar(state: Scroll, offset: usize) -> Scroll
     scroll_to(state, offset)
 }
 
+/// Scrolls only as far as it takes to show a row: a row that is already seen moves nothing. `focus_into_view` counts
+/// from the start of the list instead.
+pub fn reveal(state: Scroll, row: usize) -> Scroll
+    requires { (0 < state.visible) × (row < state.total) }
+    ensures { result ≡ specs.Reveal state row }
+    ensures valid { specs.ValidScroll result }
+    ensures seen { (result.offset ≤ row) × (row < result.offset + result.visible) }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if row < state.offset {
+        scroll_to(state, row)
+    } else if row - state.offset >= state.visible {
+        scroll_to(state, row - state.visible + 1)
+    } else {
+        scroll_to(state, state.offset)
+    }
+}
+
 /// Scrolls enough to show the focused row.
 pub fn focus_into_view(state: Scroll, focus: usize) -> Scroll
     requires { (specs.ValidScroll state) × (0 < state.visible) × (focus < state.total) }

@@ -180,3 +180,9 @@ old = """
         + colour / 16777216 * 16777216"""
 new = """
     0"""
+
+[[bug]]
+name = "hover_stays_dark"
+meaning = "a light theme keeps the dark ground under the mouse"
+old = "            Theme::Light => 0xc6bfb9,"
+new = "            Theme::Light => colour,"

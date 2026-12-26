@@ -1,0 +1,392 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A menu that opens at a point, stays inside the window and is worked by the mouse or the keys.
+//!
+//! While it is open, the program passes every input to it and none to what lies under it. A click beside it closes it.
+//!
+//! It holds no label. The program writes each one at the place and in the style that `label` gives.
+
+use draw::{Picture, Style, HINT, HOVER, OFF};
+use layout::{holds, indented, shrunk, Rect};
+use list::ScrollKey;
+use steps::Steps;
+
+ghost { from Rattle.draw.types use Picture as Shown };
+ghost { from Rattle.layout.types use Rect as MenuRect };
+ghost { from Rattle.list.types use ScrollKey as Moving };
+
+/// The most items of a menu.
+pub const MOST: u32 = 8;
+
+/// What an event did to a menu.
+#[derive(Clone, Copy)]
+pub struct Answer {
+    /// The item that the person chose: once for one click or one key. The menu is then closed.
+    pub chosen: Option<u32>,
+    /// It looks different, so it has to be drawn again.
+    pub redraw: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Menu {
+    /// Where it stands while it is open. `None`: it is closed, and then nothing works it.
+    area: Option<Rect>,
+    /// The height of an item.
+    row: u32,
+    count: u32,
+    /// Which items can be chosen.
+    able: [bool; 8],
+    /// The item that Enter would choose: under the mouse, or reached by the keys.
+    lit: Option<u32>,
+}
+
+/// A coordinate of the mouse as a distance from the top or the left of the window: 0 before it.
+fn depth(value: i32) -> u32
+    ensures { result ≡ specs.depth value }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if value < 0 { 0 } else { value as u32 }
+}
+
+fn smaller(one: u32, other: u32) -> u32
+    ensures { result ≡ min one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if one < other { one } else { other }
+}
+
+fn larger(one: u32, other: u32) -> u32
+    ensures { result ≡ specs.larger one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if one < other { other } else { one }
+}
+
+/// How thick the edge of a menu is.
+fn edge(row: u32) -> u32
+    ensures { result ≡ specs.edge row }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    row / 11 + 1
+}
+
+/// Where a side of `length` starts that is wanted at `wanted`, so that it lies between `low` and `high`. It opens back
+/// from the point if there is no room after it, and else stands against the far side.
+/// Steps: constant.
+fn start(wanted: u32, length: u32, low: u32, high: u32) -> u32
+    requires { (length ≤ high - low) × (low ≤ high) }
+    ensures { result ≡ specs.start wanted length low high }
+    ensures inside { (low ≤ result) × (result + length ≤ high) }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let wanted = larger(wanted, low);
+    if wanted <= high - length {
+        wanted
+    } else if wanted - low >= length && wanted <= high {
+        wanted - length
+    } else {
+        high - length
+    }
+}
+
+/// Where a menu of `count` items, `width` wide, stands in a window when it is wanted at a point.
+/// Steps: constant.
+pub fn place(window: Rect, x: i32, y: i32, width: u32, row: u32, count: u32) -> Rect
+    requires { specs.Fits window }
+    ensures { result ≡ specs.place window x y width row count }
+    ensures within { specs.Within window result }
+    spec { λ run. limited_to (λ _ _ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let wide = smaller(width, window.width);
+    let wanted = smaller(count, MOST).saturating_mul(row).saturating_add(edge(row) * 2);
+    let tall = smaller(wanted, window.height);
+    let left = start(depth(x), wide, window.x, window.x + window.width);
+    let top = start(depth(y), tall, window.y, window.y + window.height);
+    Rect { x: left, y: top, width: wide, height: tall }
+}
+
+fn is_same(one: Option<u32>, other: Option<u32>) -> bool
+    ensures same { result ≡ true → one ≡ other }
+    ensures different { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match (one, other) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+impl Menu {
+    /// Closed.
+    /// Memory: none.
+    pub fn new() -> Menu
+        ensures { specs.state result ≡ specs.fresh }
+    {
+        Menu { area: None, row: 0, count: 0, able: [false; 8], lit: None }
+    }
+
+    /// Opens at a point of a window. Opened by a key, the first item that can be chosen is lit.
+    /// Memory: none.
+    pub fn open(&mut self, window: Rect, x: i32, y: i32, width: u32, row: u32, count: u32, able: [bool; 8], keyed: bool)
+        requires { specs.Fits window }
+        ensures { specs.state self.new ≡ specs.opened window x y width row count able keyed }
+    {
+        self.area = Some(place(window, x, y, width, row, count));
+        self.row = row;
+        self.count = count;
+        self.able = able;
+        self.lit = None;
+        if keyed {
+            self.lit = self.from(0, true);
+        }
+    }
+
+    /// Closes it. It says whether it was open.
+    /// Memory: none.
+    pub fn close(&mut self) -> bool
+        ensures value { specs.state self.new ≡ specs.closed (specs.state self.old) }
+        ensures redraw { result ≡ specs.is_open (specs.state self.old) }
+    {
+        let was = self.area.is_some();
+        self.area = None;
+        self.lit = None;
+        was
+    }
+
+    pub fn is_open(&self) -> bool
+        ensures { result ≡ specs.is_open (specs.state self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.area.is_some()
+    }
+
+    /// The item that is lit.
+    pub fn lit(&self) -> Option<u32>
+        ensures { result ≡ (specs.state self.now).lit }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.lit
+    }
+
+    /// How many items are seen: all, or as many as fit whole in the window.
+    /// Steps: constant.
+    fn shown(&self) -> u32
+        ensures { result ≡ specs.shown (specs.state self.now) }
+        ensures few { result ≤ 8 }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return 0 };
+        if self.row == 0 {
+            return 0;
+        }
+        smaller(smaller(self.count, MOST), shrunk(at, edge(self.row)).height / self.row)
+    }
+
+    /// Whether the item can be chosen: it is seen, and it isn't switched off.
+    /// Steps: constant.
+    fn can(&self, i: u32) -> bool
+        ensures { result ≡ specs.can (specs.state self.now) i }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        if i < self.shown() { self.able[i as usize] } else { false }
+    }
+
+    /// The first item from `i` on that can be chosen, going down, or up and round with `down` false.
+    /// Steps: at most 8 rounds.
+    fn from(&self, i: u32, down: bool) -> Option<u32>
+        ensures { result ≡ specs.from (specs.state self.now) i down }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let shown = self.shown();
+        if shown == 0 {
+            return None;
+        }
+        let mut at = smaller(i, shown - 1);
+        let mut left = shown;
+        while left > 0 {
+            if self.can(at) {
+                return Some(at);
+            }
+            at = if down {
+                if at + 1 < shown { at + 1 } else { 0 }
+            } else if at == 0 {
+                shown - 1
+            } else {
+                at - 1
+            };
+            left -= 1;
+        }
+        None
+    }
+
+    /// The place of the item number `i`, the top one being 0.
+    /// Steps: constant.
+    fn item_area(&self, at: Rect, i: u32) -> Rect
+        ensures { result ≡ specs.item_area (specs.state self.now) at i }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let inner = shrunk(at, edge(self.row));
+        Rect { x: inner.x, y: inner.y.saturating_add(i.saturating_mul(self.row)), width: inner.width, height: self.row }
+    }
+
+    /// The item at a point that can be chosen.
+    /// Steps: constant.
+    fn item_at(&self, x: i32, y: i32) -> Option<u32>
+        ensures { result ≡ specs.item_at (specs.state self.now) x y }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return None };
+        let inner = shrunk(at, edge(self.row));
+        if self.row == 0 || !holds(inner, x, y) {
+            return None;
+        }
+        let i = depth(y).saturating_sub(inner.y) / self.row;
+        if self.can(i) { Some(i) } else { None }
+    }
+
+    /// Whether a point is on the open menu.
+    /// Steps: constant.
+    fn reached(&self, x: i32, y: i32) -> bool
+        ensures { result ≡ specs.reached (specs.state self.now) x y }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        match self.area {
+            Some(at) => holds(at, x, y),
+            None => false,
+        }
+    }
+
+    /// The mouse is at a point. On the menu the item under it is lit. Beside it nothing changes.
+    /// Memory: none.
+    pub fn moved(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.moved (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        if !self.reached(x, y) {
+            return false;
+        }
+        let before = self.lit;
+        self.lit = self.item_at(x, y);
+        !is_same(before, self.lit)
+    }
+
+    /// The left button went down at a point. Beside the menu it closes. On it nothing is chosen yet.
+    /// Memory: none.
+    pub fn down(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.down (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        if self.area.is_none() {
+            return false;
+        }
+        if !self.reached(x, y) {
+            return self.close();
+        }
+        self.moved(x, y)
+    }
+
+    /// The left button came up at a point: the item under it is chosen.
+    /// Memory: none.
+    pub fn up(&mut self, x: i32, y: i32) -> Answer
+        ensures value { specs.state self.new ≡ specs.up (specs.state self.old) x y }
+        ensures chosen { result.chosen ≡ specs.item_at (specs.state self.old) x y }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        match self.item_at(x, y) {
+            Some(i) => {
+                self.close();
+                Answer { chosen: Some(i), redraw: true }
+            }
+            None => Answer { chosen: None, redraw: false },
+        }
+    }
+
+    /// An arrow lights the next item that can be chosen, and goes round at the ends. `Home` and `End` light the first and
+    /// the last one.
+    /// Memory: none.
+    pub fn key(&mut self, key: ScrollKey) -> bool
+        ensures value { specs.state self.new ≡ specs.keyed (specs.state self.old) key }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        let shown = self.shown();
+        if shown == 0 {
+            return false;
+        }
+        let next = match key {
+            ScrollKey::Home => self.from(0, true),
+            ScrollKey::End => self.from(shown - 1, false),
+            ScrollKey::Down => match self.lit {
+                Some(i) if i < shown - 1 => self.from(i + 1, true),
+                _ => self.from(0, true),
+            },
+            ScrollKey::Up => match self.lit {
+                Some(i) if i > 0 => self.from(i - 1, false),
+                _ => self.from(shown - 1, false),
+            },
+            _ => self.lit,
+        };
+        let changed = !is_same(self.lit, next);
+        self.lit = next;
+        changed
+    }
+
+    /// Enter or Space: the lit item is chosen.
+    /// Memory: none.
+    pub fn press(&mut self) -> Answer
+        ensures value { specs.state self.new ≡ specs.pressed (specs.state self.old) }
+        ensures chosen { result.chosen ≡ specs.choice (specs.state self.old) }
+        ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        match self.lit {
+            Some(i) if self.can(i) => {
+                self.close();
+                Answer { chosen: Some(i), redraw: true }
+            }
+            _ => Answer { chosen: None, redraw: false },
+        }
+    }
+
+    /// Draws the edge, the ground and the ground of the lit item. Nothing while it is closed.
+    /// Memory: room for three more commands.
+    pub fn frame(&self, out: &mut Picture)
+        requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
+        ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.frame (specs.state self.now) }
+        ensures texts { out.new.texts.items ≡ out.old.texts.items }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 3 }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return };
+        out.fill(at, HINT, HINT);
+        out.fill(shrunk(at, edge(self.row)), OFF, OFF);
+        if let Some(i) = self.lit {
+            if self.can(i) {
+                out.fill(self.item_area(at, i), HOVER, HOVER);
+            }
+        }
+    }
+
+    /// Where the program writes the label of the item number `i`, and in which style: quiet letters for one that can't be
+    /// chosen. `None` if no such item is seen.
+    /// Steps: constant.
+    pub fn label(&self, i: u32) -> Option<(Rect, Style)>
+        ensures { result ≡ specs.label (specs.state self.now) i }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return None };
+        if i >= self.shown() {
+            return None;
+        }
+        let style = if self.can(i) { Style::Caption } else { Style::Hint };
+        Some((indented(self.item_area(at, i), self.row / 2), style))
+    }
+}

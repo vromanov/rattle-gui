@@ -159,3 +159,15 @@ name = "small_window_laid_twice"
 meaning = "the rectangles are right, but a window of up to 16 items is cut up two times"
 old = "        place_with(sums, low, high, area, out, &mut [none; 16])"
 new = "        let mut both = place_with(sums, low, high, area, out, &mut [none; 16]);\n        let again = place_with(sums, low, high, area, out, &mut [none; 16]);\n        both.add(again);\n        both"
+
+[[bug]]
+name = "point_past_the_right_edge"
+meaning = "the first point right of a place counts as in it"
+old = "x >= point(at.x) && x < right && y >= point(at.y) && y < bottom"
+new = "x >= point(at.x) && x <= right && y >= point(at.y) && y < bottom"
+
+[[bug]]
+name = "shrunk_on_one_side"
+meaning = "a smaller place loses only once on its width, so it sticks out to the right"
+old = "    let width = if by <= at.width / 2 { at.width - by * 2 } else { 0 };"
+new = "    let width = if by <= at.width / 2 { at.width - by } else { 0 };"

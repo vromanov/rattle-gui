@@ -373,3 +373,10 @@ meaning = "a test that chooses the light colours keeps the ones of Windows"
 file = "src/messages.rt"
 old = "        Class::Colours\n"
 new = "        Class::Other\n"
+
+[[bug]]
+name = "leaving_unheard"
+meaning = "the mouse leaves the window and the program isn't told, so what was under it stays lit"
+file = "src/messages.rt"
+old = "    } else if message == WM_MOUSELEAVE {\n        Some(Input::Moved { x: OUTSIDE, y: OUTSIDE })\n"
+new = ""

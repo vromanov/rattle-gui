@@ -1,17 +1,26 @@
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.button.specs use Check, allowed, blank, check, check_commands, check_pressed, check_up, commands, down,
+  fresh, moved, placed, presses, reached, releases, state, stepped, up
+use Rattle.button.specs as parts
+use Rattle.listbox.specs as lists
+from Rattle.list.types use ScrollKey
+from Rattle.listbox.types use ListBox
+from Rattle.button.types use Button, Checkbox
 from Rattle.draw.types use Command, Picture
-from Rattle.engine.types use Animate, Answer, BackTab, Enter, Input, Key, Key-Type, Nothing, Pressed, Sized, Space, Tab
-from Rattle.gallery.types use News
+from Rattle.engine.types use Animate, Answer, BackTab, Enter, Input, Key, Key-Type, Moved, Nothing, Pressed, Released, Sized,
+  Space, Tab, Down, End, Home, PageDown, PageUp, Up, Wheel
 from Rattle.flow.types use Direction, Node, Row
-from Rattle.gallery.types use Gallery, Places
-from Rattle.layout.specs use Within
+from Rattle.gallery.types use BoxPlaces, Boxes, ButtonPlaces, Buttons, Gallery, ListPlaces, Lists, Live, News, Places,
+  SwitchPlaces, Switches
+pub from Rattle.layout.specs use Within
+from Rattle.layout.specs use point, sum
 from Rattle.layout.types use Rect
-from Rattle.switch.specs use State, placed, state, stepped
 use Rattle.switch.specs as switching
 from Rattle.switch.types use Switch
 from RattleIntegers.Integer use ℤ
+from native.Bool use ltb
 from native.List use get_elem?
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
@@ -19,6 +28,31 @@ from std.Path use ◌≡◌
 
 abbrev pub empty : Rect
 empty = record { x = 0; y = 0; width = 0; height = 0; }
+
+abbrev pub nowhere : Places
+nowhere = record {
+  title = empty;
+  switches = record {
+    section = empty; try_caption = empty; left_caption = empty; right_caption = empty; focus_left_caption = empty;
+    focus_right_caption = empty; live = empty; left_on = empty; right_on = empty; focus_left = empty; focus_right = empty;
+  };
+  buttons = record {
+    section = empty; try_caption = empty; rest_caption = empty; over_caption = empty; down_caption = empty;
+    focus_caption = empty; off_caption = empty; live = empty; rest = empty; over = empty; down = empty; focus = empty;
+    off = empty; uses = empty;
+  };
+  boxes = record {
+    section = empty; try_caption = empty; clear_caption = empty; ticked_caption = empty; over_caption = empty;
+    down_caption = empty; focus_caption = empty; off_caption = empty; live = empty; clear = empty; ticked = empty;
+    over = empty; down = empty; focus = empty; off = empty;
+  };
+  lists = record {
+    section = empty; try_caption = empty; picked_caption = empty; over_caption = empty; focus_caption = empty;
+    held_caption = empty; few_caption = empty; live = empty; picked = empty; over = empty; focus = empty; held = empty;
+    few = empty;
+  };
+  hint = empty; row = 0;
+}
 
 abbrev pub whole : (width height : ℕ) → Rect
 whole width height = record { x = 0; y = 0; width = width; height = height; }
@@ -32,22 +66,215 @@ leaf min_width min_height weight = record {
   first_child = 0; child_count = 0;
 }
 
-abbrev pub group : Direction → (gap margin : ℕ) → Node
-group direction gap margin = record {
+abbrev pub group : Direction → (gap margin count : ℕ) → Node
+group direction gap margin count = record {
   direction = direction; gap = gap; margin = margin; min_width = 0; min_height = 0; weight = 1; first_child = 1;
-  child_count = 6;
+  child_count = count;
 }
 
 abbrev pub Fits : Rect → Type 0
 Fits r = (r.x + r.width < 2 ^ 32) × (r.y + r.height < 2 ^ 32)
 
+abbrev pub EachInside : Rect → List Rect → Type 0
+EachInside area rects = (i : ℕ) (r : Rect) → get_elem? rects i ≡ some r → Within area r
+
 -- What one can tell of a switch of the gallery.
-abbrev pub seen : Switch → State
-seen switch = state switch
+abbrev pub seen : Switch → switching.State
+seen switch = switching.state switch
 
 -- A switch that stands still at a place.
-abbrev pub still : Rect → (on : ℕ) → Option ℕ → State
+abbrev pub still : Rect → (on : ℕ) → Option ℕ → switching.State
 still area on focus = record { area = some area; on = on; focus = focus; }
+
+abbrev pub switch_states : Switches → List switching.State
+switch_states s = [ seen s.left_on, seen s.right_on, seen s.focus_left, seen s.focus_right ]
+
+abbrev pub switch_samples : SwitchPlaces → List switching.State
+switch_samples at = [
+  still at.left_on 0 none, still at.right_on 1 none, still at.focus_left 0 (some 0), still at.focus_right 0 (some 1)
+]
+
+abbrev pub middle : Rect → ℤ × ℤ
+middle at = (point (sum at.x (at.width / 2)), point (sum at.y (at.height / 2)))
+
+abbrev pub pressing : Button → parts.State
+pressing button = state button
+
+abbrev pub ticking : Checkbox → Check
+ticking box = check box
+
+-- A button and a checkbox that are new and stand at a place.
+abbrev pub put : Rect → parts.State
+put area = placed fresh (some area)
+
+abbrev pub put_box : Rect → Check
+put_box area = record { button = put area; checked = false; }
+
+abbrev pub button_states : Buttons → List parts.State
+button_states b = [ pressing b.rest, pressing b.over, pressing b.down, pressing b.focus, pressing b.off ]
+
+-- At rest, under the mouse, held down, with the focus, and one that can't be used.
+abbrev pub button_samples : ButtonPlaces → List parts.State
+button_samples at = [
+  put at.rest, moved (put at.over) (middle at.over).0 (middle at.over).1,
+  down (put at.down) (middle at.down).0 (middle at.down).1, stepped (put at.focus), allowed (put at.off) false
+]
+
+abbrev pub box_states : Boxes → List Check
+box_states b = [ ticking b.clear, ticking b.ticked, ticking b.over, ticking b.down, ticking b.focus, ticking b.off ]
+
+abbrev pub box_samples : BoxPlaces → List Check
+box_samples at = [
+  put_box at.clear, record { button = put at.ticked; checked = true; },
+  record { button = moved (put at.over) (middle at.over).0 (middle at.over).1; checked = false; },
+  record { button = down (put at.down) (middle at.down).0 (middle at.down).1; checked = false; },
+  record { button = stepped (put at.focus); checked = false; },
+  record { button = allowed (put at.off) false; checked = true; }
+]
+
+abbrev pub listing : ListBox → lists.State
+listing box = lists.state box
+
+-- A new list of `total` rows of this height at a place, with room for six rows.
+abbrev pub listed : Rect → (row total : ℕ) → lists.State
+listed area row total = lists.resized (lists.placed lists.fresh (some area) row 6) total
+
+abbrev pub on_row : Rect → (row i : ℕ) → ℤ × ℤ
+on_row at row i = (point (sum at.x (at.width / 2)),
+  point (sum at.y (sum (row / 11 + 1) (sum (min (i * row) 4294967295) (row / 2)))))
+
+abbrev pub on_bar : Rect → (row : ℕ) → ℤ × ℤ
+on_bar at row = (point (sum at.x (at.width - (row / 11 + 3))), point (sum at.y (row / 11 + 2)))
+
+abbrev pub list_states : Lists → List lists.State
+list_states s = [ listing s.picked, listing s.over, listing s.focus, listing s.held, listing s.few ]
+
+abbrev pub unfocused : lists.State → lists.State
+unfocused s = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = s.offset; selected = s.selected; over = s.over;
+  grab = s.grab; focused = false;
+}
+
+-- With a selected row, under the mouse, with the focus, with the thumb held, and with too few rows for a bar.
+abbrev pub list_samples : ListPlaces → (row : ℕ) → List lists.State
+list_samples at row = [
+  unfocused (lists.down (listed at.picked row 1000000) (on_row at.picked row 1).0 (on_row at.picked row 1).1),
+  lists.moved (listed at.over row 1000000) (on_row at.over row 2).0 (on_row at.over row 2).1,
+  lists.down (listed at.focus row 1000000) (on_row at.focus row 0).0 (on_row at.focus row 0).1,
+  lists.down (listed at.held row 1000000) (on_bar at.held row).0 (on_bar at.held row).1,
+  listed at.few row 3
+]
+
+-- All of the parts that can be used.
+abbrev pub On : Type 0
+On = record { switch : switching.State; button : parts.State; tick : Check; list : lists.State; uses : ℕ; }
+
+abbrev pub on : Live → On
+on live = record {
+  switch = seen live.switch; button = pressing live.button; tick = ticking live.tick; list = listing live.list;
+  uses = live.uses;
+}
+
+abbrev pub unused : On
+unused = record {
+  switch = switching.hidden; button = fresh; tick = blank; list = lists.resized lists.fresh 1000000; uses = 0;
+}
+
+abbrev pub moved_to : On → Places → On
+moved_to s at = record {
+  switch = switching.placed s.switch (some at.switches.live); button = placed s.button (some at.buttons.live);
+  tick = record { button = placed s.tick.button (some at.boxes.live); checked = s.tick.checked; };
+  list = lists.placed s.list (some at.lists.live) at.row 6; uses = s.uses;
+}
+
+abbrev pub counted : (uses : ℕ) → (used : Bool) → ℕ
+counted uses used = cond (used && ltb uses 4294967295) (uses + 1) uses
+
+abbrev pub mouse_moved : On → ℤ → ℤ → On
+mouse_moved s x y = record {
+  switch = s.switch; button = moved s.button x y;
+  tick = record { button = moved s.tick.button x y; checked = s.tick.checked; }; list = lists.moved s.list x y;
+  uses = s.uses;
+}
+
+abbrev pub mouse_up : On → ℤ → ℤ → On
+mouse_up s x y = record {
+  switch = s.switch; button = up s.button x y; tick = check_up s.tick x y; list = lists.up s.list x y;
+  uses = counted s.uses (releases s.button x y);
+}
+
+abbrev pub wheeled : On → ℤ → ℤ → ℤ → (lines : ℕ) → On
+wheeled s x y steps lines = record {
+  switch = s.switch; button = s.button; tick = s.tick; list = lists.wheeled s.list x y steps lines; uses = s.uses;
+}
+
+abbrev pub listed_key : On → ScrollKey → On
+listed_key s key = record {
+  switch = s.switch; button = s.button; tick = s.tick; list = lists.keyed s.list key; uses = s.uses;
+}
+
+abbrev pub key_pressed : On → On
+key_pressed s = record {
+  switch = switching.pressed s.switch; button = s.button; tick = check_pressed s.tick; list = s.list;
+  uses = counted s.uses (presses s.button);
+}
+
+abbrev pub let_go : switching.State → switching.State
+let_go s = record { area = s.area; on = s.on; focus = none; }
+
+abbrev pub blurred : parts.State → parts.State
+blurred s = record { area = s.area; enabled = s.enabled; over = s.over; held = s.held; focused = false; }
+
+abbrev pub tick_blurred : Check → Check
+tick_blurred t = record { button = blurred t.button; checked = t.checked; }
+
+abbrev pub with : On → switching.State → parts.State → Check → lists.State → On
+with s switch button tick list = record { switch = switch; button = button; tick = tick; list = list; uses = s.uses; }
+
+-- The part under the mouse takes the focus, and the others give it up. Beside all parts nothing changes.
+abbrev pub down_beside : On → ℤ → ℤ → (on_button on_tick on_list : Bool) → On
+down_beside s x y true _ _ = with s (let_go s.switch) (down s.button x y) (tick_blurred s.tick) (unfocused s.list)
+down_beside s x y false true _ = with s (let_go s.switch) (blurred s.button)
+  record { button = down s.tick.button x y; checked = s.tick.checked; } (unfocused s.list)
+down_beside s x y false false true = with s (let_go s.switch) (blurred s.button) (tick_blurred s.tick) (lists.down s.list x y)
+down_beside s x y false false false = s
+
+abbrev pub down_at : On → ℤ → ℤ → Option ℕ → On
+down_at s x y none =
+  down_beside s x y (reached s.button x y) (reached s.tick.button x y) (lists.reached s.list x y)
+down_at s x y (some _) =
+  with s (switching.clicked s.switch x y) (blurred s.button) (tick_blurred s.tick) (unfocused s.list)
+
+abbrev pub mouse_down : On → ℤ → ℤ → On
+mouse_down s x y = down_at s x y (switching.half s.switch.area x y)
+
+-- Tab goes from the halves of the switch to the button, to the checkbox, to the list, and round again.
+abbrev pub tick_stepped : Check → Check
+tick_stepped t = record { button = stepped t.button; checked = t.checked; }
+
+abbrev pub past_switch : On → switching.State → (back : Bool) → Option ℕ → On
+past_switch s switch _ (some _) = with s switch s.button s.tick s.list
+past_switch s switch true none = with s switch s.button s.tick (lists.stepped s.list)
+past_switch s switch false none = with s switch (stepped s.button) s.tick s.list
+
+-- The focus is on no half of the switch: on the button, on the checkbox, on the list, or nowhere.
+abbrev pub from_none : On → (back button tick list : Bool) → On
+from_none s true true _ _ = with s (switching.stepped s.switch true) (stepped s.button) s.tick s.list
+from_none s false true _ _ = with s s.switch (stepped s.button) (tick_stepped s.tick) s.list
+from_none s true false true _ = with s s.switch (stepped s.button) (tick_stepped s.tick) s.list
+from_none s false false true _ = with s s.switch s.button (tick_stepped s.tick) (lists.stepped s.list)
+from_none s true false false true = with s s.switch s.button (tick_stepped s.tick) (lists.stepped s.list)
+from_none s false false false true = with s (switching.stepped s.switch false) s.button s.tick (lists.stepped s.list)
+from_none s true false false false = with s s.switch s.button s.tick (lists.stepped s.list)
+from_none s false false false false = with s (switching.stepped s.switch false) s.button s.tick s.list
+
+abbrev pub tabbed_from : On → (back : Bool) → Option ℕ → On
+tabbed_from s back (some _) =
+  past_switch s (switching.stepped s.switch back) back (switching.stepped s.switch back).focus
+tabbed_from s back none = from_none s back s.button.focused s.tick.button.focused s.list.focused
+
+abbrev pub tabbed : On → Bool → On
+tabbed s back = tabbed_from s back s.switch.focus
 
 abbrev pub answer : (redraw : Bool) → (width height : ℕ) → Answer
 answer redraw width height = record {
@@ -56,62 +283,78 @@ answer redraw width height = record {
 
 -- Room for one picture of the gallery.
 abbrev pub Fits-picture : Picture → Type 0
-Fits-picture picture = (39 ≤ picture.commands.capacity) × (256 ≤ picture.texts.capacity)
+Fits-picture picture = (192 ≤ picture.commands.capacity) × (1536 ≤ picture.texts.capacity)
 
--- Tab, or with `back` Shift+Tab, when the switch is the one part to use: past its last half the focus starts again.
-abbrev pub around : State → Bool → Option ℕ → State
-around once back none = stepped once back
-around once back (some _) = once
-
-abbrev pub tabbed : State → Bool → State
-tabbed old back = around (stepped old back) back (stepped old back).focus
-
-abbrev pub clicked : State → ℤ → ℤ → State
-clicked old x y = switching.clicked old x y
-
-abbrev pub pressed : State → State
-pressed old = switching.pressed old
-
--- An input that the switch hears changes nothing else of the gallery.
-abbrev pub OnlyLive : Gallery → Gallery → Type 0
-OnlyLive old new = new ≡ record old { live = new.live }
-
--- "Draw again" is said exactly when the gallery changed, then for the whole window, and nothing is animated.
-abbrev pub Answers : Gallery → Gallery → Answer → Type 0
-Answers old new answer = (answer.redraw ≡ none → new ≡ old)
+-- What an input of the mouse or the keys does: only the parts that can be used change, and "draw again" is said exactly
+-- when their state changed, as the engine asks, then for the whole window. Nothing is animated.
+abbrev pub Heard : On → Gallery → Gallery → Answer → Type 0
+Heard target old new answer = (new ≡ record old { live = new.live }) × (on new.live ≡ target)
+  × (answer.redraw ≡ none → new ≡ old)
   × ((area : Rect) → answer.redraw ≡ some area → new ≡ old → ⊥)
   × ((area : Rect) → answer.redraw ≡ some area → area ≡ whole new.width new.height)
   × (answer.animate ≡ Animate.Nothing)
 
--- The same size changes nothing. Another one places every part anew: the switch to use keeps its half and its focus, and
--- each of the others stands in its own state.
-abbrev pub Resizes : (width height dpi : ℕ) → Gallery → Gallery → Type 0
-Resizes width height dpi old new =
-  ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old))
-  ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
-     × (state new.live ≡ placed (state old.live) (some new.places.live))
-     × (state new.left_on ≡ still new.places.left_on 0 none) × (state new.right_on ≡ still new.places.right_on 1 none)
-     × (state new.focus_left ≡ still new.places.focus_left 0 (some 0))
-     × (state new.focus_right ≡ still new.places.focus_right 0 (some 1)))
+-- The same size changes nothing. Another one places every part anew: the parts to use keep their state and their focus,
+-- and each of the others stands in its own state.
+abbrev pub Resizes : (width height dpi : ℕ) → Gallery → Gallery → Answer → Type 0
+Resizes width height dpi old new said =
+  ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old) × (said ≡ answer false width height))
+  ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height)
+     × (new.dpi ≡ dpi) × (on new.live ≡ moved_to (on old.live) new.places)
+     × (switch_states new.switches ≡ switch_samples new.places.switches)
+     × (button_states new.buttons ≡ button_samples new.places.buttons)
+     × (box_states new.boxes ≡ box_samples new.places.boxes)
+     × (list_states new.lists ≡ list_samples new.places.lists new.places.row) × (said ≡ answer true width height))
 
 -- What each input does to the gallery.
 abbrev pub Shows : Input News → Gallery → Gallery → Answer → Type 0
-Shows (Sized width height dpi) old new answer = Resizes width height dpi old new × Answers old new answer
-Shows (Pressed x y) old new answer = OnlyLive old new × (state new.live ≡ clicked (state old.live) x y) × Answers old new answer
-Shows (Key Tab) old new answer = OnlyLive old new × (state new.live ≡ tabbed (state old.live) false) × Answers old new answer
-Shows (Key BackTab) old new answer = OnlyLive old new × (state new.live ≡ tabbed (state old.live) true) × Answers old new answer
-Shows (Key Enter) old new answer = OnlyLive old new × (state new.live ≡ pressed (state old.live)) × Answers old new answer
-Shows (Key Space) old new answer = OnlyLive old new × (state new.live ≡ pressed (state old.live)) × Answers old new answer
+Shows (Sized width height dpi) old new said = Resizes width height dpi old new said
+Shows (Moved x y) old new said = Heard (mouse_moved (on old.live) x y) old new said
+Shows (Pressed x y) old new said = Heard (mouse_down (on old.live) x y) old new said
+Shows (Released x y) old new said = Heard (mouse_up (on old.live) x y) old new said
+Shows (Key Tab) old new said = Heard (tabbed (on old.live) false) old new said
+Shows (Key BackTab) old new said = Heard (tabbed (on old.live) true) old new said
+Shows (Key Enter) old new said = Heard (key_pressed (on old.live)) old new said
+Shows (Key Space) old new said = Heard (key_pressed (on old.live)) old new said
+Shows (Key Up) old new said = Heard (listed_key (on old.live) ScrollKey.Up) old new said
+Shows (Key Down) old new said = Heard (listed_key (on old.live) ScrollKey.Down) old new said
+Shows (Key Home) old new said = Heard (listed_key (on old.live) ScrollKey.Home) old new said
+Shows (Key End) old new said = Heard (listed_key (on old.live) ScrollKey.End) old new said
+Shows (Key PageUp) old new said = Heard (listed_key (on old.live) ScrollKey.PageUp) old new said
+Shows (Key PageDown) old new said = Heard (listed_key (on old.live) ScrollKey.PageDown) old new said
+Shows (Wheel x y steps lines) old new said = Heard (wheeled (on old.live) x y steps lines) old new said
 -- Every other input, also one that the engine learns later, leaves the gallery as it is.
-Shows _ old new answer = (new ≡ old) × Answers old new answer
+Shows _ old new said = (new ≡ old) × (said ≡ answer false old.width old.height)
 
 -- Every part of the page lies in the area.
+abbrev pub SwitchesInside : Rect → SwitchPlaces → Type 0
+SwitchesInside area p = Within area p.section × Within area p.try_caption × Within area p.left_caption
+  × Within area p.right_caption × Within area p.focus_left_caption × Within area p.focus_right_caption
+  × Within area p.live × Within area p.left_on × Within area p.right_on × Within area p.focus_left
+  × Within area p.focus_right
+
+abbrev pub ButtonsInside : Rect → ButtonPlaces → Type 0
+ButtonsInside area p = Within area p.section × Within area p.try_caption × Within area p.rest_caption
+  × Within area p.over_caption × Within area p.down_caption × Within area p.focus_caption × Within area p.off_caption
+  × Within area p.live × Within area p.rest × Within area p.over × Within area p.down × Within area p.focus
+  × Within area p.off × Within area p.uses
+
+abbrev pub BoxesInside : Rect → BoxPlaces → Type 0
+BoxesInside area p = Within area p.section × Within area p.try_caption × Within area p.clear_caption
+  × Within area p.ticked_caption × Within area p.over_caption × Within area p.down_caption × Within area p.focus_caption
+  × Within area p.off_caption × Within area p.live × Within area p.clear × Within area p.ticked × Within area p.over
+  × Within area p.down × Within area p.focus × Within area p.off
+
+abbrev pub ListsInside : Rect → ListPlaces → Type 0
+ListsInside area p = Within area p.section × Within area p.try_caption × Within area p.picked_caption
+  × Within area p.over_caption × Within area p.focus_caption × Within area p.held_caption × Within area p.few_caption
+  × Within area p.live × Within area p.picked × Within area p.over × Within area p.focus × Within area p.held
+  × Within area p.few
+
 abbrev pub AllInside : Rect → Places → Type 0
-AllInside area places = Within area places.title × Within area places.section
-  × Within area places.try_caption × Within area places.left_caption × Within area places.right_caption
-  × Within area places.focus_left_caption × Within area places.focus_right_caption
-  × Within area places.live × Within area places.left_on × Within area places.right_on
-  × Within area places.focus_left × Within area places.focus_right × Within area places.hint
+AllInside area places = Within area places.title × SwitchesInside area places.switches
+  × ButtonsInside area places.buttons × BoxesInside area places.boxes × ListsInside area places.lists
+  × Within area places.hint
 
 -- Where each command of a picture draws, in their order.
 abbrev pub area_of : Command → Rect
@@ -122,23 +365,69 @@ abbrev pub areas : List Command → List Rect
 areas [] = []
 areas (command ∷ rest) = area_of command ∷ areas rest
 
-abbrev pub headings : Places → List Rect
-headings at = [
-  at.title, at.section, at.try_caption, at.left_caption, at.right_caption, at.focus_left_caption, at.focus_right_caption
+abbrev pub switch_headings : Rect → SwitchPlaces → List Rect
+switch_headings title at = [
+  title, at.section, at.try_caption, at.left_caption, at.right_caption, at.focus_left_caption, at.focus_right_caption
 ]
 
--- Where a switch draws: where its commands draw, whatever its texts are.
+abbrev pub button_headings : ButtonPlaces → List Rect
+button_headings at = [
+  at.section, at.try_caption, at.rest_caption, at.over_caption, at.down_caption, at.focus_caption, at.off_caption
+]
+
+abbrev pub box_headings : BoxPlaces → List Rect
+box_headings at = [
+  at.section, at.try_caption, at.clear_caption, at.ticked_caption, at.over_caption, at.down_caption, at.focus_caption,
+  at.off_caption
+]
+
+-- Where a part draws: where its commands draw, whatever its texts are.
 abbrev pub switch_areas : Switch → List Rect
-switch_areas switch = areas (switching.commands (state switch) 0 0 0)
+switch_areas switch = areas (switching.commands (seen switch) 0 0 0)
+
+abbrev pub button_areas : Button → List Rect
+button_areas button = areas (commands (pressing button) 0 0)
+
+abbrev pub box_areas : Checkbox → List Rect
+box_areas box = areas (check_commands (ticking box) 0 0)
 
 abbrev pub switches : Gallery → List Rect
-switches g = switch_areas g.live ++ (switch_areas g.left_on ++ (switch_areas g.right_on
-  ++ (switch_areas g.focus_left ++ switch_areas g.focus_right)))
+switches g = switch_areas g.live.switch ++ (switch_areas g.switches.left_on ++ (switch_areas g.switches.right_on
+  ++ (switch_areas g.switches.focus_left ++ switch_areas g.switches.focus_right)))
 
--- A picture is the background, the headings, the five switches and the line about the keys, each at its place.
+abbrev pub buttons : Gallery → List Rect
+buttons g = button_areas g.live.button ++ (button_areas g.buttons.rest ++ (button_areas g.buttons.over
+  ++ (button_areas g.buttons.down ++ (button_areas g.buttons.focus ++ button_areas g.buttons.off))))
+
+abbrev pub boxes : Gallery → List Rect
+boxes g = box_areas g.live.tick ++ (box_areas g.boxes.clear ++ (box_areas g.boxes.ticked ++ (box_areas g.boxes.over
+  ++ (box_areas g.boxes.down ++ (box_areas g.boxes.focus ++ box_areas g.boxes.off)))))
+
+abbrev pub list_headings : ListPlaces → List Rect
+list_headings at = [
+  at.section, at.try_caption, at.picked_caption, at.over_caption, at.focus_caption, at.held_caption, at.few_caption
+]
+
+abbrev pub label_at : Option Rect → List Rect
+label_at none = []
+label_at (some area) = [ area ]
+
+-- Where the label of the seen row number `i` of a list draws.
+abbrev pub row_areas : lists.State → (i : ℕ) → List Rect
+row_areas s i = label_at (lists.label_area s i)
+
+abbrev pub list_areas : lists.State → List Rect
+list_areas s = areas (lists.frame s) ++ (row_areas s 0 ++ (row_areas s 1 ++ (row_areas s 2 ++ (row_areas s 3
+  ++ (row_areas s 4 ++ row_areas s 5)))))
+
+abbrev pub drawn_lists : Gallery → List Rect
+drawn_lists g = list_areas (listing g.live.list) ++ (list_areas (listing g.lists.picked) ++ (list_areas (listing g.lists.over)
+  ++ (list_areas (listing g.lists.focus) ++ (list_areas (listing g.lists.held) ++ list_areas (listing g.lists.few)))))
+
+-- A picture is the background, then each part's headings and samples, and the line about the keys, each at its place.
 abbrev pub Pictured : Gallery → Picture → Type 0
 Pictured g picture = areas picture.commands.items
-  ≡ [ whole g.width g.height ] ++ (headings g.places ++ (switches g ++ [ g.places.hint ]))
-
-abbrev pub EachInside : Rect → List Rect → Type 0
-EachInside area rects = (i : ℕ) (r : Rect) → get_elem? rects i ≡ some r → Within area r
+  ≡ [ whole g.width g.height ] ++ (switch_headings g.places.title g.places.switches ++ (switches g
+    ++ (button_headings g.places.buttons ++ (buttons g ++ ([ g.places.buttons.uses ]
+    ++ (box_headings g.places.boxes ++ (boxes g ++ (list_headings g.places.lists ++ (drawn_lists g
+    ++ [ g.places.hint ])))))))))

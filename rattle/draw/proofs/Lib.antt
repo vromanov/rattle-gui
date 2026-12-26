@@ -141,5 +141,5 @@ pub tables : all_bounded 256 ≡ true
 tables = refl
 
 pub readable : (palette : Palette) → AllReadable palette
-readable record { theme = Dark; accent = accent; } = (refl, refl, refl, refl)
-readable record { theme = Light; accent = accent; } = (refl, refl, refl, refl)
+readable record { theme = Dark; accent = accent; } = (refl, refl, refl, refl, refl, refl)
+readable record { theme = Light; accent = accent; } = (refl, refl, refl, refl, refl, refl)

@@ -1,0 +1,91 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "outside_the_window"
+meaning = "a menu that is opened near an edge sticks out of the window"
+old = "        wanted\n    } else if wanted - low >= length && wanted <= high {"
+new = "        wanted\n    } else if wanted <= high {\n        wanted\n    } else if wanted - low >= length && wanted <= high {"
+
+[[bug]]
+name = "no_opening_upward"
+meaning = "a menu near the bottom covers the point where it was opened"
+old = "        wanted - length\n    } else {"
+new = "        high - length\n    } else {"
+
+[[bug]]
+name = "keyed_unlit"
+meaning = "a menu that a key opened has no item lit"
+old = "            self.lit = self.from(0, true);\n"
+new = ""
+
+[[bug]]
+name = "disabled_chosen"
+meaning = "an item that is switched off can be chosen"
+old = "if i < self.shown() { self.able[i as usize] } else { false }"
+new = "i < self.shown()"
+
+[[bug]]
+name = "arrow_stops_at_the_end"
+meaning = "Down on the last item doesn't go round"
+old = "at = if down {\n                if at + 1 < shown { at + 1 } else { 0 }"
+new = "at = if down {\n                if at + 1 < shown { at + 1 } else { at }"
+
+[[bug]]
+name = "beside_keeps_it_open"
+meaning = "a click beside the menu leaves it open"
+old = "        if !self.reached(x, y) {\n            return self.close();\n        }\n"
+new = ""
+
+[[bug]]
+name = "beside_dims"
+meaning = "the mouse beside the menu takes the light from the item"
+old = "        if !self.reached(x, y) {\n            return false;\n        }\n        let before = self.lit;"
+new = "        let before = self.lit;"
+
+[[bug]]
+name = "chosen_stays_open"
+meaning = "a click chooses an item and the menu stays"
+old = "            Some(i) => {\n                self.close();\n                Answer { chosen: Some(i), redraw: true }\n            }\n            None"
+new = "            Some(i) => Answer { chosen: Some(i), redraw: true },\n            None"
+
+[[bug]]
+name = "enter_without_a_light"
+meaning = "Enter with no item lit chooses the first one"
+old = "_ => Answer { chosen: None, redraw: false },\n        }\n    }\n\n    /// Draws"
+new = "_ => Answer { chosen: Some(0), redraw: false },\n        }\n    }\n\n    /// Draws"
+
+[[bug]]
+name = "home_is_end"
+meaning = "Home lights the last item"
+old = "ScrollKey::Home => self.from(0, true),"
+new = "ScrollKey::Home => self.from(shown - 1, false),"
+
+[[bug]]
+name = "more_than_fit"
+meaning = "items below the window can be reached"
+old = "smaller(smaller(self.count, MOST), shrunk(at, edge(self.row)).height / self.row)"
+new = "smaller(self.count, MOST)"
+
+[[bug]]
+name = "disabled_looks_usable"
+meaning = "the label of an item that is switched off is as bright as any"
+old = "let style = if self.can(i) { Style::Caption } else { Style::Hint };"
+new = "let style = Style::Caption;"
+
+[[bug]]
+name = "unlit"
+meaning = "the lit item looks like the others"
+old = "                out.fill(self.item_area(at, i), HOVER, HOVER);\n"
+new = ""
+
+[[bug]]
+name = "lazy_keys"
+meaning = "the arrows do nothing"
+old = "        let shown = self.shown();\n        if shown == 0 {\n            return false;\n        }\n        let next"
+new = "        return false;\n        #[allow(unreachable_code)]\n        let shown = self.shown();\n        if shown == 0 {\n            return false;\n        }\n        let next"
+
+[[bug]]
+name = "frame_allocates"
+meaning = "each frame takes new memory"
+old = "        let Some(at) = self.area else { return };\n        out.fill(at, HINT, HINT);"
+new = "        let Some(at) = self.area else { return };\n        let mut kept: Vec<u32> = Vec::new();\n        kept.push(1);\n        out.fill(at, HINT, HINT);"

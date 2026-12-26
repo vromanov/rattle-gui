@@ -1,0 +1,131 @@
+# The list in the gallery: the mouse, the wheel, the keys, the bar, both themes, 100 and 200 %. Run it from the repo's
+# folder:
+#   out/hands.exe rattle/gallery/scripts/list.txt
+# "Try it" has a million rows. Its inside starts at 19 443, a row is 24 high, the bar is at x 149 to 165.
+# How far one step of the wheel goes is Windows' setting, so the wheel is only checked against itself.
+run out/gallery.exe dark
+scale 100
+size 1264 761
+still
+picture 1-start
+
+# A row lights under the mouse, and a click selects it.
+move 80 503
+still
+picture 2-over
+differs 2-over 1-start
+click 80 503
+still
+picture 3-selected
+differs 3-selected 2-over
+# It stays lit after the click: a move inside the row changes nothing.
+move 81 503
+wait 50
+until 3-selected 5
+
+# The arrows move the selection. Down and Up come back.
+key Down
+still
+picture 4-down
+differs 4-down 3-selected
+key Up
+still
+picture 5-up
+same 5-up 3-selected
+
+# End shows the last rows with the thumb at the bottom, Home the first ones again.
+key End
+still
+picture 6-end
+differs 6-end 5-up
+key PageUp
+still
+picture 7-page-up
+differs 7-page-up 6-end
+key PageDown
+still
+picture 8-page-down
+same 8-page-down 6-end
+key Home
+still
+picture 9-home
+differs 9-home 6-end
+
+# The wheel moves the list and leaves the selection. Back by as much is where it was.
+wheel 80 503 1
+still
+picture 10-wheeled
+differs 10-wheeled 9-home
+wheel 80 503 -1
+still
+picture 11-back
+differs 11-back 10-wheeled
+
+# The thumb is taken at the top of the bar and dragged: it follows, and the mouse may leave the list.
+press 156 450
+still
+picture 12-held
+differs 12-held 11-back
+move 156 520
+still
+picture 13-dragged
+differs 13-dragged 12-held
+leave
+still
+picture 14-still-there
+same 14-still-there 13-dragged
+move 900 900
+still
+picture 15-to-the-end
+differs 15-to-the-end 13-dragged
+release 900 900
+still
+picture 16-let-go
+differs 16-let-go 15-to-the-end
+move 80 503
+still
+picture 17-over-again
+differs 17-over-again 16-let-go
+
+# A click on the bar below the thumb moves a page.
+key Home
+click 156 540
+still
+picture 18-paged
+differs 18-paged 17-over-again
+
+# The samples take nothing.
+move 600 700
+still
+picture 19-away
+click 240 479
+wheel 240 479 3
+press 630 450
+release 630 520
+move 600 700
+still
+picture 20-quiet
+same 20-quiet 19-away
+
+theme light
+still
+picture 21-light
+differs 21-light 20-quiet
+
+scale 200
+size 2528 1400
+still
+picture 22-200-light
+theme dark
+still
+picture 23-200
+differs 23-200 22-200-light
+click 160 1006
+still
+picture 24-200-selected
+differs 24-200-selected 23-200
+key End
+still
+picture 25-200-end
+differs 25-200-end 24-200-selected
+close

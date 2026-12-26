@@ -1,0 +1,196 @@
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌≤◌, ◌<◌, ◌^◌, min
+from Rattle.draw.specs use filled
+from Rattle.draw.types use Command, Style
+from Rattle.layout.specs use holds, indented, shrunk, sum
+pub from Rattle.layout.specs use Within
+from Rattle.layout.types use Rect
+from Rattle.list.types use Down, End, Home, PageDown, PageUp, ScrollKey, Up
+from Rattle.menu.types use Menu
+from RattleIntegers.Integer use ℤ, negsuc, pos
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, replicate
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- All of a menu's state.
+abbrev pub State : Type 0
+State = record { area : Option Rect; row : ℕ; count : ℕ; able : List Bool; lit : Option ℕ; }
+
+abbrev pub state : Menu → State
+state menu = record { area = menu.area; row = menu.row; count = menu.count; able = menu.able; lit = menu.lit; }
+
+abbrev pub fresh : State
+fresh = record {
+  area = none; row = 0; count = 0; able = replicate 8 false; lit = none;
+}
+
+abbrev pub Fits : Rect → Type 0
+Fits r = (r.x + r.width < 2 ^ 32) × (r.y + r.height < 2 ^ 32)
+
+abbrev pub depth : ℤ → ℕ
+depth (pos n) = n
+depth (negsuc _) = 0
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger one other = cond (ltb one other) other one
+
+abbrev pub edge : ℕ → ℕ
+edge row = row / 11 + 1
+
+abbrev pub start : (wanted length low high : ℕ) → ℕ
+start wanted length low high =
+  cond (leb (larger wanted low) (high - length)) (larger wanted low)
+    (cond (leb length (larger wanted low - low) && leb (larger wanted low) high) (larger wanted low - length)
+      (high - length))
+
+abbrev pub height_of : Rect → (row count : ℕ) → ℕ
+height_of window row count =
+  min (min (min (min count 8 * row) 4294967295 + edge row * 2) 4294967295) window.height
+
+abbrev pub place : Rect → ℤ → ℤ → (width row count : ℕ) → Rect
+place window x y width row count = record {
+  x = start (depth x) (min width window.width) window.x (window.x + window.width);
+  y = start (depth y) (height_of window row count) window.y (window.y + window.height);
+  width = min width window.width;
+  height = height_of window row count;
+}
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some none = false
+is_some (some _) = true
+
+abbrev pub is_open : State → Bool
+is_open s = is_some s.area
+
+abbrev pub shown_in : State → Option Rect → ℕ
+shown_in s none = 0
+shown_in s (some at) = cond (eqb s.row 0) 0 (min (min s.count 8) ((shrunk at (edge s.row)).height / s.row))
+
+abbrev pub shown : State → ℕ
+shown s = shown_in s s.area
+
+abbrev pub switched_on : Option Bool → Bool
+switched_on none = false
+switched_on (some on) = on
+
+abbrev pub can : State → ℕ → Bool
+can s i = cond (ltb i (shown s)) (switched_on (get_elem? s.able i)) false
+
+abbrev pub step_from : State → ℕ → Bool → ℕ
+step_from s at true = cond (ltb (at + 1) (shown s)) (at + 1) 0
+step_from s at false = cond (eqb at 0) (shown s - 1) (at - 1)
+
+abbrev pub search : State → (at : ℕ) → (down : Bool) → (left : ℕ) → Option ℕ
+search s at down zero = none
+search s at down (suc left) = cond (can s at) (some at) (search s (step_from s at down) down left)
+
+abbrev pub from : State → ℕ → Bool → Option ℕ
+from s i down = cond (eqb (shown s) 0) none (search s (min i (shown s - 1)) down (shown s))
+
+abbrev pub lighting : State → Option ℕ → State
+lighting s lit = record { area = s.area; row = s.row; count = s.count; able = s.able; lit = lit; }
+
+abbrev pub closed : State → State
+closed s = record { area = none; row = s.row; count = s.count; able = s.able; lit = none; }
+
+abbrev pub unlit : Rect → ℤ → ℤ → (width row count : ℕ) → List Bool → State
+unlit window x y width row count able = record {
+  area = some (place window x y width row count); row = row; count = count; able = able; lit = none;
+}
+
+abbrev pub opened : Rect → ℤ → ℤ → (width row count : ℕ) → List Bool → Bool → State
+opened window x y width row count able keyed = cond keyed
+  (lighting (unlit window x y width row count able) (from (unlit window x y width row count able) 0 true))
+  (unlit window x y width row count able)
+
+abbrev pub item_area : State → Rect → (i : ℕ) → Rect
+item_area s at i = record {
+  x = (shrunk at (edge s.row)).x; y = sum (shrunk at (edge s.row)).y (min (i * s.row) 4294967295);
+  width = (shrunk at (edge s.row)).width; height = s.row;
+}
+
+abbrev pub only : State → ℕ → Option ℕ
+only s i = cond (can s i) (some i) none
+
+abbrev pub item_in : State → Option Rect → ℤ → ℤ → Option ℕ
+item_in s none _ _ = none
+item_in s (some at) x y = cond (eqb s.row 0 || not (holds (shrunk at (edge s.row)) x y)) none
+  (only s ((depth y - (shrunk at (edge s.row)).y) / s.row))
+
+abbrev pub item_at : State → ℤ → ℤ → Option ℕ
+item_at s x y = item_in s s.area x y
+
+abbrev pub reached_in : Option Rect → ℤ → ℤ → Bool
+reached_in none _ _ = false
+reached_in (some at) x y = holds at x y
+
+abbrev pub reached : State → ℤ → ℤ → Bool
+reached s x y = reached_in s.area x y
+
+abbrev pub moved : State → ℤ → ℤ → State
+moved s x y = cond (reached s x y) (lighting s (item_at s x y)) s
+
+abbrev pub down : State → ℤ → ℤ → State
+down s x y = cond (is_open s) (cond (reached s x y) (moved s x y) (closed s)) s
+
+abbrev pub up_with : State → Option ℕ → State
+up_with s none = s
+up_with s (some _) = closed s
+
+abbrev pub up : State → ℤ → ℤ → State
+up s x y = up_with s (item_at s x y)
+
+abbrev pub down_key : State → Option ℕ → Option ℕ
+down_key s none = from s 0 true
+down_key s (some i) = cond (ltb i (shown s - 1)) (from s (i + 1) true) (from s 0 true)
+
+abbrev pub up_key : State → Option ℕ → Option ℕ
+up_key s none = from s (shown s - 1) false
+up_key s (some i) = cond (ltb 0 i) (from s (i - 1) false) (from s (shown s - 1) false)
+
+abbrev pub next_lit : State → ScrollKey → Option ℕ
+next_lit s Home = from s 0 true
+next_lit s End = from s (shown s - 1) false
+next_lit s Down = down_key s s.lit
+next_lit s Up = up_key s s.lit
+next_lit s PageUp = s.lit
+next_lit s PageDown = s.lit
+
+abbrev pub keyed : State → ScrollKey → State
+keyed s key = cond (eqb (shown s) 0) s (lighting s (next_lit s key))
+
+abbrev pub choice_of : State → Option ℕ → Option ℕ
+choice_of s none = none
+choice_of s (some i) = only s i
+
+-- What Enter would choose.
+abbrev pub choice : State → Option ℕ
+choice s = choice_of s s.lit
+
+abbrev pub pressed : State → State
+pressed s = up_with s (choice s)
+
+abbrev pub lit_fill : State → Rect → Option ℕ → List Command
+lit_fill s at none = []
+lit_fill s at (some i) = cond (can s i) [ filled (item_area s at i) 4603706 4603706 ] []
+
+abbrev pub frame_in : State → Option Rect → List Command
+frame_in s none = []
+frame_in s (some at) =
+  [ filled at 11051676 11051676, filled (shrunk at (edge s.row)) 3288362 3288362 ] ++ lit_fill s at s.lit
+
+abbrev pub frame : State → List Command
+frame s = frame_in s s.area
+
+abbrev pub style_of : Bool → Style
+style_of true = Style.Caption
+style_of false = Style.Hint
+
+abbrev pub label_in : State → Option Rect → ℕ → Option (Rect × Style)
+label_in s none _ = none
+label_in s (some at) i =
+  cond (ltb i (shown s)) (some (indented (item_area s at i) (s.row / 2), style_of (can s i))) none
+
+abbrev pub label : State → ℕ → Option (Rect × Style)
+label s i = label_in s s.area i

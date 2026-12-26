@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "menu",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/buffer",
+        "//crates/draw",
+        "//crates/layout",
+        "//crates/list",
+        "//crates/steps",
+        "@rattle//library/std",
+    ],
+)

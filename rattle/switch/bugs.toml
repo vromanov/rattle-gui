@@ -3,24 +3,24 @@
 [[bug]]
 name = "click_outside"
 meaning = "a click below the switch turns it"
-old = "if y < point(at.y) || y >= bottom || x < point(at.x) || x >= right {"
-new = "if y < point(at.y) || x < point(at.x) || x >= right {"
+old = "        if !holds(at, x, y) {"
+new = "        if !holds(at, x, y) && x < point(at.x) {"
 
 [[bug]]
 name = "halves_swapped"
 meaning = "a click on the left half picks the right one"
 old = """
-        } else if x < middle {
+        } else if x < point(at.x.saturating_add(at.width / 2)) {
             Some(0)
         } else {
             Some(1)
-        }"""
+"""
 new = """
-        } else if x < middle {
+        } else if x < point(at.x.saturating_add(at.width / 2)) {
             Some(1)
         } else {
             Some(0)
-        }"""
+"""
 
 [[bug]]
 name = "click_without_focus"

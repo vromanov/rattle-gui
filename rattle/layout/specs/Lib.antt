@@ -3,6 +3,9 @@ from Rattle.layout.types use Rect, Waiting
 from native.List use drop, get_elem?, get_or, length, take
 pub from Prim.Native.Nat use log2
 from RattleGenerated.Prelude use cond, eqb, ltb, max
+from RattleIntegers.Integer use ℤ
+from native.Bool use leb
+from std.Bool use Bool, false, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
 from std.Option use some
@@ -11,6 +14,34 @@ from std.Path use ◌≡◌
 -- The point (x, y) is in the rectangle.
 abbrev pub Has : Rect → ℕ → ℕ → Type 0
 Has r x y = (r.x ≤ x) × (x < r.x + r.width) × (r.y ≤ y) × (y < r.y + r.height)
+
+abbrev pub sum : ℕ → ℕ → ℕ
+sum a b = min (a + b) 4294967295
+
+-- A coordinate as a window has them, which can be below 0.
+abbrev pub point : ℕ → ℤ
+point value = ℤ.pos (min value 2147483647)
+
+abbrev pub holds_at : Rect → ℕ → ℕ → Bool
+holds_at at x y = leb (min at.x 2147483647) x && ltb x (min (sum at.x at.width) 2147483647)
+  && leb (min at.y 2147483647) y && ltb y (min (sum at.y at.height) 2147483647)
+
+abbrev pub holds : Rect → ℤ → ℤ → Bool
+holds at (ℤ.pos x) (ℤ.pos y) = holds_at at x y
+holds at _ _ = false
+
+abbrev pub shrunk : Rect → ℕ → Rect
+shrunk at by = record {
+  x = cond (leb by (at.width / 2)) (sum at.x by) at.x;
+  y = cond (leb by (at.height / 2)) (sum at.y by) at.y;
+  width = cond (leb by (at.width / 2)) (at.width - by * 2) 0;
+  height = cond (leb by (at.height / 2)) (at.height - by * 2) 0;
+}
+
+abbrev pub indented : Rect → ℕ → Rect
+indented at by = record {
+  x = cond (leb by at.width) (sum at.x by) at.x; y = at.y; width = cond (leb by at.width) (at.width - by) 0; height = at.height;
+}
 
 -- No point is in both.
 abbrev pub Apart : Rect → Rect → Type 0

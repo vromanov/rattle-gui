@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "button",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//crates/buffer",
+        "//crates/draw",
+        "//crates/layout",
+        "//crates/steps",
+        "@rattle//library/std",
+    ],
+)

@@ -5,7 +5,7 @@
 #![targets("x86_64-windows")]
 
 use draw::{colour, fill_colour, font_pixels, look_of, palette, Command, Palette, Picture, Theme};
-use engine::messages::{class_of, dpi_of, input_of, screen_point, turned, typed, wheel_of, Class, FRAME_TIMER};
+use engine::messages::{class_of, dpi_of, input_of, screen_point, turned, typed, wheel_of, Class, FRAME_TIMER, WM_MOUSELEAVE};
 use engine::{frame, Driver, Input, Moving, Orders, Program, Redraw, Scene, Timer, FRAME_EACH, NEWS_EACH};
 use layout::Rect;
 use lent::{Canvas, Font, Screen};
@@ -165,7 +165,8 @@ pub fn run_as<N: Drop, P: Program<N>>(
     let mut waiting = 0;
     screen.start_timer(NEWS_EACH);
     let mut is_first = true;
-    while screen.wait() {
+    let mut sizing = None;
+    while screen.wait(&mut sizing) {
         while let Some(event) = screen.event() {
             match class_of(event.message, event.wparam) {
                 Class::Paint => {
@@ -226,7 +227,7 @@ pub fn run_as<N: Drop, P: Program<N>>(
                     wheeled = rest;
                     if steps != 0 {
                         let (x, y) = screen.inside(screen_point(event.lparam));
-                        let (orders, taken) = driver.feed(&mut program, vec![Input::Wheel { x, y, steps }]);
+                        let (orders, taken) = driver.feed(&mut program, vec![Input::Wheel { x, y, steps, lines: screen.wheel_lines() }]);
                         taken.forget();
                         scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                     }
@@ -243,12 +244,19 @@ pub fn run_as<N: Drop, P: Program<N>>(
                 Class::Other => {
                     let now = screen.milliseconds();
                     let passed = now.saturating_sub(since).min(u32::MAX as u64) as u32;
-                    let input = input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi, passed);
+                    // While the button is held the window has the mouse and hears each move, also from outside. That it left
+                    // says nothing then, and would throw what is dragged to the far end.
+                    let input = if event.message == WM_MOUSELEAVE && screen.has_mouse() {
+                        None
+                    } else {
+                        input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi, passed)
+                    };
                     if let Some(input) = input {
                         match input {
                             Input::Tick { .. } => since = now,
                             Input::Pressed { .. } => screen.capture_mouse(),
                             Input::Released { .. } => screen.release_mouse(),
+                            Input::Moved { .. } => screen.watch_mouse_leaving(),
                             _ => {}
                         }
                         let (orders, steps) = driver.feed(&mut program, vec![input]);

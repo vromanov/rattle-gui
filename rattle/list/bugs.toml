@@ -81,3 +81,16 @@ new = '''
         left -= 1;
     }
 '''
+
+[[bug]]
+name = "reveal_one_short"
+meaning = "a row below the window is left just out of sight"
+old = '        scroll_to(state, row - state.visible + 1)'
+new = '        scroll_to(state, row - state.visible)'
+
+[[bug]]
+name = "reveal_jumps"
+meaning = "a row that is seen already moves the list"
+old = '        scroll_to(state, state.offset)'
+new = '        scroll_to(state, row)'
+

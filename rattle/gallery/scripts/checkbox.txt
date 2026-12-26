@@ -1,0 +1,85 @@
+# The checkbox in the gallery: the mouse, the keys, both themes, 100 and 200 %. Run it from the repo's folder:
+#   out/hands.exe rattle/gallery/scripts/checkbox.txt
+# "Try it" is at 26 352.
+run out/gallery.exe dark
+scale 100
+size 1264 761
+still
+picture 1-clear
+
+# A click ticks it, and the next one clears it. It acts when the button comes up over it.
+press 26 352
+still
+picture 2-held
+differs 2-held 1-clear
+release 26 352
+still
+picture 3-ticked
+differs 3-ticked 2-held
+click 26 352
+still
+picture 4-cleared
+differs 4-cleared 3-ticked
+
+# Space and Enter do the same, with the focus it now has.
+key Space
+still
+picture 5-space
+differs 5-space 4-cleared
+key Enter
+still
+picture 6-enter
+same 6-enter 4-cleared
+
+# Dragged away while held: nothing changes.
+press 26 352
+move 600 420
+release 600 420
+move 26 352
+still
+picture 7-dragged
+same 7-dragged 4-cleared
+
+# The disabled sample stays ticked, and no sample takes anything.
+click 990 352
+click 345 352
+right 990 352
+wheel 990 352 -3
+type q
+move 26 352
+still
+picture 8-quiet
+same 8-quiet 4-cleared
+
+# Shift+Tab goes back to the button, Tab comes to the checkbox again.
+key Shift+Tab
+still
+picture 9-back
+differs 9-back 8-quiet
+key Tab
+still
+picture 10-again
+same 10-again 8-quiet
+
+theme light
+still
+picture 11-light
+differs 11-light 10-again
+click 26 352
+still
+picture 12-light-ticked
+differs 12-light-ticked 11-light
+
+scale 200
+size 2528 1400
+still
+picture 13-200-light
+theme dark
+still
+picture 14-200
+differs 14-200 13-200-light
+click 52 704
+still
+picture 15-200-cleared
+differs 15-200-cleared 14-200
+close

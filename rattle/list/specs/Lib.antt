@@ -62,3 +62,10 @@ FocusResult state focus =
 
 abbrev pub FocusVisible : Scroll → ℕ → Scroll → Type 0
 FocusVisible old focus new = new.offset ≤ focus × focus < new.offset + new.visible
+
+-- The offset that shows a row and moves as little as it can.
+abbrev pub Reveal : Scroll → ℕ → Scroll
+Reveal state row = ScrollTo state
+  (cond (ltb row state.offset) row
+    (cond (ltb (row - state.offset) state.visible) state.offset (row - state.visible + 1)))
+

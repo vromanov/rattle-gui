@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.listbox.crate.needs use impl-ListBox-frame-returns-else-area-clause-commands-goal
+from Rattle.listbox.specs use frame, frame_in, state
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append_assoc)
+
+-- A list that isn't shown draws nothing.
+pub impl-ListBox-frame-returns-else-area-clause-commands {𝓁} : impl-ListBox-frame-returns-else-area-clause-commands-goal {𝓁}
+impl-ListBox-frame-returns-else-area-clause-commands known =
+  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.commands.items, frame, frame_in, state)

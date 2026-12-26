@@ -1,0 +1,677 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A list of rows with a selected one, moved by the wheel, the keys and a bar that can be dragged. The position in the
+//! list is that of `list`.
+//!
+//! It holds no row: it knows how many there are, and which ones are seen. The program writes the label of each seen row,
+//! at the place that `label_area` gives,
+//! so a list of a million rows costs what a list of a hundred costs.
+//!
+//! What one sees of it is its `Look`, and `frame` reads nothing of its state but that, its place and the height of a row.
+
+use draw::{Picture, BACKGROUND, HINT, HOVER, MARKED, OFF, ON};
+use layout::{holds, indented, shrunk, Rect};
+use list::{Scroll, ScrollKey};
+use steps::Steps;
+
+ghost { from Rattle.draw.types use Picture as Shown };
+ghost { from Rattle.layout.types use Rect as ListRect };
+ghost { from Rattle.listbox.types use Thumb as ListThumbValue };
+ghost { from Rattle.list.types use ScrollKey as Moving };
+ghost { from Rattle.list.types use Scroll as Position };
+
+/// As many rows as a turn of the wheel moves, when Windows says that one step of it moves a page.
+pub const PAGE: u32 = u32::MAX;
+
+/// The part of the bar that shows where the list is, in pixels from the top of the bar.
+#[derive(Clone, Copy)]
+pub struct Thumb {
+    pub top: u32,
+    pub len: u32,
+}
+
+/// What one sees of a list, apart from its place and the labels.
+#[derive(Clone, Copy)]
+pub struct Look {
+    /// The row at the top.
+    pub first: u32,
+    /// How many rows are seen.
+    pub shown: u32,
+    /// The selected row, if it is seen.
+    pub selected: Option<u32>,
+    /// The row under the mouse, if it is seen and isn't the selected one.
+    pub over: Option<u32>,
+    /// It has the focus, so a ring stands around it.
+    pub ringed: bool,
+    /// `None`: all rows are seen, and there is no bar.
+    pub thumb: Option<Thumb>,
+    /// The mouse holds the thumb.
+    pub held: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct ListBox {
+    /// Where it stands. `None`: it isn't shown, and then nothing works it.
+    area: Option<Rect>,
+    /// The height of a row.
+    row: u32,
+    /// How many rows the program has room for.
+    most: u32,
+    total: u32,
+    /// The row at the top, as it was last set. One beyond the end counts as the last that fills the list.
+    offset: u32,
+    selected: Option<u32>,
+    over: Option<u32>,
+    /// While the thumb is dragged: how far below the top of the thumb it was taken.
+    grab: Option<u32>,
+    focused: bool,
+}
+
+/// A coordinate of the mouse as a distance from the top of the window: 0 above the window.
+fn depth(value: i32) -> u32
+    ensures { result ≡ specs.depth value }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    if value < 0 { 0 } else { value as u32 }
+}
+
+/// The product of two numbers of a window, which always fits.
+fn product(one: u32, other: u32) -> u64
+    ensures { result ≡ one * other }
+    ensures bounded { result ≤ 18446744065119617025 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    (one as u64) * (other as u64)
+}
+
+/// How thick the ring is, which the rows always leave free: nothing moves when the focus comes.
+fn ring_of(row: u32) -> u32
+    ensures { result ≡ specs.ring row }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    row / 11 + 1
+}
+
+fn smaller(one: u32, other: u32) -> u32
+    ensures { result ≡ min one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if one < other { one } else { other }
+}
+
+fn is_same(one: Option<u32>, other: Option<u32>) -> bool
+    ensures same { result ≡ true → one ≡ other }
+    ensures different { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match (one, other) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn is_same_thumb(one: Option<Thumb>, other: Option<Thumb>) -> bool
+    ensures same { result ≡ true → one ≡ other }
+    ensures different { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match (one, other) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.top == b.top && a.len == b.len,
+        _ => false,
+    }
+}
+
+/// Whether two looks differ, so that one of them has to give way on the screen.
+fn differs(before: Look, after: Look) -> bool
+    ensures same { result ≡ false → before ≡ after }
+    ensures different { result ≡ true → before ≡ after → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    before.first != after.first || before.shown != after.shown || !is_same(before.selected, after.selected)
+        || !is_same(before.over, after.over) || before.ringed != after.ringed
+        || !is_same_thumb(before.thumb, after.thumb) || before.held != after.held
+}
+
+/// A row that is among the seen ones, or `None`.
+fn among(row: Option<u32>, first: u32, shown: u32) -> Option<u32>
+    ensures { result ≡ specs.among row first shown }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    match row {
+        Some(one) => if first <= one && one - first < shown { Some(one) } else { None },
+        None => None,
+    }
+}
+
+impl ListBox {
+    /// Empty, and not shown yet.
+    /// Memory: none.
+    pub fn new() -> ListBox
+        ensures { specs.state result ≡ specs.fresh }
+    {
+        ListBox {
+            area: None, row: 0, most: 0, total: 0, offset: 0, selected: None, over: None, grab: None, focused: false,
+        }
+    }
+
+    /// Whether all of its state is the same, also what one doesn't see.
+    /// Steps: constant.
+    pub fn same(&self, other: &ListBox) -> bool
+        ensures equal { result ≡ true → self.now ≡ other.now }
+        ensures different { result ≡ false → self.now ≡ other.now → ⊥ }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let same_area = match (self.area, other.area) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height,
+            _ => false,
+        };
+        same_area && self.row == other.row && self.most == other.most && self.total == other.total
+            && self.offset == other.offset && is_same(self.selected, other.selected) && is_same(self.over, other.over)
+            && is_same(self.grab, other.grab) && self.focused == other.focused
+    }
+
+    /// The selected row, seen or not.
+    pub fn selected(&self) -> Option<u32>
+        ensures { result ≡ (specs.state self.now).selected }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.selected
+    }
+
+    pub fn total(&self) -> u32
+        ensures { result ≡ (specs.state self.now).total }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.total
+    }
+
+    pub fn focused(&self) -> bool
+        ensures { result ≡ (specs.state self.now).focused }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.focused
+    }
+
+    /// How many rows fit: whole ones inside the ring, and no more than the program has room for.
+    /// Steps: constant.
+    fn visible(&self) -> u32
+        ensures { result ≡ specs.visible (specs.state self.now) }
+        ensures room { result ≤ (specs.state self.now).most }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return 0 };
+        if self.row == 0 {
+            return 0;
+        }
+        smaller(shrunk(at, ring_of(self.row)).height / self.row, self.most)
+    }
+
+    /// The position in the list, as `list` has it.
+    /// Steps: constant.
+    fn position(&self) -> Scroll
+        ensures { result ≡ specs.position (specs.state self.now) }
+        ensures valid { specs.ValidScroll result }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let start = list::new(self.total as usize, self.visible() as usize);
+        list::scroll_to(start, self.offset as usize)
+    }
+
+    /// The row at the top, and how many rows are seen.
+    /// Steps: constant.
+    pub fn shown(&self) -> (u32, u32)
+        ensures { result ≡ (specs.first (specs.state self.now), specs.count (specs.state self.now)) }
+        ensures room { result.1 ≤ (specs.state self.now).most }
+        ensures inside { result.0 + result.1 ≤ (specs.state self.now).total }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let visible = self.visible();
+        let last = if self.total < visible { 0 } else { self.total - visible };
+        let first = smaller(self.offset, last);
+        (first, smaller(visible, self.total - first))
+    }
+
+    /// The width of the bar: two thirds of a row. 0: all rows are seen.
+    /// Steps: constant.
+    fn bar_width(&self, inner: Rect) -> u32
+        ensures { result ≡ specs.bar_width (specs.state self.now) inner }
+        ensures fits { result ≤ inner.width }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        if self.visible() < self.total { smaller(self.row - self.row / 3, inner.width) } else { 0 }
+    }
+
+    /// The height of the bar: that of the seen rows.
+    /// Steps: constant.
+    fn track(&self, inner: Rect) -> u32
+        ensures { result ≡ specs.track (specs.state self.now) inner }
+        ensures fits { result ≤ inner.height }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let high = (self.visible() as u64).saturating_mul(self.row as u64);
+        if high < inner.height as u64 { high as u32 } else { inner.height }
+    }
+
+    /// The thumb, if there is a bar. It is at least a row high, so that a long list still has one to take.
+    /// Steps: constant.
+    fn thumb(&self, inner: Rect) -> Option<Thumb>
+        ensures { result ≡ specs.thumb (specs.state self.now) inner }
+        ensures fits {
+            (thumb : specs.ListThumb) → result ≡ Some thumb → thumb.top + thumb.len ≤ specs.track (specs.state self.now) inner
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let visible = self.visible();
+        let track = self.track(inner);
+        if visible >= self.total || track == 0 {
+            return None;
+        }
+        let share = product(track, visible) / self.total as u64;
+        let least = self.row as u64;
+        let wanted = if share < least { least } else { share };
+        let len = if wanted < track as u64 { wanted as u32 } else { track };
+        let free = track - len;
+        let (first, _) = self.shown();
+        let down = product(free, first) / (self.total - visible) as u64;
+        let top = if down < free as u64 { down as u32 } else { free };
+        Some(Thumb { top, len })
+    }
+
+    /// Where the rows and the bar stand: inside the ring.
+    /// Steps: constant.
+    fn inner(&self, at: Rect) -> Rect
+        ensures { result ≡ specs.inner (specs.state self.now) at }
+        ensures within { specs.Within at result }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        shrunk(at, ring_of(self.row))
+    }
+
+    /// The place of the seen row number `i`, the top one being 0.
+    /// Steps: constant.
+    fn row_area(&self, at: Rect, i: u32) -> Rect
+        ensures { result ≡ specs.row_area (specs.state self.now) at i }
+        ensures within { i < specs.visible_in (Some at) self.now.row self.now.most → specs.Within at result }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let inner = self.inner(at);
+        let bar = self.bar_width(inner);
+        let down = i.saturating_mul(self.row);
+        Rect { x: inner.x, y: inner.y.saturating_add(down), width: inner.width - bar, height: self.row }
+    }
+
+    /// The row at a point of the window.
+    /// Steps: constant.
+    fn row_at(&self, x: i32, y: i32) -> Option<u32>
+        ensures { result ≡ specs.row_at (specs.state self.now) x y }
+        ensures exists { (row : ℕ) → result ≡ Some row → row < (specs.state self.now).total }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return None };
+        let inner = self.inner(at);
+        let rows = Rect { x: inner.x, y: inner.y, width: inner.width - self.bar_width(inner), height: inner.height };
+        if self.row == 0 || !holds(rows, x, y) {
+            return None;
+        }
+        let i = depth(y).saturating_sub(rows.y) / self.row;
+        let (first, shown) = self.shown();
+        if i < shown { Some(first + i) } else { None }
+    }
+
+    /// Whether a point is on the list.
+    /// Steps: constant.
+    pub fn reached(&self, x: i32, y: i32) -> bool
+        ensures { result ≡ specs.reached (specs.state self.now) x y }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        match self.area {
+            Some(at) => holds(at, x, y),
+            None => false,
+        }
+    }
+
+    /// What one sees of it. One that isn't shown has nothing to see.
+    /// Steps: constant.
+    pub fn look(&self) -> Look
+        ensures { result ≡ specs.look (specs.state self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else {
+            return Look { first: 0, shown: 0, selected: None, over: None, ringed: false, thumb: None, held: false };
+        };
+        let (first, shown) = self.shown();
+        let selected = among(self.selected, first, shown);
+        let mouse = among(self.over, first, shown);
+        let over = if is_same(mouse, selected) { None } else { mouse };
+        let thumb = self.thumb(self.inner(at));
+        let held = self.grab.is_some() && thumb.is_some();
+        Look { first, shown, selected, over, ringed: self.focused, thumb, held }
+    }
+
+    /// Puts it to a place, or away, with rows of this height, and room in the program for the labels of `most` rows. It
+    /// lets go of the mouse, and one that is put away lets go of the focus too.
+    /// Memory: none.
+    pub fn place(&mut self, area: Option<Rect>, row: u32, most: u32)
+        ensures { specs.state self.new ≡ specs.placed (specs.state self.old) area row most }
+    {
+        self.area = area;
+        self.row = row;
+        self.most = most;
+        self.over = None;
+        self.grab = None;
+        if area.is_none() {
+            self.focused = false;
+        }
+    }
+
+    /// Says how many rows the list has now. The selection and the position stay inside.
+    /// Memory: none.
+    pub fn resize(&mut self, total: u32) -> bool
+        ensures value { specs.state self.new ≡ specs.resized (specs.state self.old) total }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.total = total;
+        let (first, _) = self.shown();
+        self.offset = first;
+        self.selected = match self.selected {
+            Some(row) if total > 0 => Some(smaller(row, total - 1)),
+            _ => None,
+        };
+        self.over = match self.over {
+            Some(row) if row < total => Some(row),
+            _ => None,
+        };
+        differs(before, self.look())
+    }
+
+    /// The mouse is at a point. While it holds the thumb, the list follows it.
+    /// Memory: none.
+    pub fn moved(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.moved (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        match self.grab {
+            Some(grab) => {
+                self.offset = self.dragged(y, grab);
+                self.over = None;
+            }
+            None => {
+                self.over = self.row_at(x, y);
+            }
+        }
+        differs(before, self.look())
+    }
+
+    /// The row at the top when the mouse, which holds the thumb, is at this height.
+    /// Steps: constant.
+    fn dragged(&self, y: i32, grab: u32) -> u32
+        ensures { result ≡ specs.dragged (specs.state self.now) y grab }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let (first, _) = self.shown();
+        let Some(at) = self.area else { return first };
+        let inner = self.inner(at);
+        let Some(thumb) = self.thumb(inner) else { return first };
+        let free = self.track(inner).saturating_sub(thumb.len);
+        if free == 0 {
+            return 0;
+        }
+        let taken = depth(y).saturating_sub(inner.y).saturating_sub(grab);
+        let down = smaller(taken, free);
+        let last = self.total.saturating_sub(self.visible());
+        let row = product(down, last).saturating_add(free as u64 / 2) / free as u64;
+        if row < last as u64 { row as u32 } else { last }
+    }
+
+    /// The left button went down at a point. On the list it takes the focus. A row becomes the selected one, the thumb is
+    /// held, and the bar beside the thumb moves the list by a page.
+    /// Memory: none.
+    pub fn down(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.down (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let Some(at) = self.area else { return false };
+        if !holds(at, x, y) {
+            return false;
+        }
+        let before = self.look();
+        let inner = self.inner(at);
+        let bar = self.bar_width(inner);
+        let track = Rect {
+            x: inner.x.saturating_add(inner.width - bar), y: inner.y, width: bar, height: self.track(inner),
+        };
+        match self.thumb(inner) {
+            Some(thumb) if holds(track, x, y) => {
+                let taken = depth(y).saturating_sub(inner.y);
+                if taken < thumb.top {
+                    self.offset = self.paged(false);
+                } else if taken - thumb.top >= thumb.len {
+                    self.offset = self.paged(true);
+                } else {
+                    self.grab = Some(taken - thumb.top);
+                }
+            }
+            _ => {
+                if let Some(row) = self.row_at(x, y) {
+                    self.selected = Some(row);
+                }
+            }
+        }
+        self.focused = true;
+        self.over = self.row_at(x, y);
+        differs(before, self.look())
+    }
+
+    /// The row at the top a page further down, or up.
+    /// Steps: constant.
+    fn paged(&self, forward: bool) -> u32
+        ensures { result ≡ specs.paged (specs.state self.now) forward }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let visible = self.visible();
+        let moved = list::wheel(self.position(), visible as usize, forward);
+        smaller_row(moved.offset, self.total)
+    }
+
+    /// The left button came up at a point: the thumb is let go.
+    /// Memory: none.
+    pub fn up(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.up (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        // A list that holds nothing stays as it is: after each click the window gives the mouse back, which says
+        // "came up outside", and that must not put out the light under the mouse.
+        if self.grab.is_none() {
+            return false;
+        }
+        let before = self.look();
+        self.grab = None;
+        self.over = self.row_at(x, y);
+        differs(before, self.look())
+    }
+
+    /// The wheel turned by `steps` at a point: above 0 toward the person, which goes down the list. One step moves
+    /// `lines` rows, or a page if `lines` is `PAGE`.
+    /// Memory: none.
+    pub fn wheel(&mut self, x: i32, y: i32, steps: i32, lines: u32) -> bool
+        ensures value { specs.state self.new ≡ specs.wheeled (specs.state self.old) x y steps lines }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        if !self.reached(x, y) {
+            return false;
+        }
+        let before = self.look();
+        let amount = if lines == PAGE { self.visible() } else { lines };
+        let turned = if steps < 0 { depth(steps.saturating_neg()) } else { depth(steps) };
+        let rows = (turned as usize).saturating_mul(amount as usize);
+        let moved = list::wheel(self.position(), rows, steps > 0);
+        self.offset = smaller_row(moved.offset, self.total);
+        if self.grab.is_none() {
+            self.over = self.row_at(x, y);
+        }
+        differs(before, self.look())
+    }
+
+    /// A key that moves. A list with the focus selects the row that it names, and scrolls only as far as it takes to show
+    /// it. With no selection yet, `Home` and `End` select an end and the other keys the row at the top.
+    /// Memory: none.
+    pub fn key(&mut self, key: ScrollKey) -> bool
+        ensures value { specs.state self.new ≡ specs.keyed (specs.state self.old) key }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        if !self.focused || self.total == 0 || self.area.is_none() {
+            return false;
+        }
+        let before = self.look();
+        let row = self.chosen(key);
+        self.selected = Some(row);
+        let visible = self.visible();
+        if visible > 0 {
+            let moved = list::reveal(self.position(), row as usize);
+            self.offset = smaller_row(moved.offset, self.total);
+        }
+        self.over = None;
+        differs(before, self.look())
+    }
+
+    /// The row that a key names.
+    /// Steps: constant.
+    fn chosen(&self, key: ScrollKey) -> u32
+        requires { 0 < (specs.state self.now).total }
+        ensures { result ≡ specs.chosen (specs.state self.now) key }
+        ensures exists { result < (specs.state self.now).total }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let last = self.total - 1;
+        let visible = self.visible();
+        let page = if visible == 0 { 1 } else { visible };
+        match self.selected {
+            None => match key {
+                ScrollKey::Home => 0,
+                ScrollKey::End => last,
+                _ => {
+                    let (first, _) = self.shown();
+                    smaller(first, last)
+                }
+            },
+            Some(selected) => {
+                let row = smaller(selected, last);
+                match key {
+                    ScrollKey::Up => row.saturating_sub(1),
+                    ScrollKey::Down => smaller(row.saturating_add(1), last),
+                    ScrollKey::Home => 0,
+                    ScrollKey::End => last,
+                    ScrollKey::PageUp => row.saturating_sub(page),
+                    ScrollKey::PageDown => smaller(row.saturating_add(page), last),
+                }
+            }
+        }
+    }
+
+    /// Enter or Space: the row that a list with the focus uses, if one is selected.
+    /// Memory: none.
+    pub fn press(&self) -> Option<u32>
+        ensures { result ≡ specs.pressed (specs.state self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        if self.focused && self.area.is_some() { self.selected } else { None }
+    }
+
+    /// Takes the focus if it can, and gives it up if it has it. It says whether the list looks different now.
+    /// Memory: none.
+    pub fn step(&mut self) -> bool
+        ensures value { specs.state self.new ≡ specs.stepped (specs.state self.old) }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.focused = !self.focused && self.area.is_some();
+        differs(before, self.look())
+    }
+
+    /// Takes the focus away, for one that goes to another part. It says whether the list looks different now.
+    /// Memory: none.
+    pub fn blur(&mut self) -> bool
+        ensures value { specs.state self.new ≡ record (specs.state self.old) { focused = false } }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.focused = false;
+        differs(before, self.look())
+    }
+
+    /// Draws the ground with the ring, the grounds of the selected row and of the one under the mouse, and the bar.
+    /// Memory: room for six more commands.
+    pub fn frame(&self, out: &mut Picture)
+        requires commands { length out.old.commands.items + 6 ≤ out.old.commands.capacity }
+        ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.frame (specs.state self.now) }
+        ensures texts { out.new.texts.items ≡ out.old.texts.items }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 6 }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return };
+        let look = self.look();
+        if look.ringed {
+            out.fill(at, MARKED, MARKED);
+            out.fill(self.inner(at), OFF, OFF);
+        } else {
+            out.fill(at, OFF, OFF);
+        }
+        if let Some(row) = look.selected {
+            out.fill(self.row_area(at, row.saturating_sub(look.first)), ON, ON);
+        }
+        if let Some(row) = look.over {
+            out.fill(self.row_area(at, row.saturating_sub(look.first)), HOVER, HOVER);
+        }
+        if let Some(thumb) = look.thumb {
+            let inner = self.inner(at);
+            let bar = self.bar_width(inner);
+            let x = inner.x.saturating_add(inner.width - bar);
+            out.fill(Rect { x, y: inner.y, width: bar, height: self.track(inner) }, BACKGROUND, BACKGROUND);
+            let colour = if look.held { MARKED } else { HINT };
+            out.fill(Rect { x, y: inner.y.saturating_add(thumb.top), width: bar, height: thumb.len }, colour, colour);
+        }
+    }
+
+    /// Where the program writes the label of the seen row number `i`, the top one being 0. `None` if no such row is seen.
+    /// Steps: constant.
+    pub fn label_area(&self, i: u32) -> Option<Rect>
+        ensures { result ≡ specs.label_area (specs.state self.now) i }
+        ensures within {
+            (at : specs.ListArea) (label : specs.ListArea) → (specs.state self.now).area ≡ Some at → result ≡ Some label
+              → specs.Within at label
+        }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return None };
+        let (_, shown) = self.shown();
+        if i >= shown {
+            return None;
+        }
+        Some(indented(self.row_area(at, i), self.row / 2))
+    }
+}
+
+/// A row of `list` as a row of this list, which has `total` rows.
+fn smaller_row(row: usize, total: u32) -> u32
+    ensures { result ≡ min row total }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if row < total as usize { row as u32 } else { total }
+}

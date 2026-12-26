@@ -1,0 +1,106 @@
+# The button in the gallery: the mouse, the keys, both themes, 100 and 200 %. Run it from the repo's folder:
+#   out/hands.exe rattle/gallery/scripts/button.txt
+# "Try it" is at 92 228. The line "Uses: N" under it counts the uses.
+run out/gallery.exe dark
+scale 100
+size 1264 761
+still
+picture 1-start
+
+# It lights under the mouse, sinks when pressed, and acts when it comes up over itself.
+move 92 228
+still
+picture 2-over
+differs 2-over 1-start
+press 92 228
+still
+picture 3-down
+differs 3-down 2-over
+
+# Dragged away while held, it comes up: nothing is used.
+move 600 420
+still
+picture 4-off
+differs 4-off 3-down
+release 600 420
+still
+picture 5-let-go
+same 5-let-go 4-off
+
+# A whole click is one use. Space and Enter are one use each.
+click 92 228
+still
+picture 6-clicked
+differs 6-clicked 2-over
+
+# It stays lit after the click: a move inside it changes nothing.
+move 93 228
+still
+picture 6-moved
+same 6-moved 6-clicked
+
+# The mouse leaves the window: nothing stays lit.
+leave
+still
+picture 6-left
+differs 6-left 6-clicked
+move 93 228
+wait 50
+until 6-clicked 5
+key Space
+still
+picture 7-space
+differs 7-space 6-clicked
+key Enter
+still
+picture 8-enter
+differs 8-enter 7-space
+
+# The disabled sample and the other samples take no click, no right button, no wheel and no typing.
+move 600 420
+still
+picture 9-away
+click 892 228
+right 892 228
+click 412 228
+wheel 892 228 -3
+type q
+move 600 420
+still
+picture 10-quiet
+same 10-quiet 9-away
+
+theme light
+still
+picture 11-light
+differs 11-light 10-quiet
+move 92 228
+still
+picture 12-light-over
+differs 12-light-over 11-light
+press 92 228
+still
+picture 13-light-down
+differs 13-light-down 12-light-over
+release 92 228
+still
+picture 14-light-clicked
+differs 14-light-clicked 12-light-over
+
+scale 200
+size 2528 1400
+still
+picture 15-200-light
+theme dark
+still
+picture 16-200
+differs 16-200 15-200-light
+press 184 456
+still
+picture 17-200-down
+differs 17-200-down 16-200
+release 184 456
+still
+picture 18-200-clicked
+differs 18-200-clicked 17-200-down
+close
