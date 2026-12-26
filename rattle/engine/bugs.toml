@@ -357,3 +357,12 @@ meaning = "the wheel's point has its sides swapped"
 file = "src/messages.rt"
 old = "(signed(lparam % 65536), signed(lparam / 65536 % 65536))"
 new = "(signed(lparam / 65536 % 65536), signed(lparam % 65536))"
+
+[[bug]]
+name = "f5_is_no_key"
+meaning = "the key F5 is lost"
+file = "src/messages.rt"
+old = '''} else if wparam == KEY_F5 {
+        Some(Key::F5)'''
+new = '''} else if wparam == KEY_F5 {
+        None'''

@@ -3,7 +3,7 @@ from Rattle.animation.types use Animation
 from Rattle.draw.types use Palette
 from Rattle.engine.types use All, Animate, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
   Input, Keep, Key, Key-Type, Less, LessMotion, Moved, News, Nothing, Orders, Passes, Pressed, Redraw, Sized, Start, Steps, Stop, Tab, Theme,
-  Tick, Timer, Free, Delete, Down, End, Home, Left, PageDown, PageUp, Released, Right, Space, Typed, Up, Wheel, Mark, Moves, Moving, Scene, Take, Zoom
+  Tick, Timer, Free, Delete, F5, Down, End, Home, Left, PageDown, PageUp, Released, Right, Space, Typed, Up, Wheel, Mark, Moves, Moving, Scene, Take, Zoom
 from Rattle.engine.types use messages-Class, Character, Other, Paint, Scale, Settings, Wheeled
 from Rattle.layout.types use Rect
 from RattleIntegers.Integer use ℤ, neg_ℤ, pos, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
@@ -311,7 +311,8 @@ key_of wparam shift = cond (eqb wparam 9) (some (cond shift BackTab Tab))
   (cond (eqb wparam 38) (some Up)
   (cond (eqb wparam 39) (some Right)
   (cond (eqb wparam 40) (some Down)
-  (cond (eqb wparam 46) (some Delete) none)))))))))))))
+  (cond (eqb wparam 46) (some Delete)
+  (cond (eqb wparam 116) (some F5) none))))))))))))))
 
 abbrev pub key_input : {N : Type 0} → Option Key-Type → Option (Input N)
 key_input none = none
