@@ -18,13 +18,11 @@ from Rattle.layers.types use Layer
 from std.Option use Option
 from Rattle.app.crate.needs use impl-App-backspace-returns-clause-does-goal,
   impl-App-backspace-returns-else-focus-clause-does-goal, impl-App-backspace-returns-then-id-len-clause-does-goal,
-  impl-App-backspace-returns-clause-no_redraw-goal, impl-App-click-node-node-requires-goal,
-  impl-App-click-returns-clause-does-goal, impl-App-click-returns-clause-fast-goal,
-  impl-App-tab-returns-clause-fast-goal, impl-App-click-returns-clause-no_redraw-goal,
-  impl-App-click-returns-clause-nodes_kept-goal, impl-App-key-returns-clause-does-goal,
+  impl-App-backspace-returns-clause-no_redraw-goal, impl-App-click-returns-clause-does-goal,
+  impl-App-click-returns-clause-fast-goal, impl-App-tab-returns-clause-fast-goal,
+  impl-App-click-returns-clause-no_redraw-goal, impl-App-key-returns-clause-does-goal,
   impl-App-key-returns-clause-no_redraw-goal, impl-App-press-returns-clause-does-goal,
-  impl-App-tab-returns-clause-does-goal, impl-App-tab-returns-clause-no_redraw-goal,
-  impl-App-tab-returns-clause-nodes_kept-goal
+  impl-App-tab-returns-clause-does-goal, impl-App-tab-returns-clause-no_redraw-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, negative, negative_part, pos, positive_part
@@ -47,7 +45,7 @@ from std.Logic use ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use elements
 
-pub ruleset default_tactic = (auto, at_bound)
+pub ruleset before = (auto, at_bound)
 
 
 -- Setting a place to what it already holds changes nothing.
@@ -77,17 +75,7 @@ nodes_kept_set old new i before now at_i new_is same_nodes w win win' at_w new_a
     | inr (inr same) ↦ grind (new_is, at_set_same old i now bound, at_w, new_at, same, same_nodes)
   ]
 
-pub impl-App-click-node-node-requires {𝓁} : impl-App-click-node-node-requires-goal {𝓁}
-impl-App-click-node-node-requires known =
-  let (_, at_i, _) = known.click-answer.ensures.only_there known.in-Some-pressed.field-0 known.in-Some-pressed.is in
-  let (_, at_w, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
-  let nodes_same : known.element-value-2.value.elements.nodes ≡ known.element-value.value.elements.nodes =
-    grind (known.element-value-2.is, known.end-value, known.element-value.is,
-      known.click-answer.ensures.same_elements, known.deref-in-Some.ensures.value,
-      at_set_same, at_bound known.deref.result.now known.in-Some.field-0 at_w,
-      known.ranges.self-invariant.same_length) in
-  subst (λ nodes. known.in-Some-pressed.field-0 < length nodes) (sym nodes_same)
-    (at_bound _ known.in-Some-pressed.field-0 at_i)
+pub ruleset default_tactic = (auto, at_bound, nodes_kept_set)
 
 -- The window that gets keys is one only.
 typed_unique : (layers : List Layer) (at v w : ℕ) → at ≤ v → ((j : ℕ) → v < j → Modal layers j → ⊥) → (at < v → Modal layers v)
@@ -346,20 +334,6 @@ impl-App-backspace-returns-then-id-len-clause-does known =
           known.node-node.ensures.value) in
       let inside : node.id < length old.fields = at_bound old.fields node.id held in
       absurd (omega (inside, ap (λ (one : Node). one.id) node_is, known.id.is, known.len.ensures.value, known.if-id-len.is))) )
-
-pub impl-App-click-returns-clause-nodes_kept {𝓁} : impl-App-click-returns-clause-nodes_kept-goal {𝓁}
-impl-App-click-returns-clause-nodes_kept known =
-  let old_at : get_elem? known.args.self.old.windows known.in-Some.field-0 ≡
-      some known.element-value.value =
-    grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let new_is : known.args.self.new.windows ≡
-      set known.args.self.old.windows known.in-Some.field-0 known.borrow-click.new =
-    grind (known.end-self, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let same_nodes : known.borrow-click.new.elements.nodes ≡ known.element-value.value.elements.nodes =
-    grind (known.click-answer.ensures.same_elements) in
-  λ w win win' old_at_w new_at_w.
-    nodes_kept_set known.args.self.old.windows known.args.self.new.windows known.in-Some.field-0
-      known.element-value.value known.borrow-click.new old_at new_is same_nodes w win win' old_at_w new_at_w
 
 -- The largest window is at least as large as each of them.
 within_largest : (windows : List Window) (i : ℕ) (win : Window) → get_elem? windows i ≡ some win →
@@ -697,20 +671,6 @@ impl-App-click-returns-else-top-clause-does known =
       let (m, higher, modal) = known.clicked-top.ensures.none w known.in-None.is there in
       let modal_old : Modal known.args.self.old.layers m = grind (known.deref.ensures.value, modal) in
       absurd (beneath m higher modal_old)) )
-
-pub impl-App-tab-returns-clause-nodes_kept {𝓁} : impl-App-tab-returns-clause-nodes_kept-goal {𝓁}
-impl-App-tab-returns-clause-nodes_kept known =
-  let old_at : get_elem? known.args.self.old.windows known.match-focus_window.value-field-0 ≡
-      some known.element-value.value =
-    grind (known.deref_mut.ensures.before, known.element-value.is) in
-  let new_is : known.args.self.new.windows ≡
-      set known.args.self.old.windows known.match-focus_window.value-field-0 known.borrow-tab.new =
-    grind (known.end-self, known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value) in
-  let same_nodes : known.borrow-tab.new.elements.nodes ≡ known.element-value.value.elements.nodes =
-    grind (known.tab-answer.ensures.same_elements) in
-  λ w win win' old_at_w new_at_w.
-    nodes_kept_set known.args.self.old.windows known.args.self.new.windows known.match-focus_window.value-field-0
-      known.element-value.value known.borrow-tab.new old_at new_is same_nodes w win win' old_at_w new_at_w
 
 -- One round for each window above the focus, and at most two for each element of the window that takes Tab.
 pub impl-App-tab-returns-clause-fast {𝓁} : impl-App-tab-returns-clause-fast-goal {𝓁}
