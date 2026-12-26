@@ -56,7 +56,3 @@ written_right sums sizes k next right is_next j x small found = elim (at_set sum
     | inl here ↦ here.1 ∙ is_next ∙ ap (sum_to sizes) (sym here.0)
     | inr there ↦ right j x (let near : j ≤ k = omega (small, there.0) in near) there.1
   ]
-
-pub below_power : (k : ℕ) → k < 2 ^ k
-below_power zero = omega
-below_power (suc k) = omega (below_power k)

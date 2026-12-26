@@ -10,24 +10,23 @@ pub mod Sums
 
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌*◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_written
-from Rattle.layout.crate.needs use find_down-returns-clause-fast-goal, place_with-returns-clause-fast-goal, cut-returns-clause-exact-goal,
-  cut-returns-then-weight-eq0-clause-exact-goal, descend-loop-high-init-goal, descend-loop-high-preserved-goal,
-  descend-returns-clause-fast-goal, descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal, find_down-returns-clause-only-goal,
+from Rattle.layout.crate.needs use find_down-returns-clause-fast-goal, cut-returns-clause-exact-goal,
+  cut-returns-then-weight-eq0-clause-exact-goal, descend-loop-high-preserved-goal, descend-returns-clause-fast-goal,
+  descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal, find_down-returns-clause-only-goal,
   find_down-returns-then-y-height-clause-miss-goal, tile_with_sums-returns-clause-ascending-goal,
-  tile_with_sums-returns-clause-laid-goal, find-returns-clause-miss-goal,
-  place-returns-clause-depth-goal, place_with-in_bounds-waiting-goal, place_with-in_bounds-waiting-2-goal,
-  place_with-in_bounds-waiting-3-goal, place_with-loop-high-init-goal, place_with-loop-high-preserved-goal,
-  place_with-returns-goal, place_with-returns-clause-rest-goal,
-  tile-returns-clause-apart-goal, tile-returns-clause-by_weight-goal, tile-returns-clause-inside-goal,
-  tile-returns-clause-no_gaps-goal, tile_with_sums-loop-i-preserved-goal, tile_with_sums-place-placed-requires-clause-unnamed-1-goal,
-  tile_with_sums-returns-clause-by_weight-goal
+  tile_with_sums-returns-clause-laid-goal, find-returns-clause-miss-goal, place-returns-clause-depth-goal,
+  place_with-in_bounds-waiting-goal, place_with-in_bounds-waiting-2-goal, place_with-in_bounds-waiting-3-goal,
+  place_with-loop-high-init-goal, place_with-loop-high-preserved-goal, place_with-returns-goal,
+  place_with-returns-clause-rest-goal, tile-returns-clause-apart-goal, tile-returns-clause-by_weight-goal,
+  tile-returns-clause-inside-goal, tile-returns-clause-no_gaps-goal, tile_with_sums-loop-i-preserved-goal,
+  tile_with_sums-place-placed-requires-clause-unnamed-1-goal, tile_with_sums-returns-clause-by_weight-goal
 from Rattle.layout.crate.proofs.Depth use ahead_deepest, climbs, laid_depth
-from Rattle.layout.crate.proofs.Descent use arrived, at_first, down_start, go_bottom, go_left, go_right, go_top, laid_first,
+from Rattle.layout.crate.proofs.Descent use arrived, at_first, go_bottom, go_left, go_right, go_top, laid_first,
   middle_cut, moved, nowhere, only_here, relaid, weighed_cut
 from Rattle.layout.crate.proofs.Geometry use laid_cuts, retiled
 from Rattle.layout.crate.proofs.Rounds use before_next, carried, joins_beside, joins_stacked, one_waits, place_left, placing_cut,
   placing_end, placing_next, placing_start
-from Rattle.layout.crate.proofs.Sums use at_is, found_at, below_power, running_ascends, running_at, sum_next, written_right
+from Rattle.layout.crate.proofs.Sums use at_is, found_at, running_ascends, running_at, sum_next, written_right
 from Rattle.layout.specs use Added, AllApart, Ascending, CutAt, Down, Enough, Has, Kept, Laid, LaidOut, Placing, Tiled, ahead, areas, at, bottom_of, deepest,
   left_of, right_of, share_of, sum_to, top_of, total, used, window
 use Rattle.layout.crate.proofs.Counting as counting
@@ -219,20 +218,6 @@ place_with-returns-clause-rest known =
     (climbs sums known.args.end known.requires.unnamed-1.2 (omega known.requires)) so_far.0 in
   subst (Kept known.args.end known.args.out.old) (sym known.end-out) done.1
 
--- At the end every cut and every write but the last one is done.
-pub place_with-returns-clause-fast {𝓁} : place_with-returns-clause-fast-goal {𝓁}
-place_with-returns-clause-fast known =
-  let so_far = known.loop-high.invariant in
-  let start = known.args.start in
-  let stop = known.args.end in
-  let looks = log2 (2 * (stop - start)) in
-  let cuts = stop - start - 1 in
-  let low = known.loop-high.low in
-  let done : low - start + known.loop-high.top ≡ cuts =
-    omega (so_far.0.0, so_far.0.1, so_far.2, known.if-high-gt1.is, known.if-high-end.is) in
-  let written : low - start ≡ cuts = omega (so_far.0.0, so_far.0.1, so_far.2, known.if-high-gt1.is, known.if-high-end.is) in
-  omega (so_far.3, ap (λ n. n * (1 + looks)) done, written, counting.with_writes cuts looks)
-
 -- `Added` says that the window is cut by such a tree, and no such tree is deep.
 pub place-returns-clause-depth {𝓁} : place-returns-clause-depth-goal {𝓁}
 place-returns-clause-depth known rects laid =
@@ -378,14 +363,6 @@ tile_with_sums-returns-clause-ascending known =
   let ended : known.loop-i.i ≡ length sizes = omega (known.loop-i-test.is, known.len-2.ensures.value, so_far.0) in
   subst (λ it. Ascending (take (length sizes + 1) it)) (sym known.end-sums)
     (running_ascends known.loop-i.sums sizes (length sizes) (λ j x small found. so_far.3 j x (omega (small, ended)) found))
-
-pub descend-loop-high-init {𝓁} : descend-loop-high-init-goal {𝓁}
-descend-loop-high-init known =
-  (subst (λ cuts. Down known.args.sums.now known.args.window known.args.x known.args.y cuts 0 known.high.result known.args.window)
-    (sym known.none-cuts.ensures.value)
-    (down_start known.args.sums.now known.args.window known.args.x known.args.y known.high.result (omega known.requires)
-      (omega (known.high.is, known.len.ensures.value)) known.requires.inside known.requires.fits.0 known.requires.fits.1),
-   omega (known.none-cuts.ensures.value, known.none-looks.ensures.value))
 
 -- The search goes to the half that has the point.
 pub descend-loop-high-preserved {𝓁} : descend-loop-high-preserved-goal {𝓁}
