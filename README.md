@@ -1,7 +1,7 @@
 # rattle-gui
 
-A GUI engine for Windows programs whose every decision, such as what a click does or where a part stands, has
-promises that a build proves.
+A GUI engine for Windows programs whose decisions, such as what a click does or where a part stands, have promises
+that a build proves. The engine draws each part itself, with GDI, and uses none of Windows' controls.
 
 ![The gallery in the dark theme: switches, buttons, checkboxes and lists of a million rows, each in every state](docs/images/gallery.png)
 
@@ -35,8 +35,8 @@ for every input. A **crate** is one library or program, in a folder of its own.
 | Layout | rows and columns with least sizes and weights, tiles by weight, a scrolling list | a grid |
 | Look | dark and light as Windows is set or as you say, the accent colour, the scale of the screen, text cut with an ellipsis | your own fonts, pictures, screen readers |
 
-The window draws with GDI. A part says "draw again" exactly when it looks different, and the engine draws again
-only the area that your program names.
+A part says "draw again" exactly when it looks different, and the engine draws again only the area that your
+program names.
 
 ## Get started
 
