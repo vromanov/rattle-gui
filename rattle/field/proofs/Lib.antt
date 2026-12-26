@@ -4,25 +4,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Text
 
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.field.crate.needs use impl-Field-erase_and_insert-returns-goal, impl-Field-insert_and_erase-returns-goal
 from Rattle.field.crate.proofs.Text use in_again, is_there, out_again
 from std.Logic use inl, inr
 from std.Path use ◌≡◌
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
 
-pub impl-Field-insert_and_erase-returns {𝓁} : impl-Field-insert_and_erase-returns-goal {𝓁}
-impl-Field-insert_and_erase-returns known =
-  let old = known.args.self.old in
-  elim known.after-match-insert.branch [
-    | inl way ↦ grind (default_tactic, out_again old.text old.caret known.args.character known.ranges.self-invariant.inside)
-    | inr way ↦ grind default_tactic
-  ]
-
-pub impl-Field-erase_and_insert-returns {𝓁} : impl-Field-erase_and_insert-returns-goal {𝓁}
-impl-Field-erase_and_insert-returns known =
-  let old = known.args.self.old in
-  elim known.after-match-erase.branch [
-    | inl way ↦ grind (default_tactic, in_again old.text (old.caret - 1) way.in-Some.field-0)
-    | inr way ↦ grind (default_tactic, is_there old.text (old.caret - 1), known.ranges.self-invariant.inside)
-  ]
+pub ruleset default_tactic = (auto, out_again, in_again, is_there)
