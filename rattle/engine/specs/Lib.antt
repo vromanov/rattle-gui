@@ -3,12 +3,12 @@ from Rattle.animation.types use Animation
 from Rattle.draw.types use Palette
 from Rattle.engine.types use All, Animate, Answer, Area, Asked, BackTab, Backspace, Colours, Driver, Effect, Ends, EndsIfChanged, Enter, Escape,
   Input, Keep, Key, Key-Type, Less, LessMotion, Moved, News, Nothing, Orders, Passes, Pressed, Redraw, Sized, Start, Steps, Stop, Tab, Theme,
-  Tick, Timer, Free, Mark, Moves, Moving, Scene, Take, Zoom
-from Rattle.engine.types use messages-Class, Other, Paint, Scale, Settings
+  Tick, Timer, Free, Delete, Down, End, Home, Left, PageDown, PageUp, Released, Right, Space, Typed, Up, Wheel, Mark, Moves, Moving, Scene, Take, Zoom
+from Rattle.engine.types use messages-Class, Character, Other, Paint, Scale, Settings, Wheeled
 from Rattle.layout.types use Rect
-from RattleIntegers.Integer use ℤ, pos, ◌-ℤ◌
+from RattleIntegers.Integer use ℤ, neg_ℤ, pos, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
 from RattleGenerated.Prelude use ⊤
-from native.Bool use eqb, ltb
+from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
@@ -18,6 +18,9 @@ from std.Path use ◌≡◌
 abbrev pub effect_of : {N : Type 0} → Input N → Effect
 effect_of (Moved x y) = Ends
 effect_of (Pressed x y) = Ends
+effect_of (Released x y) = EndsIfChanged
+effect_of (Wheel x y steps) = Ends
+effect_of (Typed character) = EndsIfChanged
 effect_of (Asked x y) = Ends
 effect_of (Key key) = Ends
 effect_of (Sized width height dpi) = EndsIfChanged
@@ -29,6 +32,9 @@ effect_of (News news) = Passes
 abbrev pub ends_always : {N : Type 0} → Input N → Bool
 ends_always (Moved x y) = true
 ends_always (Pressed x y) = true
+ends_always (Released x y) = false
+ends_always (Wheel x y steps) = true
+ends_always (Typed character) = false
 ends_always (Asked x y) = true
 ends_always (Key key) = true
 ends_always (Sized width height dpi) = false
@@ -248,13 +254,64 @@ abbrev pub class_of : (message wparam : ℕ) → messages-Class
 class_of message wparam = cond (eqb message 15) Paint
   (cond (eqb message 26 || eqb message 794) Settings
   (cond (eqb message 736) Scale
-  (cond (eqb message 275 && cond (eqb wparam 2) false true) News Other)))
+  (cond (eqb message 275 && cond (eqb wparam 2) false true) News
+  (cond (eqb message 522) Wheeled
+  (cond (eqb message 258) Character Other)))))
+
+-- The signed distance of the wheel, in the high word of `wparam`: 120 is one step away from the person.
+abbrev pub wheel_of : ℕ → ℤ
+wheel_of wparam = signed (wparam / 65536 % 65536)
+
+-- What the wheel can say in one message.
+abbrev pub Distance : ℤ → Type 0
+Distance d = (neg_ℤ (pos 32768) ≤ℤ d) × (d <ℤ pos 32768)
+
+-- Less than one step of the wheel, to either side.
+abbrev pub Small : ℤ → Type 0
+Small rest = (neg_ℤ (pos 120) <ℤ rest) × (rest <ℤ pos 120)
+
+-- The whole steps and the new rest make up the old rest and the distance, which counts toward the person when it is below 0.
+abbrev pub Turned : (rest distance steps left : ℤ) → Type 0
+Turned rest distance steps left = (steps *ℤ pos 120) +ℤ left ≡ rest -ℤ distance
+
+abbrev pub screen_point : (low high : ℕ) → ℤ × ℤ
+screen_point low high = (signed low, signed high)
+
+-- The first half and the second half of a letter above 0xFFFF, as UTF-16 writes it.
+abbrev pub is_first_half : ℕ → Bool
+is_first_half unit = leb 55296 unit && ltb unit 56320
+
+abbrev pub is_second_half : ℕ → Bool
+is_second_half unit = leb 56320 unit && ltb unit 57344
+
+abbrev pub is_control : ℕ → Bool
+is_control unit = ltb unit 32 || (leb 127 unit && ltb unit 160)
+
+-- What one unit of a typed text gives: a character, if it completes one, and the first half that waits for its second.
+abbrev pub typed_of : (unit waiting : ℕ) → Option ℕ
+typed_of unit waiting = cond (is_first_half unit) none
+  (cond (is_second_half unit)
+    (cond (is_first_half waiting) (some (65536 + (waiting - 55296) * 1024 + (unit - 56320))) none)
+    (cond (is_control unit) none (some unit)))
+
+abbrev pub waiting_of : ℕ → ℕ
+waiting_of unit = cond (is_first_half unit) unit 0
 
 abbrev pub key_of : (wparam : ℕ) → (shift : Bool) → Option Key-Type
 key_of wparam shift = cond (eqb wparam 9) (some (cond shift BackTab Tab))
   (cond (eqb wparam 13) (some Enter)
   (cond (eqb wparam 8) (some Backspace)
-  (cond (eqb wparam 27) (some Escape) none)))
+  (cond (eqb wparam 27) (some Escape)
+  (cond (eqb wparam 32) (some Space)
+  (cond (eqb wparam 33) (some PageUp)
+  (cond (eqb wparam 34) (some PageDown)
+  (cond (eqb wparam 35) (some End)
+  (cond (eqb wparam 36) (some Home)
+  (cond (eqb wparam 37) (some Left)
+  (cond (eqb wparam 38) (some Up)
+  (cond (eqb wparam 39) (some Right)
+  (cond (eqb wparam 40) (some Down)
+  (cond (eqb wparam 46) (some Delete) none)))))))))))))
 
 abbrev pub key_input : {N : Type 0} → Option Key-Type → Option (Input N)
 key_input none = none
@@ -266,4 +323,6 @@ input_of message wparam low high shift dpi passed = cond (eqb message 5) (some (
   (cond (eqb message 513) (some (Pressed (signed low) (signed high)))
   (cond (eqb message 516) (some (Asked (signed low) (signed high)))
   (cond (eqb message 275 && eqb wparam 2) (some (Tick passed))
-  (cond (eqb message 256) (key_input (key_of wparam shift)) none)))))
+  (cond (eqb message 256) (key_input (key_of wparam shift))
+  (cond (eqb message 514) (some (Released (signed low) (signed high)))
+  (cond (eqb message 533) (some (Released (pos 0 -ℤ pos 32768) (pos 0 -ℤ pos 32768))) none)))))))

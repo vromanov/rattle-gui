@@ -5,7 +5,7 @@
 #![targets("x86_64-windows")]
 
 use draw::{colour, fill_colour, font_pixels, look_of, palette, Command, Palette, Picture, Theme};
-use engine::messages::{class_of, dpi_of, input_of, Class, FRAME_TIMER};
+use engine::messages::{class_of, dpi_of, input_of, screen_point, turned, typed, wheel_of, Class, FRAME_TIMER};
 use engine::{frame, Driver, Input, Moving, Orders, Program, Redraw, Scene, Timer, FRAME_EACH, NEWS_EACH};
 use layout::Rect;
 use lent::{Canvas, Font, Screen};
@@ -160,6 +160,9 @@ pub fn run_as<N: Drop, P: Program<N>>(
     let mut picture = Picture::new(4, 512);
     let mut scenes: Scenes = None;
     let mut since = screen.milliseconds();
+    // What the wheel went less than a step, and the first half of a letter that waits for its second.
+    let mut wheeled = 0;
+    let mut waiting = 0;
     screen.start_timer(NEWS_EACH);
     let mut is_first = true;
     while screen.wait() {
@@ -212,13 +215,35 @@ pub fn run_as<N: Drop, P: Program<N>>(
                     steps.forget();
                     scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                 }
+                Class::Wheeled => {
+                    let (steps, rest) = turned(wheeled, wheel_of(event.wparam));
+                    wheeled = rest;
+                    if steps != 0 {
+                        let (x, y) = screen.inside(screen_point(event.lparam));
+                        let (orders, taken) = driver.feed(&mut program, vec![Input::Wheel { x, y, steps }]);
+                        taken.forget();
+                        scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
+                    }
+                }
+                Class::Character => {
+                    let (character, first) = typed(event.wparam as u32, waiting);
+                    waiting = first;
+                    if let Some(character) = character {
+                        let (orders, taken) = driver.feed(&mut program, vec![Input::Typed(character)]);
+                        taken.forget();
+                        scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
+                    }
+                }
                 Class::Other => {
                     let now = screen.milliseconds();
                     let passed = now.saturating_sub(since).min(u32::MAX as u64) as u32;
                     let input = input_of(event.message, event.wparam, event.lparam, screen.shift_down(), dpi, passed);
                     if let Some(input) = input {
-                        if let Input::Tick { .. } = input {
-                            since = now;
+                        match input {
+                            Input::Tick { .. } => since = now,
+                            Input::Pressed { .. } => screen.capture_mouse(),
+                            Input::Released { .. } => screen.release_mouse(),
+                            _ => {}
                         }
                         let (orders, steps) = driver.feed(&mut program, vec![input]);
                         steps.forget();

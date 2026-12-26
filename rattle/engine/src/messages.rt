@@ -6,10 +6,14 @@ pub const WM_SIZE: u32 = 0x0005;
 pub const WM_PAINT: u32 = 0x000f;
 pub const WM_SETTINGCHANGE: u32 = 0x001a;
 pub const WM_KEYDOWN: u32 = 0x0100;
+pub const WM_CHAR: u32 = 0x0102;
 pub const WM_TIMER: u32 = 0x0113;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
 pub const WM_LBUTTONDOWN: u32 = 0x0201;
+pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_RBUTTONDOWN: u32 = 0x0204;
+pub const WM_MOUSEWHEEL: u32 = 0x020a;
+pub const WM_CAPTURECHANGED: u32 = 0x0215;
 pub const WM_DPICHANGED: u32 = 0x02e0;
 pub const WM_THEMECHANGED: u32 = 0x031a;
 
@@ -21,6 +25,22 @@ const KEY_BACK: usize = 0x08;
 const KEY_TAB: usize = 0x09;
 const KEY_RETURN: usize = 0x0d;
 const KEY_ESCAPE: usize = 0x1b;
+const KEY_SPACE: usize = 0x20;
+const KEY_PAGE_UP: usize = 0x21;
+const KEY_PAGE_DOWN: usize = 0x22;
+const KEY_END: usize = 0x23;
+const KEY_HOME: usize = 0x24;
+const KEY_LEFT: usize = 0x25;
+const KEY_UP: usize = 0x26;
+const KEY_RIGHT: usize = 0x27;
+const KEY_DOWN: usize = 0x28;
+const KEY_DELETE: usize = 0x2e;
+
+/// How far the wheel says it went for one step of a plain mouse. A touch pad says less at a time.
+pub const WHEEL_STEP: i32 = 120;
+
+/// A point that is outside of every window.
+pub const OUTSIDE: i32 = -32768;
 
 /// What the edge has to do with a message.
 #[derive(Clone, Copy)]
@@ -33,6 +53,10 @@ pub enum Class {
     Scale,
     /// Ask the thread that works for its news.
     News,
+    /// The wheel was turned: the edge adds it up with `turned` and asks where the window is.
+    Wheeled,
+    /// A unit of a typed text: the edge puts the halves of a letter together with `typed`.
+    Character,
     /// All else: it is an input, or nothing.
     Other,
 }
@@ -50,6 +74,10 @@ pub fn class_of(message: u32, wparam: usize) -> Class
         Class::Scale
     } else if message == WM_TIMER && wparam != FRAME_TIMER {
         Class::News
+    } else if message == WM_MOUSEWHEEL {
+        Class::Wheeled
+    } else if message == WM_CHAR {
+        Class::Character
     } else {
         Class::Other
     }
@@ -87,6 +115,26 @@ fn key_of(wparam: usize, is_shift: bool) -> Option<Key>
         Some(Key::Backspace)
     } else if wparam == KEY_ESCAPE {
         Some(Key::Escape)
+    } else if wparam == KEY_SPACE {
+        Some(Key::Space)
+    } else if wparam == KEY_PAGE_UP {
+        Some(Key::PageUp)
+    } else if wparam == KEY_PAGE_DOWN {
+        Some(Key::PageDown)
+    } else if wparam == KEY_END {
+        Some(Key::End)
+    } else if wparam == KEY_HOME {
+        Some(Key::Home)
+    } else if wparam == KEY_LEFT {
+        Some(Key::Left)
+    } else if wparam == KEY_UP {
+        Some(Key::Up)
+    } else if wparam == KEY_RIGHT {
+        Some(Key::Right)
+    } else if wparam == KEY_DOWN {
+        Some(Key::Down)
+    } else if wparam == KEY_DELETE {
+        Some(Key::Delete)
     } else {
         None
     }
@@ -118,7 +166,68 @@ pub fn input_of<N: Drop>(message: u32, wparam: usize, lparam: usize, is_shift: b
             Some(key) => Some(Input::Key(key)),
             None => None,
         }
+    } else if message == WM_LBUTTONUP {
+        Some(Input::Released { x: signed(low), y: signed(high) })
+    } else if message == WM_CAPTURECHANGED {
+        Some(Input::Released { x: OUTSIDE, y: OUTSIDE })
     } else {
         None
+    }
+}
+
+/// How far the wheel went: the signed high word of `WM_MOUSEWHEEL`'s `wparam`. Above 0 it went away from the person.
+/// Steps: constant.
+pub fn wheel_of(wparam: usize) -> i32
+    ensures { result ≡ specs.wheel_of wparam }
+    ensures within { specs.Distance result }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    signed(wparam / 65536 % 65536)
+}
+
+/// Adds how far the wheel went to what was left over, and gives the whole steps toward the person with the new rest.
+/// Small turns of a touch pad add up so, and none gets lost.
+/// Steps: constant.
+pub fn turned(rest: i32, distance: i32) -> (i32, i32)
+    requires { specs.Small rest × specs.Distance distance }
+    ensures keeps { specs.Turned rest distance result.0 result.1 }
+    ensures small { specs.Small result.1 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let total = rest - distance;
+    let steps = total / WHEEL_STEP;
+    (steps, total - steps * WHEEL_STEP)
+}
+
+/// Where the wheel was turned, as a point of the screen: unlike the other messages of the mouse, `WM_MOUSEWHEEL` has
+/// that one and not the point in the window.
+/// Steps: constant.
+pub fn screen_point(lparam: usize) -> (i32, i32)
+    ensures { result ≡ specs.screen_point (lparam % 65536) (lparam / 65536 % 65536) }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    (signed(lparam % 65536), signed(lparam / 65536 % 65536))
+}
+
+/// Takes one unit of a typed text, as `WM_CHAR` has it. `waiting` is the first half of a letter above `0xFFFF` that the
+/// unit before was, or 0. It gives the character that the unit completes, if it does, and what waits now.
+/// Steps: constant.
+pub fn typed(unit: u32, waiting: u32) -> (Option<u32>, u32)
+    ensures character { result.0 ≡ specs.typed_of unit waiting }
+    ensures waits { result.1 ≡ specs.waiting_of unit }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if unit >= 0xd800 && unit < 0xdc00 {
+        (None, unit)
+    } else if unit >= 0xdc00 && unit < 0xe000 {
+        if waiting >= 0xd800 && waiting < 0xdc00 {
+            (Some(0x10000 + (waiting - 0xd800) * 0x400 + (unit - 0xdc00)), 0)
+        } else {
+            (None, 0)
+        }
+    } else if unit < 32 || (unit >= 127 && unit < 160) {
+        (None, 0)
+    } else {
+        (Some(unit), 0)
     }
 }

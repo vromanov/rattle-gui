@@ -269,3 +269,91 @@ name = "join_loses_scene"
 meaning = "a scene that the first input asked for is forgotten"
 old = "Scene::Keep => first.scene,"
 new = "Scene::Keep => Scene::Keep,"
+
+[[bug]]
+name = "release_ends_zoom"
+meaning = "the release of the button ends the zoom that its press started"
+file = "src/lib.rt"
+old = "Input::Released { .. } => Effect::EndsIfChanged,"
+new = "Input::Released { .. } => Effect::Ends,"
+
+[[bug]]
+name = "wheel_keeps_zoom"
+meaning = "a turn of the wheel leaves the animation running"
+file = "src/lib.rt"
+old = "Input::Wheel { .. } => Effect::Ends,"
+new = "Input::Wheel { .. } => Effect::Passes,"
+
+[[bug]]
+name = "delete_is_no_key"
+meaning = "the key Delete is lost"
+file = "src/messages.rt"
+old = '''} else if wparam == KEY_DELETE {
+        Some(Key::Delete)'''
+new = '''} else if wparam == KEY_DELETE {
+        None'''
+
+[[bug]]
+name = "left_is_right"
+meaning = "the arrow to the left goes to the right"
+file = "src/messages.rt"
+old = "Some(Key::Left)"
+new = "Some(Key::Right)"
+
+[[bug]]
+name = "lost_mouse_is_inside"
+meaning = "a mouse that is taken away releases at the corner of the window"
+file = "src/messages.rt"
+old = "Some(Input::Released { x: OUTSIDE, y: OUTSIDE })"
+new = "Some(Input::Released { x: 0, y: 0 })"
+
+[[bug]]
+name = "wheel_forgets_rest"
+meaning = "small turns of a touch pad get lost"
+file = "src/messages.rt"
+old = "(steps, total - steps * WHEEL_STEP)"
+new = "(steps, 0)"
+
+[[bug]]
+name = "wheel_turns_back"
+meaning = "the wheel goes the wrong way"
+file = "src/messages.rt"
+old = "let total = rest - distance;"
+new = "let total = rest + distance;"
+
+[[bug]]
+name = "halves_swapped"
+meaning = "a letter above 0xFFFF is put together wrongly"
+file = "src/messages.rt"
+old = "(waiting - 0xd800) * 0x400 + (unit - 0xdc00)"
+new = "(unit - 0xdc00) * 0x400 + (waiting - 0xd800)"
+
+[[bug]]
+name = "control_is_typed"
+meaning = "a control character is written into a text"
+file = "src/messages.rt"
+old = "} else if unit < 32 || (unit >= 127 && unit < 160) {"
+new = "} else if unit < 8 {"
+
+[[bug]]
+name = "typed_lazy"
+meaning = "no character ever comes"
+file = "src/messages.rt"
+old = "(Some(unit), 0)"
+new = "(None, 0)"
+
+[[bug]]
+name = "wheel_allocates"
+meaning = "a turn of the wheel takes new memory"
+file = "src/messages.rt"
+old = '''let total = rest - distance;'''
+new = '''let total = rest - distance;
+    let scratch: Vec<u8> = Vec::with_capacity(64);
+    drop(scratch);'''
+
+[[bug]]
+name = "wheel_point_swapped"
+meaning = "the wheel's point has its sides swapped"
+file = "src/messages.rt"
+old = "(signed(lparam % 65536), signed(lparam / 65536 % 65536))"
+new = "(signed(lparam / 65536 % 65536), signed(lparam % 65536))"

@@ -251,6 +251,9 @@ pub struct Screen {
     kill_timer: Function,
     system_parameters: Function,
     get_key_state: Function,
+    set_capture: Function,
+    release_capture: Function,
+    screen_to_client: Function,
     create_font: Function,
     create_dc: Function,
     create_bitmap: Function,
@@ -322,6 +325,9 @@ impl Screen {
                 kill_timer: user.get("KillTimer"),
                 system_parameters: user.get("SystemParametersInfoW"),
                 get_key_state: user.get("GetKeyState"),
+                set_capture: user.get("SetCapture"),
+                release_capture: user.get("ReleaseCapture"),
+                screen_to_client: user.get("ScreenToClient"),
                 create_font: gdi.get("CreateFontW"),
                 create_dc: gdi.get("CreateCompatibleDC"),
                 create_bitmap: gdi.get("CreateCompatibleBitmap"),
@@ -438,6 +444,25 @@ impl Screen {
     /// Whether Shift is down when the current keyboard message was generated.
     pub fn shift_down(&self) -> bool {
         (unsafe { self.get_key_state.call(&[0x10]) } as u16 & 0x8000) != 0
+    }
+
+    /// Keeps the messages of the mouse coming to this window while its left button is down, also from outside of it. A
+    /// click that a program posted to the window, with no button down, takes nothing.
+    pub fn capture_mouse(&self) {
+        if (unsafe { self.get_key_state.call(&[0x01]) } as u16 & 0x8000) != 0 {
+            unsafe { self.set_capture.call(&[self.window]) };
+        }
+    }
+
+    pub fn release_mouse(&self) {
+        unsafe { self.release_capture.call(&[]) };
+    }
+
+    /// The point of the inside of the window that is at this point of the screen.
+    pub fn inside(&self, on_screen: (i32, i32)) -> (i32, i32) {
+        let mut point = [on_screen.0, on_screen.1];
+        unsafe { self.screen_to_client.call(&[self.window, point.as_mut_ptr() as usize]) };
+        (point[0], point[1])
     }
 
     /// The system setting for animation of user actions. `SPI_GETANIMATION` and `ANIMATIONINFO`.
