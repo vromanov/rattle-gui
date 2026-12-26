@@ -5,19 +5,20 @@ from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.scene.types use Node
-from Rattle.window.crate.needs use impl-Window-click-node-requires-goal,
-  impl-Window-click-returns-then-not-enabled-clause-not_lost-goal, impl-Window-focus_on-returns-then-at-i-clause-only_if_it_cannot-goal,
-  impl-Window-step-after-after-requires-goal, impl-Window-step-returns-clause-last-goal, impl-Window-step-returns-clause-none-goal,
-  impl-Window-step-returns-clause-past_end-goal, impl-Window-set_enabled-returns-then-enabled-enabled-clause-done-goal,
-  impl-Window-set_visible-returns-then-visible-visible-clause-done-goal, impl-Window-tab-after-next-requires-goal,
-  keep_focus-returns-clause-stays-goal
+from Rattle.window.crate.needs use impl-Window-click-returns-then-not-enabled-clause-not_lost-goal,
+  impl-Window-focus_on-returns-then-at-i-clause-only_if_it_cannot-goal, impl-Window-step-returns-clause-last-goal,
+  impl-Window-step-returns-clause-none-goal, impl-Window-step-returns-clause-past_end-goal,
+  impl-Window-set_enabled-returns-then-enabled-enabled-clause-done-goal,
+  impl-Window-set_visible-returns-then-visible-visible-clause-done-goal, keep_focus-returns-clause-stays-goal
 from native.List use get_elem?, set
 from std.List use List
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use none, some
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto, at_bound)
+
 
 -- An active element with the focus is itself the first active one from there on.
 pub keep_focus-returns-clause-stays {𝓁} : keep_focus-returns-clause-stays-goal {𝓁}
@@ -36,11 +37,6 @@ keep_focus-returns-clause-stays known i is active =
     | inr way ↦ absurd (known.first_active-later.ensures.none i way.in-None-later.is (omega same) active)
   ]
 
-pub impl-Window-click-node-requires {𝓁} : impl-Window-click-node-requires-goal {𝓁}
-impl-Window-click-node-requires known =
-  let (seen, _) = known.top_at-top.ensures.there known.in-Some.field-0 known.in-Some.is in
-  at_bound known.args.self.old.elements.nodes known.in-Some.field-0 seen.1
-
 -- The disabled element on top took the click.
 pub impl-Window-click-returns-then-not-enabled-clause-not_lost {𝓁} :
   impl-Window-click-returns-then-not-enabled-clause-not_lost-goal {𝓁}
@@ -54,11 +50,6 @@ impl-Window-click-returns-then-not-enabled-clause-not_lost known i _ active at_p
     | inr (inl same) ↦ absurd (grind only (known.node.ensures.value, at_i, same, enabled, known.if-not-enabled.is))
     | inr (inr above) ↦ absurd (known.top_at-top.ensures.topmost top i known.in-Some.is above active.0 at_point)
   ]
-
-pub impl-Window-tab-after-next-requires {𝓁} : impl-Window-tab-after-next-requires-goal {𝓁}
-impl-Window-tab-after-next-requires known =
-  let active = known.ranges.self-invariant.focused known.in-Some.field-0 known.in-Some.is in
-  at_bound known.args.self.old.elements.nodes known.in-Some.field-0 active.0.1
 
 unchanged : (nodes : List Node) (i : ℕ) (old now : Node) → get_elem? nodes i ≡ some old → now ≡ old → nodes ≡ set nodes i now
 unchanged nodes i old now at_i same = sym (ap (set nodes i) same ∙ set_same nodes i at_i)
@@ -77,11 +68,6 @@ impl-Window-set_enabled-returns-then-enabled-enabled-clause-done known node at_i
   ap (λ window. window.elements.nodes) known.end-self
     ∙ unchanged known.args.self.old.elements.nodes known.args.i node _ at_i
       (grind only (known.node.ensures.value, at_i, known.if-enabled-enabled.is))
-
-pub impl-Window-step-after-after-requires {𝓁} : impl-Window-step-after-after-requires-goal {𝓁}
-impl-Window-step-after-after-requires known =
-  let active = known.ranges.self-invariant.focused known.in-Some.field-0 known.in-Some.is in
-  at_bound known.args.self.old.elements.nodes known.in-Some.field-0 active.0.1
 
 -- Going on from an element: no element further on is left out.
 pub impl-Window-step-returns-clause-past_end {𝓁} : impl-Window-step-returns-clause-past_end-goal {𝓁}
