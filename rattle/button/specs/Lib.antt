@@ -7,6 +7,7 @@ pub from Rattle.layout.specs use Within
 from Rattle.layout.types use Rect
 from RattleIntegers.Integer use ℤ
 from native.Bool use leb
+from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -157,20 +158,33 @@ border true _ = 0xffffff
 border false true = 0x322d2a
 border false false = 0xa8a29c
 
-abbrev pub mark : Rect → (off checked : Bool) → List Command
-mark at _ false = []
-mark at true true = [ filled (shrunk at (at.height / 4 + 1)) 0xa8a29c 0xa8a29c ]
-mark at false true = [ filled (shrunk at (at.height / 4 + 1)) 0xf0f0f0 0xf0f0f0 ]
-
--- The box: its border, which is the ring if it has the focus, its ground, and the mark if it is ticked.
-abbrev pub box_fills : Rect → Look → (checked : Bool) → List Command
-box_fills at look checked =
+-- The box: its border, which is the ring if it has the focus, and its ground.
+abbrev pub box_fills : Rect → Look → List Command
+box_fills at look =
   twice at (cond look.ringed (at.height / 7 + 1) (at.height / 16 + 1)) (ground look.face) (border look.ringed (is_off look.face))
-    ++ mark at (is_off look.face) checked
+
+abbrev pub tick_style : Face → Style
+tick_style face = cond (is_off face) Style.CentreHint Style.Centre
+
+-- The tick of a ticked box is one character, U+2713.
+abbrev pub tick_text : Bool → List ℕ
+tick_text checked = cond checked [ 10003 ] []
+
+abbrev pub tick_commands : Rect → Face → Bool → (from : ℕ) → List Command
+tick_commands at face checked from = cond checked [ written at (tick_style face) from (from + 1) ] []
 
 abbrev pub check_commands : Check → (from to : ℕ) → List Command
 check_commands c from to = elim c.button.area [
   | none ↦ []
-  | some at ↦ box_fills (box_of at) (look c.button) c.checked
-      ++ [ written (indented at (sum (box_side at) (at.height / 4))) (style (look c.button).face) from to ]
+  | some at ↦ box_fills (box_of at) (look c.button)
+      ++ (tick_commands (box_of at) (look c.button).face c.checked from
+      ++ [ written (indented at (sum (box_side at) (at.height / 4))) (style (look c.button).face)
+             (from + length (tick_text c.checked)) to ])
 ]
+
+abbrev pub check_texts_in : Option Rect → Bool → List ℕ → List ℕ
+check_texts_in none _ _ = []
+check_texts_in (some _) checked label = tick_text checked ++ label
+
+abbrev pub check_texts : Check → List ℕ → List ℕ
+check_texts c label = check_texts_in c.button.area c.checked label

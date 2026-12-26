@@ -44,6 +44,8 @@ pub enum Style {
     Hint,
     /// Large letters in the middle.
     Centre,
+    /// Large and darker letters in the middle.
+    CentreHint,
 }
 
 /// What a renderer has to draw.
@@ -449,6 +451,7 @@ pub fn look_of(style: Style) -> Look
         Style::Caption => Look { is_large: false, colour: FOREGROUND, place: 0x8824 },
         Style::Hint => Look { is_large: false, colour: HINT, place: 0x8824 },
         Style::Centre => Look { is_large: true, colour: FOREGROUND, place: 0x8825 },
+        Style::CentreHint => Look { is_large: true, colour: HINT, place: 0x8825 },
     }
 }
 

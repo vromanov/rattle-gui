@@ -3,7 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌
-from Rattle.button.specs use Check, State, box_fills, box_of, box_side, check_commands, commands, grounds, look, style
+from Rattle.button.specs use Check, State, box_fills, box_of, box_side, check_commands, commands, grounds, look, style, tick_style
 from Rattle.draw.specs use written
 from Rattle.draw.types use Command, Style
 from Rattle.gallery.crate.needs use block_in-returns-clause-below-goal, block_in-returns-clause-captions-goal,
@@ -13,7 +13,7 @@ from Rattle.gallery.specs use EachInside, area_of, areas, label_at, listing, row
 from Rattle.layout.specs use Within, indented, sum
 from Rattle.layout.types use Rect
 use Rattle.switch.specs as switching
-from std.Bool use Bool
+from std.Bool use Bool, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -76,10 +76,21 @@ pub box_drawn : (state : Check) (from to : ℕ)
 box_drawn record { button = record { area = none; enabled = enabled; over = over; held = held; focused = focused; };
                    checked = checked; } from to = refl
 box_drawn record { button = record { area = some at; enabled = enabled; over = over; held = held; focused = focused; };
-                   checked = checked; } from to =
+                   checked = false; } from to =
   let shown = look record { area = some at; enabled = enabled; over = over; held = held; focused = focused; } in
-  written_tail (box_fills (box_of at) shown checked) (indented at (sum (box_side at) (at.height / 4))) (style shown.face)
-    from to
+  written_tail (box_fills (box_of at) shown) (indented at (sum (box_side at) (at.height / 4))) (style shown.face) (from + 0)
+    to
+  ∙ sym (written_tail (box_fills (box_of at) shown) (indented at (sum (box_side at) (at.height / 4))) (style shown.face)
+    (0 + 0) 0)
+box_drawn record { button = record { area = some at; enabled = enabled; over = over; held = held; focused = focused; };
+                   checked = true; } from to =
+  let shown = look record { area = some at; enabled = enabled; over = over; held = held; focused = focused; } in
+  let fills = box_fills (box_of at) shown in
+  let tick = written (box_of at) (tick_style shown.face) from (from + 1) in
+  let tick0 = written (box_of at) (tick_style shown.face) 0 (0 + 1) in
+  let label = indented at (sum (box_side at) (at.height / 4)) in
+  areas_append fills (tick ∷ [ written label (style shown.face) (from + 1) to ])
+  ∙ sym (areas_append fills (tick0 ∷ [ written label (style shown.face) (0 + 1) 0 ]))
 
 -- A part of a part is a part.
 within : (outer middle inner : Rect) → Within outer middle → Within middle inner → Within outer inner

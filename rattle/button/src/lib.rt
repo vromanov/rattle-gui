@@ -578,26 +578,27 @@ impl Checkbox {
     /// Memory: room for four more commands and for the label.
     pub fn draw(&self, label: &[u8], out: &mut Picture) -> Steps
         requires commands { length out.old.commands.items + 4 ≤ out.old.commands.capacity }
-        requires texts { length out.old.texts.items + length label.now ≤ out.old.texts.capacity }
+        requires texts { length out.old.texts.items + length label.now + 1 ≤ out.old.texts.capacity }
         ensures commands {
             out.new.commands.items ≡ out.old.commands.items
               ++ specs.check_commands (specs.check self.now) (length out.old.texts.items) (length out.new.texts.items)
         }
-        ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.texts (specs.check self.now).button.area label.now }
+        ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.check_texts (specs.check self.now) label.now }
         ensures short { length out.new.commands.items ≤ length out.old.commands.items + 4 }
-        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length label.now }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length label.now + 1 }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
-        ensures fast { result ≤ length label.now }
+        ensures fast { result ≤ length label.now + 1 }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         let Some(at) = self.button.area() else { return Steps::none() };
         let look = self.button.look();
         let side = box_side(at);
-        fill_box(box_of(at), look, self.checked, out);
+        fill_box(box_of(at), look, out);
+        let mut steps = write_tick(box_of(at), look.face, self.checked, out);
         let start = out.texts.len();
-        let steps = out.say(label);
+        steps.add(out.say(label));
         out.write(indented(at, side.saturating_add(at.height / 4)), letters(look.face), start);
         steps
     }
@@ -624,14 +625,14 @@ fn box_of(at: Rect) -> Rect
 
 /// Fills the box: its border, which is the ring if it has the focus, its ground, and the mark if it is ticked.
 /// Memory: room for three more commands.
-fn fill_box(at: Rect, look: Look, checked: bool, out: &mut Picture)
-    requires { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
-    ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.box_fills at look checked }
+fn fill_box(at: Rect, look: Look, out: &mut Picture)
+    requires { length out.old.commands.items + 2 ≤ out.old.commands.capacity }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.box_fills at look }
     ensures texts { out.new.texts.items ≡ out.old.texts.items }
     ensures capacity {
         (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
     }
-    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
 {
     let colour = ground(look.face);
     let off = is_off(look.face);
@@ -639,8 +640,40 @@ fn fill_box(at: Rect, look: Look, checked: bool, out: &mut Picture)
     let thick = if look.ringed { at.height / 7 + 1 } else { at.height / 16 + 1 };
     out.fill(at, border, border);
     out.fill(shrunk(at, thick), colour, colour);
-    if checked {
-        let mark = if off { HINT } else { FOREGROUND };
-        out.fill(shrunk(at, at.height / 4 + 1), mark, mark);
+}
+
+/// The letters of a tick: the quiet ones in a box that can't be used.
+fn tick_letters(face: Face) -> Style
+    ensures { result ≡ specs.tick_style face }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match face {
+        Face::Off => Style::CentreHint,
+        _ => Style::Centre,
     }
+}
+
+/// Writes the tick of a ticked box, the character U+2713, in the middle of the box.
+fn write_tick(at: Rect, face: Face, checked: bool, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items < out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 1 ≤ out.old.texts.capacity }
+    ensures commands {
+        out.new.commands.items ≡ out.old.commands.items
+          ++ specs.tick_commands at face checked (length out.old.texts.items)
+    }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.tick_text checked }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 1 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ 1 }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    if !checked {
+        return Steps::none();
+    }
+    let start = out.texts.len();
+    let steps = out.say_units(&[0x2713]);
+    out.write(at, tick_letters(face), start);
+    steps
 }

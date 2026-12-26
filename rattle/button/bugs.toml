@@ -87,8 +87,12 @@ new = "        let changed = false;"
 [[bug]]
 name = "mark_when_clear"
 meaning = "a clear box has a mark"
-old = "    if checked {"
-new = "    if true {"
+old = """
+    if !checked {
+        return Steps::none();
+    }
+"""
+new = ""
 
 [[bug]]
 name = "ground_allocates"
@@ -101,3 +105,15 @@ name = "click_puts_the_light_out"
 meaning = "when the window gives the mouse back after a click, the button stops looking lit"
 old = "        if !self.held {\n            return Answer { activated: false, redraw: false };\n        }\n"
 new = ""
+
+[[bug]]
+name = "tick_unseen"
+meaning = "a ticked box looks like a clear one"
+old = "    out.write(at, tick_letters(face), start);\n"
+new = ""
+
+[[bug]]
+name = "disabled_tick_bright"
+meaning = "the tick of a box that can't be used is as bright as any"
+old = "Face::Off => Style::CentreHint,"
+new = "Face::Off => Style::Centre,"

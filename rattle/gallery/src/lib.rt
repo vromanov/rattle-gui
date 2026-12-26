@@ -1142,14 +1142,14 @@ impl Gallery {
     /// Memory: none.
     fn draw_boxes(&self, out: &mut Picture) -> Steps
         requires commands { length out.old.commands.items + 28 ≤ out.old.commands.capacity }
-        requires texts { length out.old.texts.items + 43 ≤ out.old.texts.capacity }
+        requires texts { length out.old.texts.items + 50 ≤ out.old.texts.capacity }
         ensures areas { specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.boxes self.now }
         ensures short { length out.new.commands.items ≤ length out.old.commands.items + 28 }
-        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 43 }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 50 }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }
-        ensures fast { result ≤ 43 }
+        ensures fast { result ≤ 50 }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
         let mut steps = self.live.tick.draw(b"Tick me", out);
