@@ -324,16 +324,17 @@ fn light_part(part: u32, ends: u32) -> u32
     ensures small { result ≤ 255 }
     spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
 {
-    let up = 2040 + 12 * part;
-    let down = 9 * ends;
+    let up = 4080 + 16 * part;
+    let down = 15 * ends;
     if up <= down {
         return 0;
     }
-    let light = (up - down) / 8;
+    let light = (up - down) / 16;
     if light < 255 { light } else { 255 }
 }
 
-/// A colour of a dark theme as a light one has it, with the same hue. The high byte stays.
+/// A colour of a dark theme as a light one has it: with the same hue and as strong, only light. Each part keeps its distance
+/// from the middle of the colour, and the middle turns over at 7/8 from white. The high byte stays.
 /// Steps: constant.
 pub fn light_of(colour: u32) -> u32
     ensures { result ≡ specs.light_of colour }
