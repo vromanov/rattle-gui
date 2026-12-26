@@ -11,78 +11,35 @@ from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_la
   laid_fits_list, laid_snoc, rect_at, rects_at, rects_written_at, minimum_at, offset_take, placements_written_slice,
   prefix_snoc, short_at, rects_set_same, root_placed_same_rects, tree_group_current_at, tree_group_data_same_rects,
   tree_groups_same_rects, placements_of_written_same, tree_groups_before_same_rects, tree_groups_before_written,
-  tree_apart, tree_inside, sum_min_all, sum_min_snoc, sum_min_take_next, tree_current_fits, well_formed_before,
-  well_formed_end, within_fits, sum_min_take_le, sum_snoc, sum_take_next, sum_weight_all, sum_weight_snoc,
-  sum_weight_take_next, sum_weight_take_le
+  tree_apart, tree_inside, sum_min_snoc, sum_min_take_next, tree_current_fits, well_formed_before, well_formed_end,
+  within_fits, sum_min_take_le, sum_snoc, sum_take_next, sum_weight_snoc, sum_weight_take_next, sum_weight_take_le
 from Rattle.flow.crate.contracts use place_children-ensures-value
-from Rattle.flow.crate.needs use place_children-loop-i-preserved-goal, place_children-loop-i-2-init-goal,
-  place_children-loop-i-2-preserved-goal, place_children-weighted_share-requires-goal,
-  place_children-overflow_add-allocation-goal, place_children-returns-goal, arrange_into-overflow_add-end-goal,
-  arrange_into-inner-inner_rect-requires-goal, arrange_into-index-requires-goal,
-  arrange_into-index-then-child_count-ne0-requires-goal, arrange_into-place_children-requires-goal,
-  arrange_into-index-then-child_count-ne0-2-requires-goal, arrange_into-loop-child-init-goal,
-  arrange_into-loop-child-preserved-goal, arrange_into-loop-parent-preserved-goal, arrange_into-returns-goal,
-  arrange_into-returns-clause-fast-goal, mark_overflows-loop-node-preserved-goal
+from Rattle.flow.crate.needs use place_children-loop-i-2-preserved-goal, place_children-weighted_share-requires-goal,
+  place_children-overflow_add-allocation-goal, place_children-returns-goal,
+  arrange_into-inner-inner_rect-requires-goal, arrange_into-place_children-requires-goal,
+  arrange_into-loop-child-init-goal, arrange_into-loop-child-preserved-goal, arrange_into-loop-parent-preserved-goal,
+  arrange_into-returns-goal, arrange_into-returns-clause-fast-goal, mark_overflows-loop-node-preserved-goal
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, at_take, at_drop, drop_at, drop_next, has_some, take_next, take_written, written_next
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.core.specs.Sequences.Slice use between
-from Rattle.flow.specs use sum_children, At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, InsideList, Inner, Laid,
-  Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore,
-  TreeOverflowAt, TreeOverflows, TreeOverflowsBefore, TreeLayout, TreeApart, TreeInside, WellFormed, HasParent, UniqueParents, sum, sum_min, sum_weight, weighted,
-  gaps, minimum_shares, short_sizes
-from Rattle.flow.types use Direction, Node, Overflow, Placement, Row, Column
+from Rattle.flow.specs use sum_children, At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList,
+  InsideList, Inner, Laid, Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt,
+  TreeGroupData, TreeGroups, TreeGroupsBefore, TreeOverflowAt, TreeOverflows, TreeOverflowsBefore, TreeLayout,
+  TreeApart, TreeInside, WellFormed, HasParent, UniqueParents, sum, sum_weight, weighted, gaps, minimum_shares,
+  short_sizes
+from Rattle.flow.types use Overflow, Placement, Row, Column
 from native.List use drop, drop-append_of_le, drop-drop, drop-set_of_lt, drop_of_length-le, get_elem?, length, length-append,
   length-drop, length-set, length-take, length-take_of_le, set, take, take-append-drop, take-take, take_of_length-le
-from RattleLanguage.Target use address_space, bits64, word_bytes
+from RattleLanguage.Target use bits64, word_bytes
 from RattleTyping.Ranges use length_in
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
-pub place_children-loop-i-preserved {𝓁} : place_children-loop-i-preserved-goal {𝓁}
-place_children-loop-i-preserved known = (
-  omega (known.loop-i.invariant.0, known.i.is, known.loop-i-test.is),
-  grind (known.loop-i.invariant.1, known.total_min.is, known.i.is, known.min_main.ensures.value,
-    known.element-children.is, sum_min_take_next),
-  grind (known.loop-i.invariant.2, known.total_weight.is, known.i.is, known.element-children.is, sum_weight_take_next),
-  omega (known.loop-i.invariant.3, known.total_min.is, known.i.is,
-    known.ranges-children.child-min_width, known.loop-i-test.is),
-  omega (known.loop-i.invariant.4, known.total_weight.is, known.i.is,
-    known.ranges-children.child-weight, known.loop-i-test.is),
-  known.loop-i.invariant.5,
-  omega (known.one.ensures.value, known.i.is, known.loop-i.invariant.6)
-)
-
-pub place_children-loop-i-2-init {𝓁} : place_children-loop-i-2-init-goal {𝓁}
-place_children-loop-i-2-init known =
-  let ended : known.loop-i.i ≡ length known.args.children.now =
-    omega (known.loop-i.invariant.0, known.loop-i-test.is) in
-  let is_usable : known.usable.result ≡
-    Main known.args.parent.direction known.args.inner -
-      gaps known.args.parent.gap (length known.args.children.now) =
-    grind (known.main_size.ensures.value, known.gap_total.is, known.saturating_sub.ensures.value,
-      known.usable.is, known.len-3.ensures.value) in
-  (
-    omega,
-    omega (known.loop-i.invariant.3, ended),
-    omega (known.loop-i.invariant.4, ended),
-    omega,
-    omega (known.requires.0),
-    omega,
-    grind (known.loop-i.invariant.5),
-    ap (λ list. drop (length known.args.children.now) list) (known.loop-i.invariant.5),
-    grind (known.loop-i.invariant.1, ended, sum_min_all),
-    grind (known.loop-i.invariant.2, ended, sum_weight_all),
-    grind,
-    grind,
-    grind (is_usable),
-    tt,
-    omega (known.loop-i.invariant.6, ended)
-  )
+pub ruleset default_tactic = (auto, sum_min_take_next, sum_weight_take_next, take_of_length-le, at_drop_head)
 
 pub place_children-loop-i-2-preserved {𝓁} : place_children-loop-i-2-preserved-goal {𝓁}
 unfolding PrefixLayout Laid
@@ -190,19 +147,6 @@ place_children-returns known = grind (
   expected_length, take_of_length-le, take-take, all_apart_laid, inside_laid
 )
 
-pub arrange_into-overflow_add-end {𝓁} : arrange_into-overflow_add-end-goal {𝓁}
-arrange_into-overflow_add-end known =
-  let parent = known.in-Some.field-0.now in
-  let rest = known.borrow-next.new in
-  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
-    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
-  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
-    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
-      ((sym known.loop-parent.invariant.6) ∙ is_next) in
-  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
-    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
-  omega (end_le, known.requires.0, known.wide_words.address_space)
-
 pub arrange_into-inner-inner_rect-requires {𝓁} : arrange_into-inner-inner_rect-requires-goal {𝓁}
 arrange_into-inner-inner_rect-requires known =
   let parent = known.in-Some.field-0.now in
@@ -213,32 +157,6 @@ arrange_into-inner-inner_rect-requires known =
     known.loop-parent.i known.loop-parent.parent-iterator rest parent known.element-out-2.value
     known.requires.3 known.loop-parent.invariant.4 known.loop-parent.invariant.5
     known.loop-parent.invariant.6 is_next known.element-out-2.is
-
-pub arrange_into-index-requires {𝓁} : arrange_into-index-requires-goal {𝓁}
-arrange_into-index-requires known =
-  let parent = known.in-Some.field-0.now in
-  let rest = known.borrow-next.new in
-  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
-    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
-  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
-    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
-      ((sym known.loop-parent.invariant.6) ∙ is_next) in
-  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
-    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
-  omega (known.end.is, end_le)
-
-pub arrange_into-index-then-child_count-ne0-requires {𝓁} : arrange_into-index-then-child_count-ne0-requires-goal {𝓁}
-arrange_into-index-then-child_count-ne0-requires known =
-  let parent = known.in-Some.field-0.now in
-  let rest = known.borrow-next.new in
-  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
-    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
-  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
-    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
-      ((sym known.loop-parent.invariant.6) ∙ is_next) in
-  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
-    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
-  omega (known.end.is, end_le, known.loop-parent.invariant.2, known.requires.1)
 
 pub arrange_into-place_children-requires {𝓁} : arrange_into-place_children-requires-goal {𝓁}
 arrange_into-place_children-requires known =
@@ -265,19 +183,6 @@ arrange_into-place_children-requires known =
     known.loop-parent.invariant.2, known.requires.0, known.requires.1,
     length-take_of_le, length-drop, take_of_length-le
   )
-
-pub arrange_into-index-then-child_count-ne0-2-requires {𝓁} : arrange_into-index-then-child_count-ne0-2-requires-goal {𝓁}
-arrange_into-index-then-child_count-ne0-2-requires known =
-  let parent = known.in-Some.field-0.now in
-  let rest = known.borrow-next.new in
-  let is_next : known.loop-parent.parent-iterator ≡ (parent ∷ rest) =
-    grind (default_tactic, known.next.ensures.value, known.in-Some.is) in
-  let at_parent : get_elem? known.args.nodes.now known.loop-parent.i ≡ some parent =
-    at_drop_head known.args.nodes.now known.loop-parent.i parent rest
-      ((sym known.loop-parent.invariant.6) ∙ is_next) in
-  let end_le : parent.first_child + parent.child_count ≤ length known.args.nodes.now =
-    well_formed_end known.args.nodes.now known.loop-parent.i parent known.requires.3 at_parent in
-  omega (known.end.is, end_le)
 
 pub arrange_into-loop-child-init {𝓁} : arrange_into-loop-child-init-goal {𝓁}
 arrange_into-loop-child-init known =

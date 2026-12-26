@@ -3,10 +3,10 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_front, a
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.layout.specs use AllApart, Apart, Within
-from Rattle.flow.specs use At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, HasParent, InsideList, Inner, Kept, Laid,
-  Main, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt, TreeGroupData, TreeGroups, TreeGroupsBefore, TreeApart, TreeInside, TreeOverflowAt,
-  TreeOverflows, UniqueParents,
-  WellFormed, gaps, minimum_shares, short_sizes, sum, sum_min, sum_weight, weighted
+from Rattle.flow.specs use At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList, HasParent,
+  InsideList, Inner, Kept, Laid, MinMain, OffsetOf, PlacementsOf, PrefixLayout, RootPlaced, Rects, TreeGroupAt,
+  TreeGroupData, TreeGroups, TreeGroupsBefore, TreeApart, TreeInside, TreeOverflowAt, TreeOverflows, UniqueParents,
+  WellFormed, minimum_shares, short_sizes, sum, sum_min, sum_weight, weighted
 from Rattle.flow.types use Direction, Node, Placement, Row, Column
 from Rattle.layout.types use Rect
 from native.List use drop, drop-append_of_le, drop-drop, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop,
@@ -25,14 +25,6 @@ take_same_of_at (suc _) (_ ∷ _) [] h = absurd (grind only (h 0 (omega)))
 take_same_of_at (suc n) (x ∷ xs) (y ∷ ys) h =
   let xy : x ≡ y = grind only (h 0 (omega)) in
   grind (xy, take_same_of_at n xs ys (λ k hk. h (suc k) (omega hk)))
-
-pub sum_min_all : (dir : Direction) (xs : List Node) →
-  sum_min dir (take (length xs) xs) ≡ sum_min dir xs
-sum_min_all dir xs = ap (sum_min dir) (take_of_length-le xs (grind))
-
-pub sum_weight_all : (xs : List Node) →
-  sum_weight (take (length xs) xs) ≡ sum_weight xs
-sum_weight_all xs = ap sum_weight (take_of_length-le xs (grind))
 
 pub sum_min_snoc : (dir : Direction) (xs : List Node) (node : Node) →
   sum_min dir (xs ++ [ node ]) ≡ sum_min dir xs + MinMain dir node

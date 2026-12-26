@@ -5,9 +5,8 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌
 from Rattle.flow.crate.given use arrange_into-given, mark_overflows-given, place_children-given
 from Rattle.flow.specs use Expected, Main, OffsetOf, PrefixLayout, Rects, RootPlaced, TreeGroupAt, TreeGroups, TreeGroupsBefore,
   TreeOverflowsBefore, gaps, sum, sum_children, sum_min, sum_weight
-from Rattle.flow.types use Node, Placement
+from Rattle.flow.types use Placement
 from native.List use drop, get_elem?, length, take
-from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
 
