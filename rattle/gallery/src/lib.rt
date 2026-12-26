@@ -1,0 +1,377 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! The gallery: one window with every ready part of the engine in each of its states. It is the second program on the
+//! engine. The first of each row of samples can be used, and the others stand still in one state each.
+
+use draw::{Picture, Style, BACKGROUND};
+use engine::{Animate, Answer, Input, Key, Program};
+use flow::{Direction, Node, Placement};
+use layout::Rect;
+use steps::Steps;
+use switch::Switch;
+
+ghost { from Rattle.layout.types use Rect as ScreenRect };
+ghost { from Rattle.draw.specs use written };
+ghost { from Rattle.draw.types use Picture as Shown };
+
+/// What a thread tells the gallery: nothing, as no thread works for it.
+#[derive(Drop)]
+pub struct News;
+
+/// The sizes of the page, at 96 dots per inch.
+pub const MARGIN: u32 = 16;
+pub const GAP: u32 = 8;
+pub const TITLE: u32 = 28;
+pub const LINE: u32 = 20;
+pub const CONTROL: u32 = 32;
+pub const SAMPLE: u32 = 152;
+
+/// The commands and the units of text that a picture of the gallery needs.
+pub const COMMANDS: usize = 39;
+pub const TEXTS: usize = 256;
+
+/// The places of the page: the title, the name of the part, the caption and the place of each of its five samples, and a
+/// line that says which keys do what.
+#[derive(Clone, Copy)]
+pub struct Places {
+    pub title: Rect,
+    pub section: Rect,
+    pub try_caption: Rect,
+    pub left_caption: Rect,
+    pub right_caption: Rect,
+    pub focus_left_caption: Rect,
+    pub focus_right_caption: Rect,
+    pub live: Rect,
+    pub left_on: Rect,
+    pub right_on: Rect,
+    pub focus_left: Rect,
+    pub focus_right: Rect,
+    pub hint: Rect,
+}
+
+#[derive(Drop)]
+pub struct Gallery {
+    width: u32,
+    height: u32,
+    dpi: u32,
+    places: Places,
+    /// The switch that can be used, and four that stand in one state each.
+    live: Switch,
+    left_on: Switch,
+    right_on: Switch,
+    focus_left: Switch,
+    focus_right: Switch,
+}
+
+fn empty() -> Rect
+    ensures { result ≡ specs.empty }
+    spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+{
+    Rect { x: 0, y: 0, width: 0, height: 0 }
+}
+
+/// A length of the page on a screen with `dpi` dots per inch. No screen has more than 960 of them.
+fn scaled(length: u32, dpi: u32) -> u32
+    requires { length ≤ 1000 }
+    ensures { result ≡ specs.scaled length dpi }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let dots = if dpi < 960 { dpi } else { 960 };
+    length * dots / 96
+}
+
+/// A node of the page with no children: its least size, and its share of what is left over.
+fn leaf(min_width: u32, min_height: u32, weight: u32) -> Node
+    ensures { result ≡ specs.leaf min_width min_height weight }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    Node { direction: Direction::Row, gap: 0, margin: 0, min_width, min_height, weight, first_child: 0, child_count: 0 }
+}
+
+/// A group of the six nodes that follow it.
+fn group(direction: Direction, gap: u32, margin: u32) -> Node
+    ensures { result ≡ specs.group direction gap margin }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    Node { direction, gap, margin, min_width: 0, min_height: 0, weight: 1, first_child: 1, child_count: 6 }
+}
+
+/// The places of the five samples side by side in a row of the page.
+/// Memory: none. The nodes and the answer are arrays on the stack.
+fn row(at: Rect, gap: u32, width: u32) -> ([Rect; 5], Steps)
+    requires { specs.Fits at }
+    ensures inside { specs.EachInside at result.0 }
+    ensures fast { result.1 ≤ 32 }
+{
+    let cell = leaf(width, 0, 0);
+    let nodes = [group(Direction::Row, gap, 0), cell, cell, cell, cell, cell, leaf(0, 0, 1)];
+    let mut out = [Placement { rect: empty(), overflow: None }; 7];
+    let steps = flow::arrange_into(&nodes, at, &mut out);
+    ([out[1].rect, out[2].rect, out[3].rect, out[4].rect, out[5].rect], steps)
+}
+
+/// The places of the page in a window of this size. They come from `flow`.
+/// Memory: none.
+fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
+    ensures inside { specs.AllInside (specs.whole width height) result.0 }
+    ensures fast { result.1 ≤ 96 }
+{
+    let nodes = [
+        group(Direction::Column, scaled(GAP, dpi), scaled(MARGIN, dpi)),
+        leaf(0, scaled(TITLE, dpi), 0),
+        leaf(0, scaled(LINE, dpi), 0),
+        leaf(0, scaled(LINE, dpi), 0),
+        leaf(0, scaled(CONTROL, dpi), 0),
+        leaf(0, scaled(LINE, dpi), 0),
+        leaf(0, 0, 1),
+    ];
+    let mut out = [Placement { rect: empty(), overflow: None }; 7];
+    let mut steps = flow::arrange_into(&nodes, Rect { x: 0, y: 0, width, height }, &mut out);
+    let (captions, above) = row(out[3].rect, scaled(GAP, dpi), scaled(SAMPLE, dpi));
+    let (samples, below) = row(out[4].rect, scaled(GAP, dpi), scaled(SAMPLE, dpi));
+    steps.add(above);
+    steps.add(below);
+    let [try_caption, left_caption, right_caption, focus_left_caption, focus_right_caption] = captions;
+    let [live, left_on, right_on, focus_left, focus_right] = samples;
+    let places = Places {
+        title: out[1].rect, section: out[2].rect, try_caption, left_caption, right_caption, focus_left_caption, focus_right_caption,
+        live, left_on, right_on, focus_left, focus_right, hint: out[5].rect,
+    };
+    (places, steps)
+}
+
+/// A switch that stands still at a place, with the half `on` on and no focus.
+/// Memory: that of `Switch`.
+fn standing(area: Rect, on: usize) -> Switch
+    requires { on < 2 }
+    ensures { specs.seen result ≡ specs.still area on None }
+{
+    let mut switch = Switch::new();
+    switch.place(Some(area));
+    switch.set(on);
+    switch
+}
+
+/// A switch with the left half on and the focus on the left half, or with `right` on the right one.
+/// Memory: that of `Switch`.
+fn focused(area: Rect, right: bool) -> (Switch, Steps)
+    ensures { specs.seen result.0 ≡ specs.still area 0 (Some (cond right 1 0)) }
+    ensures fast { result.1 ≤ 8 }
+{
+    let mut switch = standing(area, 0);
+    let (_, mut steps) = switch.step(false);
+    if right {
+        let (_, more) = switch.step(false);
+        steps.add(more);
+    }
+    (switch, steps)
+}
+
+fn answer(redraw: bool, width: u32, height: u32) -> Answer
+    ensures { result ≡ specs.answer redraw width height }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let whole = Rect { x: 0, y: 0, width, height };
+    Answer { redraw: if redraw { Some(whole) } else { None }, animate: Animate::Nothing }
+}
+
+/// Writes one line of the page.
+fn line(area: Rect, style: Style, words: &[u8], out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items < out.old.commands.capacity }
+    requires texts { length out.old.texts.items + length words.now ≤ out.old.texts.capacity }
+    ensures commands {
+        out.new.commands.items ≡ out.old.commands.items
+          ++ [ written area style (length out.old.texts.items) (length out.new.texts.items) ]
+    }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items ++ words.now }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≡ length words.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let start = out.texts.len();
+    let steps = out.say(words);
+    out.write(area, style, start);
+    steps
+}
+
+/// Writes the title, the name of the part and the caption of each sample.
+/// Memory: none.
+fn headings(at: &Places, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items + 7 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 79 ≤ out.old.texts.capacity }
+    ensures areas { specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.headings at.now }
+    ensures short { length out.new.commands.items ≡ length out.old.commands.items + 7 }
+    ensures bounded { length out.new.texts.items ≡ length out.old.texts.items + 79 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≡ 79 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = line(at.title, Style::Title, b"Ready parts", out);
+    steps.add(line(at.section, Style::Caption, b"Switch", out));
+    steps.add(line(at.try_caption, Style::Hint, b"Try it", out));
+    steps.add(line(at.left_caption, Style::Hint, b"Left is on", out));
+    steps.add(line(at.right_caption, Style::Hint, b"Right is on", out));
+    steps.add(line(at.focus_left_caption, Style::Hint, b"Focus on the left", out));
+    steps.add(line(at.focus_right_caption, Style::Hint, b"Focus on the right", out));
+    steps
+}
+
+impl Gallery {
+    /// Nothing is placed before the first size is told.
+    /// Memory: that of five switches.
+    pub fn new() -> Gallery
+        ensures { (result.width ≡ 0) × (result.height ≡ 0) × (result.dpi ≡ 0) }
+    {
+        Gallery {
+            width: 0,
+            height: 0,
+            dpi: 0,
+            places: Places {
+                title: empty(), section: empty(), try_caption: empty(), left_caption: empty(), right_caption: empty(),
+                focus_left_caption: empty(), focus_right_caption: empty(), live: empty(), left_on: empty(),
+                right_on: empty(), focus_left: empty(), focus_right: empty(), hint: empty(),
+            },
+            live: Switch::new(),
+            left_on: Switch::new(),
+            right_on: Switch::new(),
+            focus_left: Switch::new(),
+            focus_right: Switch::new(),
+        }
+    }
+
+    /// A new size of the window moves every part. The switch that can be used keeps its half and its focus.
+    /// Memory: that of four switches, when the size is another.
+    fn resize(&mut self, width: u32, height: u32, dpi: u32) -> (Answer, Steps)
+        ensures does { specs.Resizes width height dpi self.old self.new }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures fast { result.1 ≤ 112 }
+    {
+        if width == self.width && height == self.height && dpi == self.dpi {
+            return (answer(false, width, height), Steps::none());
+        }
+        self.width = width;
+        self.height = height;
+        self.dpi = dpi;
+        let (places, mut steps) = arrange(width, height, dpi);
+        self.places = places;
+        self.live.place(Some(places.live));
+        self.left_on = standing(places.left_on, 0);
+        self.right_on = standing(places.right_on, 1);
+        let (left, first) = focused(places.focus_left, false);
+        let (right, second) = focused(places.focus_right, true);
+        self.focus_left = left;
+        self.focus_right = right;
+        steps.add(first);
+        steps.add(second);
+        (answer(true, width, height), steps)
+    }
+
+    /// Tab, or with `back` Shift+Tab. There is one part to use, so past its last half the focus starts again.
+    /// Memory: none.
+    fn tab(&mut self, back: bool) -> (Answer, Steps)
+        ensures does { specs.OnlyLive self.old self.new × (specs.seen self.new.live ≡ specs.tabbed (specs.seen self.old.live) back) }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures fast { result.1 ≤ 8 }
+    {
+        let (mut changed, mut steps) = self.live.step(back);
+        if let None = self.live.focus() {
+            let (again, more) = self.live.step(back);
+            changed = changed || again;
+            steps.add(more);
+        }
+        (answer(changed, self.width, self.height), steps)
+    }
+
+    /// Draws the five switches.
+    /// Memory: none.
+    fn switches(&self, out: &mut Picture) -> Steps
+        requires commands { length out.old.commands.items + 30 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + 45 ≤ out.old.texts.capacity }
+        ensures areas {
+            specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.switches self.now
+        }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 30 }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 45 }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures fast { result ≤ 45 }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut steps = self.live.draw(b"Left", b"Right", out);
+        steps.add(self.left_on.draw(b"Left", b"Right", out));
+        steps.add(self.right_on.draw(b"Left", b"Right", out));
+        steps.add(self.focus_left.draw(b"Left", b"Right", out));
+        steps.add(self.focus_right.draw(b"Left", b"Right", out));
+        steps
+    }
+
+    /// Enter or Space: the half with the focus turns the switch to it.
+    /// Memory: none.
+    fn press(&mut self) -> (Answer, Steps)
+        ensures does { specs.OnlyLive self.old self.new × (specs.seen self.new.live ≡ specs.pressed (specs.seen self.old.live)) }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures fast { result.1 ≡ 0 }
+    {
+        let turned = self.live.press();
+        (answer(turned.redraw, self.width, self.height), Steps::none())
+    }
+
+    /// A click. Only the switch that can be used hears it.
+    /// Memory: none.
+    fn click(&mut self, x: i32, y: i32) -> (Answer, Steps)
+        ensures does { specs.OnlyLive self.old self.new × (specs.seen self.new.live ≡ specs.clicked (specs.seen self.old.live) x y) }
+        ensures answers { specs.Answers self.old self.new result.0 }
+        ensures fast { result.1 ≤ 2 }
+    {
+        let (turned, steps) = self.live.click(x, y);
+        (answer(turned.redraw, self.width, self.height), steps)
+    }
+}
+
+impl Program<News> for Gallery {
+    ghost updates = { λ old input new answer. specs.Shows input old new answer };
+    ghost changed_in = { λ old new area. area ≡ specs.whole new.width new.height };
+    ghost fits = { λ state picture. specs.Fits-picture picture };
+    ghost drawn = { λ state picture. specs.Pictured state picture };
+    ghost too_large = { λ state. ⊥ };
+    ghost update_bound = { λ old input new. 112 };
+    ghost room_bound = { λ state. 0 };
+    ghost view_bound = { λ state. 256 };
+
+    /// Memory: that of `resize` for a new size, and else none.
+    fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
+        match input {
+            Input::Sized { width, height, dpi } => self.resize(width, height, dpi),
+            Input::Pressed { x, y } => self.click(x, y),
+            Input::Key(Key::Tab) => self.tab(false),
+            Input::Key(Key::BackTab) => self.tab(true),
+            Input::Key(Key::Enter) => self.press(),
+            Input::Key(Key::Space) => self.press(),
+            _ => (answer(false, self.width, self.height), Steps::none()),
+        }
+    }
+
+    /// Memory: the lists of the picture, the first time.
+    fn make_room(&self, out: &mut Picture) -> (bool, Steps) {
+        out.hold(COMMANDS, TEXTS);
+        (true, Steps::none())
+    }
+
+    /// Memory: none.
+    fn view(&self, out: &mut Picture) -> Steps
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        out.clear();
+        out.fill(Rect { x: 0, y: 0, width: self.width, height: self.height }, BACKGROUND, BACKGROUND);
+        let mut steps = headings(&self.places, out);
+        steps.add(self.switches(out));
+        steps.add(line(self.places.hint, Style::Hint, b"Tab and Shift+Tab move the focus. Enter and Space press.", out));
+        steps
+    }
+}

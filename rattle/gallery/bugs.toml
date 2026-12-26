@@ -1,0 +1,93 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "tab_stops_at_the_end"
+meaning = "past the last half the focus is gone"
+old = """
+            let (again, more) = self.live.step(back);
+            changed = changed || again;
+            steps.add(more);
+"""
+new = """
+"""
+
+[[bug]]
+name = "space_ignored"
+meaning = "Space doesn't press"
+old = 'Input::Key(Key::Space) => self.press(),'
+new = 'Input::Key(Key::Space) => (answer(false, self.width, self.height), Steps::none()),'
+
+[[bug]]
+name = "click_ignored"
+meaning = "a lazy gallery does nothing with a click"
+old = 'Input::Pressed { x, y } => self.click(x, y),'
+new = 'Input::Pressed { .. } => (answer(false, self.width, self.height), Steps::none()),'
+
+[[bug]]
+name = "click_not_drawn"
+meaning = "a turned switch isn't drawn again"
+old = '(answer(turned.redraw, self.width, self.height), steps)'
+new = '(answer(false, self.width, self.height), steps)'
+
+[[bug]]
+name = "press_always_drawn"
+meaning = "Enter draws again with no change"
+old = '(answer(turned.redraw, self.width, self.height), Steps::none())'
+new = '(answer(true, self.width, self.height), Steps::none())'
+
+[[bug]]
+name = "same_size_drawn"
+meaning = "the same size draws all again"
+old = 'return (answer(false, width, height), Steps::none());'
+new = 'return (answer(true, width, height), Steps::none());'
+
+[[bug]]
+name = "new_height_ignored"
+meaning = "a new height moves no part"
+old = 'if width == self.width && height == self.height && dpi == self.dpi {'
+new = 'if width == self.width && dpi == self.dpi {'
+
+[[bug]]
+name = "sample_in_wrong_state"
+meaning = "the sample for the right half shows the left one"
+old = 'self.right_on = standing(places.right_on, 1);'
+new = 'self.right_on = standing(places.right_on, 0);'
+
+[[bug]]
+name = "sample_without_focus"
+meaning = "the sample for the focus on the right has it on the left"
+old = 'focused(places.focus_right, true)'
+new = 'focused(places.focus_right, false)'
+
+[[bug]]
+name = "title_outside"
+meaning = "the title sticks out of the window"
+old = 'title: out[1].rect,'
+new = 'title: Rect { x: 0, y: 0, width, height: height.saturating_add(1) },'
+
+[[bug]]
+name = "caption_missing"
+meaning = "one sample has no caption"
+old = """
+    steps.add(line(at.left_caption, Style::Hint, b"Left is on", out));
+"""
+new = """
+"""
+
+[[bug]]
+name = "hint_over_the_title"
+meaning = "the line about the keys covers the title"
+old = 'line(self.places.hint, Style::Hint,'
+new = 'line(self.places.title, Style::Hint,'
+
+[[bug]]
+name = "frame_allocates"
+meaning = "each frame takes new memory"
+old = """
+        out.clear();
+"""
+new = """
+        out.clear();
+        let scratch: Vec<u8> = Vec::with_capacity(8);
+        drop(scratch);
+"""

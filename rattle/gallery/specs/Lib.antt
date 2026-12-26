@@ -1,0 +1,144 @@
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.draw.types use Command, Picture
+from Rattle.engine.types use Animate, Answer, BackTab, Enter, Input, Key, Key-Type, Nothing, Pressed, Sized, Space, Tab
+from Rattle.gallery.types use News
+from Rattle.flow.types use Direction, Node, Row
+from Rattle.gallery.types use Gallery, Places
+from Rattle.layout.specs use Within
+from Rattle.layout.types use Rect
+from Rattle.switch.specs use State, placed, state, stepped
+use Rattle.switch.specs as switching
+from Rattle.switch.types use Switch
+from RattleIntegers.Integer use ℤ
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub empty : Rect
+empty = record { x = 0; y = 0; width = 0; height = 0; }
+
+abbrev pub whole : (width height : ℕ) → Rect
+whole width height = record { x = 0; y = 0; width = width; height = height; }
+
+abbrev pub scaled : (length dpi : ℕ) → ℕ
+scaled length dpi = length * min dpi 960 / 96
+
+abbrev pub leaf : (min_width min_height weight : ℕ) → Node
+leaf min_width min_height weight = record {
+  direction = Row; gap = 0; margin = 0; min_width = min_width; min_height = min_height; weight = weight;
+  first_child = 0; child_count = 0;
+}
+
+abbrev pub group : Direction → (gap margin : ℕ) → Node
+group direction gap margin = record {
+  direction = direction; gap = gap; margin = margin; min_width = 0; min_height = 0; weight = 1; first_child = 1;
+  child_count = 6;
+}
+
+abbrev pub Fits : Rect → Type 0
+Fits r = (r.x + r.width < 2 ^ 32) × (r.y + r.height < 2 ^ 32)
+
+-- What one can tell of a switch of the gallery.
+abbrev pub seen : Switch → State
+seen switch = state switch
+
+-- A switch that stands still at a place.
+abbrev pub still : Rect → (on : ℕ) → Option ℕ → State
+still area on focus = record { area = some area; on = on; focus = focus; }
+
+abbrev pub answer : (redraw : Bool) → (width height : ℕ) → Answer
+answer redraw width height = record {
+  redraw = cond redraw (some (whole width height)) none; animate = Animate.Nothing;
+}
+
+-- Room for one picture of the gallery.
+abbrev pub Fits-picture : Picture → Type 0
+Fits-picture picture = (39 ≤ picture.commands.capacity) × (256 ≤ picture.texts.capacity)
+
+-- Tab, or with `back` Shift+Tab, when the switch is the one part to use: past its last half the focus starts again.
+abbrev pub around : State → Bool → Option ℕ → State
+around once back none = stepped once back
+around once back (some _) = once
+
+abbrev pub tabbed : State → Bool → State
+tabbed old back = around (stepped old back) back (stepped old back).focus
+
+abbrev pub clicked : State → ℤ → ℤ → State
+clicked old x y = switching.clicked old x y
+
+abbrev pub pressed : State → State
+pressed old = switching.pressed old
+
+-- An input that the switch hears changes nothing else of the gallery.
+abbrev pub OnlyLive : Gallery → Gallery → Type 0
+OnlyLive old new = new ≡ record old { live = new.live }
+
+-- "Draw again" is said exactly when the gallery changed, then for the whole window, and nothing is animated.
+abbrev pub Answers : Gallery → Gallery → Answer → Type 0
+Answers old new answer = (answer.redraw ≡ none → new ≡ old)
+  × ((area : Rect) → answer.redraw ≡ some area → new ≡ old → ⊥)
+  × ((area : Rect) → answer.redraw ≡ some area → area ≡ whole new.width new.height)
+  × (answer.animate ≡ Animate.Nothing)
+
+-- The same size changes nothing. Another one places every part anew: the switch to use keeps its half and its focus, and
+-- each of the others stands in its own state.
+abbrev pub Resizes : (width height dpi : ℕ) → Gallery → Gallery → Type 0
+Resizes width height dpi old new =
+  ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old))
+  ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height) × (new.dpi ≡ dpi)
+     × (state new.live ≡ placed (state old.live) (some new.places.live))
+     × (state new.left_on ≡ still new.places.left_on 0 none) × (state new.right_on ≡ still new.places.right_on 1 none)
+     × (state new.focus_left ≡ still new.places.focus_left 0 (some 0))
+     × (state new.focus_right ≡ still new.places.focus_right 0 (some 1)))
+
+-- What each input does to the gallery.
+abbrev pub Shows : Input News → Gallery → Gallery → Answer → Type 0
+Shows (Sized width height dpi) old new answer = Resizes width height dpi old new × Answers old new answer
+Shows (Pressed x y) old new answer = OnlyLive old new × (state new.live ≡ clicked (state old.live) x y) × Answers old new answer
+Shows (Key Tab) old new answer = OnlyLive old new × (state new.live ≡ tabbed (state old.live) false) × Answers old new answer
+Shows (Key BackTab) old new answer = OnlyLive old new × (state new.live ≡ tabbed (state old.live) true) × Answers old new answer
+Shows (Key Enter) old new answer = OnlyLive old new × (state new.live ≡ pressed (state old.live)) × Answers old new answer
+Shows (Key Space) old new answer = OnlyLive old new × (state new.live ≡ pressed (state old.live)) × Answers old new answer
+-- Every other input, also one that the engine learns later, leaves the gallery as it is.
+Shows _ old new answer = (new ≡ old) × Answers old new answer
+
+-- Every part of the page lies in the area.
+abbrev pub AllInside : Rect → Places → Type 0
+AllInside area places = Within area places.title × Within area places.section
+  × Within area places.try_caption × Within area places.left_caption × Within area places.right_caption
+  × Within area places.focus_left_caption × Within area places.focus_right_caption
+  × Within area places.live × Within area places.left_on × Within area places.right_on
+  × Within area places.focus_left × Within area places.focus_right × Within area places.hint
+
+-- Where each command of a picture draws, in their order.
+abbrev pub area_of : Command → Rect
+area_of (Command.Fill area colour unmarked) = area
+area_of (Command.Write area style from to) = area
+
+abbrev pub areas : List Command → List Rect
+areas [] = []
+areas (command ∷ rest) = area_of command ∷ areas rest
+
+abbrev pub headings : Places → List Rect
+headings at = [
+  at.title, at.section, at.try_caption, at.left_caption, at.right_caption, at.focus_left_caption, at.focus_right_caption
+]
+
+-- Where a switch draws: where its commands draw, whatever its texts are.
+abbrev pub switch_areas : Switch → List Rect
+switch_areas switch = areas (switching.commands (state switch) 0 0 0)
+
+abbrev pub switches : Gallery → List Rect
+switches g = switch_areas g.live ++ (switch_areas g.left_on ++ (switch_areas g.right_on
+  ++ (switch_areas g.focus_left ++ switch_areas g.focus_right)))
+
+-- A picture is the background, the headings, the five switches and the line about the keys, each at its place.
+abbrev pub Pictured : Gallery → Picture → Type 0
+Pictured g picture = areas picture.commands.items
+  ≡ [ whole g.width g.height ] ++ (headings g.places ++ (switches g ++ [ g.places.hint ]))
+
+abbrev pub EachInside : Rect → List Rect → Type 0
+EachInside area rects = (i : ℕ) (r : Rect) → get_elem? rects i ≡ some r → Within area r

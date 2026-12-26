@@ -136,6 +136,7 @@ impl Switch {
         ensures { specs.state self.new ≡ record (specs.state self.old) { on = on } }
         ensures { result ≡ true → (specs.state self.old).on ≡ on → ⊥ }
         ensures { result ≡ false → (specs.state self.old).on ≡ on }
+        ensures still { result ≡ false → self.new ≡ self.old }
     {
         let turned = self.on != on;
         self.on = on;
@@ -170,6 +171,7 @@ impl Switch {
         ensures kept { result.0.turned ≡ false → (specs.state self.new).on ≡ (specs.state self.old).on }
         ensures no_redraw { result.0.redraw ≡ false → specs.state self.new ≡ specs.state self.old }
         ensures redraw_needed { result.0.redraw ≡ true → specs.state self.new ≡ specs.state self.old → ⊥ }
+        ensures still { result.0.redraw ≡ false → self.new ≡ self.old }
         ensures fast { result.1 ≤ 2 }
     {
         let Some(half) = self.half(x, y) else {
@@ -192,6 +194,7 @@ impl Switch {
         ensures turned { result.turned ≡ true → (specs.state self.new).on ≡ (specs.state self.old).on → ⊥ }
         ensures kept { result.turned ≡ false → (specs.state self.new).on ≡ (specs.state self.old).on }
         ensures { result.redraw ≡ result.turned }
+        ensures still { result.redraw ≡ false → self.new ≡ self.old }
     {
         let Some(half) = self.buttons.focus() else {
             return Answer { turned: false, redraw: false };
@@ -207,6 +210,7 @@ impl Switch {
         ensures value { specs.state self.new ≡ specs.stepped (specs.state self.old) back }
         ensures no_redraw { result.0 ≡ false → specs.state self.new ≡ specs.state self.old }
         ensures redraw_needed { result.0 ≡ true → specs.state self.new ≡ specs.state self.old → ⊥ }
+        ensures still { result.0 ≡ false → self.new ≡ self.old }
         ensures fast { result.1 ≤ 4 }
     {
         self.buttons.step(back)
@@ -260,6 +264,8 @@ impl Switch {
         ensures texts {
             out.new.texts.items ≡ out.old.texts.items ++ specs.texts (specs.state self.now).area first.now second.now
         }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 6 }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length first.now + length second.now }
         ensures capacity {
             (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
         }

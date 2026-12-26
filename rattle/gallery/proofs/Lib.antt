@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.draw.types use Command
+from Rattle.gallery.specs use area_of, areas
+from Rattle.layout.types use Rect
+use Rattle.switch.specs as switching
+from Rattle.switch.specs use State, state
+from std.Bool use Bool
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+
+pub areas_append : (first second : List Command) → areas (first ++ second) ≡ areas first ++ areas second
+areas_append [] second = refl
+areas_append (command ∷ rest) second = ap (λ later. area_of command ∷ later) (areas_append rest second)
+
+-- Where a half draws doesn't depend on where its label stands in the texts.
+half_areas : (area : Rect) (on focused : Bool) (from to : ℕ)
+  → areas (switching.half_commands area on focused from to) ≡ areas (switching.half_commands area on focused 0 0)
+half_areas area on focused from to =
+  areas_append (switching.fills area on focused) _ ∙ sym (areas_append (switching.fills area on focused) _)
+
+-- So it is with a whole switch, shown or not.
+drawn_at : (area : Option Rect) (on : ℕ) (focus : Option ℕ) (start first second : ℕ)
+  → areas (switching.commands record { area = area; on = on; focus = focus; } start first second)
+    ≡ areas (switching.commands record { area = area; on = on; focus = focus; } 0 0 0)
+drawn_at none on focus start first second = refl
+drawn_at (some at) on focus start first second =
+  let state : State = record { area = some at; on = on; focus = focus; } in
+  let left = switching.left_half at in
+  let right = switching.right_half at in
+  let on0 = switching.is_on state 0 in
+  let on1 = switching.is_on state 1 in
+  let f0 = switching.is_focused state 0 in
+  let f1 = switching.is_focused state 1 in
+  areas_append (switching.half_commands left on0 f0 start (start + first)) _
+  ∙ ap (λ shown. shown ++ areas (switching.half_commands right on1 f1 (start + first) (start + first + second)))
+      (half_areas left on0 f0 start (start + first))
+  ∙ ap (λ shown. areas (switching.half_commands left on0 f0 0 0) ++ shown)
+      (half_areas right on1 f1 (start + first) (start + first + second)
+       ∙ sym (half_areas right on1 f1 0 (0 + 0)))
+  ∙ sym (areas_append (switching.half_commands left on0 f0 0 (0 + 0)) _)
+
+pub drawn_areas : (state : State) (start first second : ℕ)
+  → areas (switching.commands state start first second) ≡ areas (switching.commands state 0 0 0)
+drawn_areas record { area = area; on = on; focus = focus; } start first second = drawn_at area on focus start first second
+
+pub ruleset default_tactic = (auto, append_assoc, areas_append, drawn_areas)
