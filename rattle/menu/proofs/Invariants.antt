@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌, min
+from Rattle.menu.crate.given use impl-Menu-from-given
+from Rattle.menu.specs use search, shown, state
+from std.Path use ◌≡◌
+
+-- What the rounds still find is what the whole search finds.
+abbrev pub impl-Menu-from {𝓁} : impl-Menu-from-given {𝓁, _}
+impl-Menu-from = record {
+  loop-left = λ now.
+    (search (state now.self.now) now.at now.down now.left
+      ≡ search (state now.self.now) (min now.i (now.shown - 1)) now.down now.shown)
+    × (now.shown ≡ shown (state now.self.now))
+    × (now.at < now.shown)
+    × (now.left ≤ now.shown);
+  loop-left-measure = λ now. now.left;
+}

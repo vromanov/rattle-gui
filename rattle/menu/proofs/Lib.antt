@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.menu.crate.needs use impl-Menu-frame-returns-else-area-clause-commands-goal
+from Rattle.menu.specs use frame, frame_in, state
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append_assoc)
+
+-- A menu that is closed draws nothing.
+pub impl-Menu-frame-returns-else-area-clause-commands {𝓁} : impl-Menu-frame-returns-else-area-clause-commands-goal {𝓁}
+impl-Menu-frame-returns-else-area-clause-commands known =
+  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.commands.items, frame, frame_in, state)
