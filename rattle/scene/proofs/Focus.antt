@@ -1,11 +1,11 @@
 -- The list stays nested, and the search for the top element at a point goes on one node at a time.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front, at_set
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set
 from Rattle.scene.specs use Active, IsAt, LastSoFar, Nested, Seen, TopSoFar
 from Rattle.scene.types use Node
 from RattleIntegers.Integer use ℤ
-from native.List use get_elem?, length, set
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.List use get_elem?, set
+from std.List use List, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -55,36 +55,6 @@ next_last nodes end i last now (there, latest, nothing) (inr (is, refused)) = (
     step j below inside active earlier = let cases : (j < i) ⊎ (j ≡ i) = omega in elim cases [
         | inl low ↦ earlier low
         | inr same ↦ refused (omega (same, inside)) (subst (Active nodes) same active)
-      ]
-
--- One more node at the end keeps the list nested, if it is at most one deeper than the last.
-pub grown : (nodes : List Node) (node : Node) → Nested nodes → (length nodes ≡ 0 → node.depth ≡ 0)
-  → ((last : Node) → get_elem? nodes (length nodes - 1) ≡ some last → node.depth ≤ last.depth + 1) → Nested (nodes ++ [ node ])
-grown nodes node nested outermost close = (first_one, each_step)
-  where
-    longer : (xs : List Node) → length (xs ++ [ node ]) ≡ length xs + 1
-    longer [] = refl
-    longer (_ ∷ xs) = omega (longer xs)
-    is_new : (i : ℕ) (it : Node) → i ≡ length nodes → get_elem? (nodes ++ [ node ]) i ≡ some it → node ≡ it
-    is_new i it same at_i =
-      one_value (get_elem? (nodes ++ [ node ]) i) node it (ap (get_elem? (nodes ++ [ node ])) same ∙ at_end nodes node) at_i
-    before : (i : ℕ) (it : Node) → i < length nodes → get_elem? (nodes ++ [ node ]) i ≡ some it → get_elem? nodes i ≡ some it
-    before i it low at_i = sym (at_front nodes [ node ] i low) ∙ at_i
-    first_one : (first : Node) → get_elem? (nodes ++ [ node ]) 0 ≡ some first → first.depth ≡ 0
-    first_one first at_0 = let cases : (0 ≡ length nodes) ⊎ (0 < length nodes) = omega in elim cases [
-        | inl empty ↦ omega (outermost (sym empty), ap (λ n. n.depth) (is_new 0 first empty at_0))
-        | inr some_there ↦ nested.0 first (before 0 first some_there at_0)
-      ]
-    each_step : (i : ℕ) (one next : Node) → get_elem? (nodes ++ [ node ]) i ≡ some one
-      → get_elem? (nodes ++ [ node ]) (i + 1) ≡ some next → next.depth ≤ one.depth + 1
-    each_step i one next at_i at_next =
-      let bound = at_bound (nodes ++ [ node ]) (i + 1) at_next in
-      let cases : (i + 1 < length nodes) ⊎ (i + 1 ≡ length nodes) = omega (bound, longer nodes) in elim cases [
-        | inl low ↦ nested.1 i one next (before i one omega at_i) (before (i + 1) next low at_next)
-        | inr last ↦
-          let place : i ≡ length nodes - 1 = omega last in
-          omega (close one (ap (get_elem? nodes) (sym place) ∙ before i one omega at_i),
-            ap (λ n. n.depth) (is_new (i + 1) next last at_next))
       ]
 
 -- A node that changes but keeps its depth keeps the list nested.
