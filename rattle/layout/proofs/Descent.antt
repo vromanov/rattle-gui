@@ -3,10 +3,10 @@ from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.layout.crate.proofs.Depth use climbs, halved_first, halved_second
 from Rattle.layout.crate.proofs.Geometry use laid_count, laid_cuts
-from Rattle.layout.specs use AllApart, Ascending, CutAt, Down, Has, Inside, Laid, LaidOut, at, bottom_of, left_of, right_of, share_of, top_of,
-  window
+from Rattle.layout.specs use Ascending, CutAt, Down, Has, Inside, Laid, LaidOut, at, bottom_of, left_of, right_of,
+  share_of, top_of, window
 from Rattle.layout.types use Rect
-from native.List use get_elem?, length, length-take_of_le, take
+from native.List use get_elem?, length, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -261,32 +261,7 @@ at_first [] (suc n) i less = refl
 at_first (y ∷ sums) (suc n) zero less = refl
 at_first (y ∷ sums) (suc n) (suc i) less = at_first sums n i omega
 
--- `find_down` hands on only the sums that it needs.
-pub laid_first : (sums needed : List ℕ) (count : ℕ) (area : Rect) (rects : List Rect) → needed ≡ take (count + 1) sums
-  → count < length sums → Laid (at sums) 0 count area rects → Laid (at needed) 0 (length needed - 1) area rects
-laid_first sums needed count area rects is_needed long laid =
-  let same : count ≡ length needed - 1 = omega (ap length is_needed, length-take_of_le (count + 1) sums (omega long)) in
-  subst (λ it. Laid (at needed) 0 it area rects) same
-    (relaid (at sums) (at needed)
-      (λ i small. sym (ap (λ it. at it i) is_needed ∙ at_first sums (count + 1) i (omega small))) laid)
-
 -- ---- The two ways to find an item
-
-apart_point : (r s : Rect) (x y : ℕ) → (r.x + r.width ≤ s.x) ⊎ (s.x + s.width ≤ r.x) ⊎ (r.y + r.height ≤ s.y) ⊎ (s.y + s.height ≤ r.y)
-  → Has r x y → Has s x y → ⊥
-apart_point r s x y (inl a) in_r in_s = absurd (omega (a, in_r.1, in_s.0))
-apart_point r s x y (inr (inl a)) in_r in_s = absurd (omega (a, in_s.1, in_r.0))
-apart_point r s x y (inr (inr (inl a))) in_r in_s = absurd (omega (a, in_r.3, in_s.2))
-apart_point r s x y (inr (inr (inr a))) in_r in_s = absurd (omega (a, in_s.3, in_r.2))
-
-pub only_here : (rects : List Rect) (x y i j : ℕ) (r s : Rect) → AllApart rects
-  → get_elem? rects i ≡ some r → Has r x y → get_elem? rects j ≡ some s → Has s x y → i ≡ j
-only_here rects x y i j r s apart at_i in_r at_j in_s =
-  let cases : (i ≡ j) ⊎ ((i < j) ⊎ (j < i)) = omega in elim cases [
-    | inl same ↦ same
-    | inr (inl less) ↦ absurd (apart_point r s x y (apart i j r s (λ same. omega (same, less)) at_i at_j) in_r in_s)
-    | inr (inr more) ↦ absurd (apart_point r s x y (apart i j r s (λ same. omega (same, more)) at_i at_j) in_r in_s)
-  ]
 
 pub nowhere : (sum : ℕ → ℕ) (count width height x y j : ℕ) (r : Rect) (rects : List Rect)
   → (count ≡ 0) ⊎ ((width ≤ x) ⊎ (height ≤ y)) → LaidOut sum count (window width height) rects

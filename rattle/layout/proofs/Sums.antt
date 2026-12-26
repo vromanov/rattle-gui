@@ -1,8 +1,8 @@
 -- Running sums in a buffer that can be longer than they are.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_take
-from Rattle.layout.specs use Ascending, at, sum_to
-from native.List use get_elem?, length, length-take, length-take_of_le, set, take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set
+from Rattle.layout.specs use at, sum_to
+from native.List use get_elem?, length, set
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
@@ -29,24 +29,6 @@ sums_grow sizes zero j order = omega
 sums_grow [] (suc i) j order = omega
 sums_grow (y ∷ sizes) (suc i) zero order = absurd omega
 sums_grow (y ∷ sizes) (suc i) (suc j) order = omega (sums_grow sizes i j omega)
-
--- The part of the buffer that has the running sums is in order.
-pub running_ascends : (sums sizes : List ℕ) (n : ℕ)
-  → ((j x : ℕ) → j ≤ n → get_elem? sums j ≡ some x → x ≡ sum_to sizes j) → Ascending (take (n + 1) sums)
-running_ascends sums sizes n right i j x y order at_i at_j =
-  let j_short : j < n + 1 = omega (at_bound (take (n + 1) sums) j at_j, length-take (n + 1) sums) in
-  let is_x = right i x omega (sym (at_take sums (n + 1) i omega) ∙ at_i) in
-  let is_y = right j y omega (sym (at_take sums (n + 1) j j_short) ∙ at_j) in
-  omega (is_x, is_y, sums_grow sizes i j order)
-
--- An item of that part is what the first sizes are together.
-pub running_at : (sums sizes : List ℕ) (n : ℕ)
-  → ((j x : ℕ) → j ≤ n → get_elem? sums j ≡ some x → x ≡ sum_to sizes j) → n < length sums
-  → (i : ℕ) → i ≤ n → at (take (n + 1) sums) i ≡ sum_to sizes i
-running_at sums sizes n right long i small =
-  let short : i < n + 1 = omega in
-  let inside : i < length (take (n + 1) sums) = omega (length-take_of_le (n + 1) sums omega) in
-  right i _ small (sym (at_take sums (n + 1) i short) ∙ found_at (take (n + 1) sums) i inside)
 
 -- The next sum is written after those that were there, and they stay right.
 pub written_right : (sums sizes : List ℕ) (k next : ℕ)

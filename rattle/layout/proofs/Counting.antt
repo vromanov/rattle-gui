@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, log2, suc, ◌+◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
 from std.Path use ◌≡◌
 from native.Bits use lt-log2_self
-from native.Nat use mul-le-mul_right, pow-le-pow_right
+from native.Nat use pow-le-pow_right
 from std.Logic use inl, inr, ◌⊎◌
 
 -- So many halvings fit into no more than the logarithm.
@@ -21,9 +21,3 @@ pub one_more_cut : (done many writes steps looked : ℕ) → steps ≤ done * ma
 one_more_cut done many writes steps looked within few =
   let spread : (done + 1) * many ≡ done * many + many = grind in
   omega (spread, within, few)
-
--- A search passes at most `most` cuts, each with a round and at most `each` looks.
-pub search_steps : (cuts looks most each : ℕ) → cuts ≤ most → looks ≤ cuts * each → cuts + looks ≤ most * (1 + each)
-search_steps cuts looks most each few within =
-  let spread : cuts * (1 + each) ≡ cuts + cuts * each = grind in
-  omega (spread, within, mul-le-mul_right (1 + each) few)

@@ -155,27 +155,3 @@ pub added : (sum : ℕ → ℕ) (low high : ℕ) (area : Rect) (old new made : L
   → Laid sum low high area made → Added sum low high area old new
 added sum low high area old new made is_new laid =
   (made, is_new, laid_count laid, laid_cuts laid, laid_tiled laid, laid, laid_number laid)
-
-pub fair_same : (whole part : ℕ) {front back front' back' : ℕ} → front ≡ front' → back ≡ back'
-  → Fair whole part front back → Fair whole part front' back'
-fair_same whole part {front} {back} same_front same_back fair =
-  subst (λ it. Fair whole part it _) same_front (subst (Fair whole part front) same_back fair)
-
--- Sums that agree up to the last item cut a window up in the same way.
-pub retiled : (f g : ℕ → ℕ) {low high : ℕ} {area : Rect} {rects : List Rect}
-  → ((i : ℕ) → i ≤ high → f i ≡ g i) → Tiled f low high area rects → Tiled g low high area rects
-retiled f g same (Tiled.one low area) = Tiled.one low area
-retiled f g same (Tiled.beside low middle high area width left right above below fair first second) =
-  let at_low = same low omega in
-  let at_middle = same middle omega in
-  let at_high = same high omega in
-  Tiled.beside low middle high area width left right above below
-    (fair_same area.width width (omega (at_low, at_middle)) (omega (at_middle, at_high)) fair)
-    (retiled f g (λ i small. same i omega) first) (retiled f g same second)
-retiled f g same (Tiled.stacked low middle high area height top bottom above below fair first second) =
-  let at_low = same low omega in
-  let at_middle = same middle omega in
-  let at_high = same high omega in
-  Tiled.stacked low middle high area height top bottom above below
-    (fair_same area.height height (omega (at_low, at_middle)) (omega (at_middle, at_high)) fair)
-    (retiled f g (λ i small. same i omega) first) (retiled f g same second)
