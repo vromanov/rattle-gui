@@ -251,6 +251,17 @@ pub enum Theme {
     Light,
 }
 
+/// Whether programs are dark, from what `RegGetValueW` answered for `AppsUseLightTheme`: its status and the number that it
+/// wrote. The number 0 means dark. Without the value, as on an older Windows, it is dark too.
+/// Steps: constant.
+/// Memory: none.
+pub fn is_dark(status: u32, light: u32) -> bool
+    ensures { result ≡ specs.is_dark status light }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    status != 0 || light == 0
+}
+
 /// The colours of one theme and one system accent.
 #[derive(Clone, Copy)]
 pub struct Palette {

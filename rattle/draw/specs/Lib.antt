@@ -24,6 +24,10 @@ Sound count (Write area style from to) = (from ≤ to) × (to ≤ count)
 abbrev pub AllSound : ℕ → List Command → Type 0
 AllSound count commands = (i : ℕ) (command : Command) → get_elem? commands i ≡ some command → Sound count command
 
+-- The status 0 says that the value was there. Only then the number counts, and 0 is dark.
+abbrev pub is_dark : ℕ → ℕ → Bool
+is_dark status light = cond (eqb status 0) (eqb light 0) true
+
 abbrev pub palette : Theme → (accent : ℕ) → Palette
 palette theme accent = record { theme = theme; accent = accent; }
 

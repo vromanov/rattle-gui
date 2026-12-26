@@ -3,8 +3,8 @@
 rattle_library(
     name = "lent",
     deps = [
+        "//crates/draw",
         "//crates/steps",
-        "//crates/translate",
         "@rattle//library/std",
         "@kit//windows",
     ],

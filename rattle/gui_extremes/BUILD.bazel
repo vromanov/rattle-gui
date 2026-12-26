@@ -1,0 +1,29 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "extremes",
+    proved = False,
+    o3 = True,
+    whole_program = True,
+    deps = [
+        "//crates/animation",
+        "//crates/app",
+        "//crates/buffer",
+        "//crates/draw",
+        "//crates/engine",
+        "//crates/field",
+        "//crates/flow",
+        "//crates/layers",
+        "//crates/layout",
+        "//crates/list",
+        "//crates/listbox",
+        "//crates/measure",
+        "//crates/scene",
+        "//crates/steps",
+        "//crates/text",
+        "//crates/tree",
+        "//crates/window",
+        "//crates/words",
+        "@rattle//library/std",
+    ],
+)

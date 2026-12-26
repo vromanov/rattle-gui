@@ -1,8 +1,7 @@
 #![dialect(Rust)]
 #![targets("x86_64-windows")]
 
-//! The functions of Windows that the disk map calls, but for those that list a folder. Nothing here decides anything, and nothing
-//! has a proof.
+//! The functions of Windows that a program with a window calls. Nothing here decides anything, and nothing has a proof.
 //!
 //! What Windows lends has a type without `Drop`: `Font`, `Paint` and `Canvas`. A program that forgets to give one back,
 //! or returns before it does, is refused by the compiler.
@@ -70,7 +69,7 @@ const HKEY_CURRENT_USER: usize = 0xffff_ffff_8000_0001;
 const ONLY_A_NUMBER: usize = 0x10;
 
 /// What `RegGetValueW` answers for the setting `AppsUseLightTheme` of the current user: its status, and the number that it
-/// wrote. `translate::is_dark` says what they mean.
+/// wrote. `draw::is_dark` says what they mean.
 pub fn theme_setting() -> (u32, u32) {
     let advapi = Library::load("advapi32.dll").unwrap();
     let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
@@ -84,80 +83,6 @@ pub fn theme_setting() -> (u32, u32) {
         ]) as u32
     };
     (status, light)
-}
-
-/// Where the disk map keeps the one value that it writes, below `HKEY_CURRENT_USER`.
-pub const SETTINGS: &str = "Software\\Disk map";
-
-/// The name of that value: the way to read a volume.
-const SCAN: &str = "Scan";
-
-/// What `RegGetValueW` answers for the value `Scan` below `key` of the current user: its status, and the number that it
-/// wrote. `rights::remembered` says what they mean.
-pub fn scan_setting(key: &str) -> (u32, u32) {
-    let advapi = Library::load("advapi32.dll").unwrap();
-    let (key, name) = (wide(key), wide(SCAN));
-    let mut number: u32 = 0;
-    let mut size: u32 = 4;
-    let status = unsafe {
-        advapi.get("RegGetValueW").call(&[
-            HKEY_CURRENT_USER, key.as_ptr() as usize, name.as_ptr() as usize, ONLY_A_NUMBER, 0,
-            &mut number as *mut u32 as usize, &mut size as *mut u32 as usize,
-        ]) as u32
-    };
-    (status, number)
-}
-
-/// Writes `number` as the value `Scan` below `key`, which is made if it isn't there. Gives Windows' status, 0 for done.
-pub fn keep_scan_setting(key: &str, number: u32) -> u32 {
-    let advapi = Library::load("advapi32.dll").unwrap();
-    let (key, name) = (wide(key), wide(SCAN));
-    // REG_DWORD.
-    unsafe {
-        advapi.get("RegSetKeyValueW").call(&[
-            HKEY_CURRENT_USER, key.as_ptr() as usize, name.as_ptr() as usize, 4, &number as *const u32 as usize, 4,
-        ]) as u32
-    }
-}
-
-/// The bytes that a file takes on the disk, as `GetCompressedFileSizeW` says for its name, such as those of a file that
-/// Windows packed itself. `path` is the whole path as `long_path` starts it, ended by a zero. `None` if Windows doesn't say.
-/// A size whose low half is all ones reads as that failure: no disk gives out such a number of bytes.
-pub fn taken_size(path: &[u16]) -> Option<u64> {
-    if path.last() != Some(&0) {
-        return None;
-    }
-    let kernel = Library::load("kernel32.dll").unwrap();
-    let mut high = 0u32;
-    let high_to: *mut u32 = &mut high;
-    let low = unsafe {
-        kernel.get("GetCompressedFileSizeW").call(&[path.as_ptr() as usize, high_to as usize]) as u32
-    };
-    if low == u32::MAX { None } else { Some((high as u64) << 32 | low as u64) }
-}
-
-/// The used and the free bytes of the drive whose root `root` is, as `long_path` gives it. `None` if `root` is no root of a drive
-/// of this computer, or Windows doesn't say.
-pub fn drive_space(root: &[u16]) -> Option<(u64, u64)> {
-    if root.len() != 7 {
-        return None;
-    }
-    let kernel = Library::load("kernel32.dll").unwrap();
-    // `X:\`, ended by a zero.
-    let letter = [root[4], 58, 92, 0u16];
-    let kind = unsafe { kernel.get("GetDriveTypeW").call(&[letter.as_ptr() as usize]) as u32 };
-    if !translate::is_drive_root(root, kind) {
-        return None;
-    }
-    let mut path = root.to_vec();
-    path.push(0);
-    // DISK_SPACE_INFORMATION: eleven numbers of 64 bits, then the sectors of a unit and the bytes of a sector, of 32 each.
-    let mut info = [0u64; 12];
-    let status = unsafe {
-        kernel.get("GetDiskSpaceInformationW").call(&[path.as_ptr() as usize, info.as_mut_ptr() as usize]) as u32
-    };
-    // S_OK.
-    if status == 0 { Some(translate::space_of(&info)) } else { None }
 }
 
 /// The local date and time of a moment in seconds since 1970: month, day, hour and minute. `None` if Windows names none.
@@ -292,7 +217,7 @@ fn title_bar_as_set(window: usize) {
     let Some(dwm) = Library::load("dwmapi.dll") else { return };
     let Some(set) = dwm.function("DwmSetWindowAttribute") else { return };
     let (status, light) = theme_setting();
-    let dark: [u32; 1] = [translate::is_dark(status, light) as u32];
+    let dark: [u32; 1] = [draw::is_dark(status, light) as u32];
     // DWMWA_USE_IMMERSIVE_DARK_MODE.
     unsafe {
         set.call(&[window, 20, dark.as_ptr() as usize, 4]);
@@ -438,7 +363,7 @@ impl Screen {
     /// Whether programs are to be dark.
     pub fn dark_mode(&self) -> bool {
         let (status, light) = theme_setting();
-        translate::is_dark(status, light)
+        draw::is_dark(status, light)
     }
 
     /// The accent colour that DWM gives, or white if it is unavailable.

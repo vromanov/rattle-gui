@@ -186,3 +186,15 @@ name = "hover_stays_dark"
 meaning = "a light theme keeps the dark ground under the mouse"
 old = "            Theme::Light => 0xc6bfb9,"
 new = "            Theme::Light => colour,"
+
+[[bug]]
+name = "always_dark"
+meaning = "a light Windows shows a dark program"
+old = "    status != 0 || light == 0"
+new = "    true"
+
+[[bug]]
+name = "old_windows_is_light"
+meaning = "a Windows without the setting shows a light program"
+old = "    status != 0 || light == 0"
+new = "    status == 0 && light == 0"
