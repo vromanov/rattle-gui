@@ -12,6 +12,7 @@ rattle_library(
         "//crates/layout",
         "//crates/list",
         "//crates/listbox",
+        "//crates/menu",
         "//crates/steps",
         "//crates/switch",
         "@rattle//library/std",

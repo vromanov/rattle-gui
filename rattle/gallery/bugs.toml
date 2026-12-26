@@ -178,3 +178,71 @@ name = "list_not_placed"
 meaning = "a new size leaves the list where it was"
 old = "        self.list.place(Some(at.lists.live), at.row, ROWS);\n"
 new = ""
+
+[[bug]]
+name = "right_click_unheard"
+meaning = "the right button opens no menu"
+old = 'Input::Asked { x, y } => self.asked(x, y),'
+new = 'Input::Asked { .. } => (answer(false, self.width, self.height), Steps::none()),'
+
+[[bug]]
+name = "escape_ignored"
+meaning = "Esc leaves the menu open"
+old = 'Input::Key(Key::Escape) => self.escape(),'
+new = 'Input::Key(Key::Escape) => (answer(false, self.width, self.height), Steps::none()),'
+
+[[bug]]
+name = "click_through_the_menu"
+meaning = "a press reaches the parts under an open menu"
+old = """
+            return (self.menu.down(x, y), Steps::none());
+        }
+"""
+new = """
+            self.menu.down(x, y);
+        }
+"""
+
+[[bug]]
+name = "tab_under_the_menu"
+meaning = "Tab moves the focus while the menu is open"
+old = """
+            return (false, Steps::none());
+        }
+        let button = self.button;
+        let tick = self.tick;
+"""
+new = """
+        }
+        let button = self.button;
+        let tick = self.tick;
+"""
+
+[[bug]]
+name = "choice_forgotten"
+meaning = "a click on an item closes the menu and keeps nothing"
+old = """
+            let answer = self.menu.up(x, y);
+            self.keep(answer.chosen);
+"""
+new = """
+            let answer = self.menu.up(x, y);
+"""
+
+[[bug]]
+name = "opener_opens_nothing"
+meaning = "a click on the button of the menu does nothing"
+old = 'self.drop_down(false);'
+new = ''
+
+[[bug]]
+name = "menu_under_the_parts"
+meaning = "the open menu is never drawn"
+old = 'steps.add(draw_menu(&self.live.menu, out));'
+new = ''
+
+[[bug]]
+name = "disabled_item_usable"
+meaning = "the gallery lets Delete be chosen"
+old = '[true, true, false, true, false, false, false, false]'
+new = '[true, true, true, true, false, false, false, false]'

@@ -11,6 +11,7 @@ use flow::{Direction, Node, Placement};
 use layout::{point, Rect};
 use list::ScrollKey;
 use listbox::ListBox;
+use menu::Menu;
 use steps::Steps;
 use switch::Switch;
 
@@ -34,10 +35,16 @@ pub const ROW: u32 = 24;
 pub const ROWS: u32 = 6;
 /// How many rows the list that can be used has.
 pub const MANY: u32 = 1_000_000;
+/// The width of the left column, with the parts that stand in rows. The menu stands right of it.
+pub const LEFT: u32 = 976;
+/// The width of a sample of a checkbox: seven of them stand in a row.
+pub const CHECK_SAMPLE: u32 = 128;
+/// How many items the menu has.
+pub const ITEMS: u32 = 4;
 
 /// The commands and the units of text that a picture of the gallery needs.
-pub const COMMANDS: usize = 192;
-pub const TEXTS: usize = 1536;
+pub const COMMANDS: usize = 224;
+pub const TEXTS: usize = 1792;
 
 /// The places of the switches: the name of the part, the caption and the place of each sample.
 #[derive(Clone, Copy)]
@@ -112,6 +119,18 @@ pub struct ListPlaces {
     pub few: Rect,
 }
 
+/// The places of the column of the menu: the button that opens it, the line that says what was chosen, and a menu that
+/// stands open.
+#[derive(Clone, Copy)]
+pub struct MenuPlaces {
+    pub section: Rect,
+    pub try_caption: Rect,
+    pub opener: Rect,
+    pub chosen: Rect,
+    pub sample_caption: Rect,
+    pub sample: Rect,
+}
+
 /// The places of the page: the title, the rows of each part, and a line that says what works it.
 #[derive(Clone, Copy)]
 pub struct Places {
@@ -120,6 +139,7 @@ pub struct Places {
     pub buttons: ButtonPlaces,
     pub boxes: BoxPlaces,
     pub lists: ListPlaces,
+    pub menus: MenuPlaces,
     pub hint: Rect,
     /// The height of a row of a list on this screen.
     pub row: u32,
@@ -132,6 +152,16 @@ pub struct Live {
     button: Button,
     tick: Checkbox,
     list: ListBox,
+    /// Opens the menu below itself.
+    opener: Button,
+    menu: Menu,
+    /// The item of the menu that was chosen last.
+    chosen: Option<u32>,
+    /// The inside of the window, and how wide the menu and how high its items are on this screen.
+    width: u32,
+    height: u32,
+    wide: u32,
+    row: u32,
     /// How often the button was used.
     uses: u32,
 }
@@ -187,6 +217,7 @@ pub struct Gallery {
     buttons: Buttons,
     boxes: Boxes,
     lists: Lists,
+    open_menu: Menu,
 }
 
 fn empty() -> Rect
@@ -218,7 +249,10 @@ fn nowhere() -> Places
         section: none, try_caption: none, picked_caption: none, over_caption: none, focus_caption: none, held_caption: none,
         few_caption: none, live: none, picked: none, over: none, focus: none, held: none, few: none,
     };
-    Places { title: none, switches, buttons, boxes, lists, hint: none, row: 0 }
+    let menus = MenuPlaces {
+        section: none, try_caption: none, opener: none, chosen: none, sample_caption: none, sample: none,
+    };
+    Places { title: none, switches, buttons, boxes, lists, menus, hint: none, row: 0 }
 }
 
 /// A length of the page on a screen with `dpi` dots per inch. No screen has more than 960 of them.
@@ -229,6 +263,13 @@ fn scaled(length: u32, dpi: u32) -> u32
 {
     let dots = if dpi < 960 { dpi } else { 960 };
     length * dots / 96
+}
+
+fn smaller(one: u32, other: u32) -> u32
+    ensures { result ≡ min one other }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    if one < other { one } else { other }
 }
 
 /// A node of the page with no children: its least size, and its share of what is left over.
@@ -304,33 +345,45 @@ fn block_in(page: Rect, at: Rect, gap: u32, line: u32, control: u32, sample: u32
     block(at, gap, line, control, sample, under)
 }
 
-/// Five rows of these heights under each other in the page, with what is left over below them.
+/// Six rows of these heights under each other in a column, with what is left over below them.
 /// Memory: none. The nodes and the answer are arrays on the stack.
-fn column(page: Rect, gap: u32, margin: u32, heights: [u32; 5]) -> ([Rect; 5], Steps)
-    requires { specs.Fits page }
-    ensures inside { specs.EachInside page result.0 }
-    ensures fast { result.1 ≤ 32 }
+fn column(at: Rect, gap: u32, margin: u32, heights: [u32; 6]) -> ([Rect; 6], Steps)
+    requires { specs.Fits at }
+    ensures inside { specs.EachInside at result.0 }
+    ensures fast { result.1 ≤ 37 }
 {
-    let [first, second, third, fourth, fifth] = heights;
+    let [first, second, third, fourth, fifth, sixth] = heights;
     let nodes = [
-        group(Direction::Column, gap, margin, 6),
+        group(Direction::Column, gap, margin, 7),
         leaf(0, first, 0),
         leaf(0, second, 0),
         leaf(0, third, 0),
         leaf(0, fourth, 0),
         leaf(0, fifth, 0),
+        leaf(0, sixth, 0),
         leaf(0, 0, 1),
     ];
-    let mut out = [Placement { rect: empty(), overflow: None }; 7];
-    let steps = flow::arrange_into(&nodes, page, &mut out);
-    ([out[1].rect, out[2].rect, out[3].rect, out[4].rect, out[5].rect], steps)
+    let mut out = [Placement { rect: empty(), overflow: None }; 8];
+    let steps = flow::arrange_into(&nodes, at, &mut out);
+    ([out[1].rect, out[2].rect, out[3].rect, out[4].rect, out[5].rect, out[6].rect], steps)
+}
+
+/// A column of a part of the page: what stands in the column stands in the page.
+/// Memory: none.
+fn column_in(page: Rect, at: Rect, gap: u32, margin: u32, heights: [u32; 6]) -> ([Rect; 6], Steps)
+    requires inside { specs.Within page at }
+    requires fits { specs.Fits at }
+    ensures within { specs.EachInside page result.0 }
+    ensures fast { result.1 ≤ 37 }
+{
+    column(at, gap, margin, heights)
 }
 
 /// The places of the page in a window of this size. They come from `flow`.
 /// Memory: none.
 fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
     ensures inside { specs.AllInside (specs.whole width height) result.0 }
-    ensures fast { result.1 ≤ 481 }
+    ensures fast { result.1 ≤ 560 }
 {
     let gap = scaled(GAP, dpi);
     let line = scaled(LINE, dpi);
@@ -342,13 +395,23 @@ fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
     // Six rows inside the ring of the list.
     let tall = 6 * row + 2 * (row / 11 + 1);
     let page = Rect { x: 0, y: 0, width, height };
-    let heights = [scaled(TITLE, dpi), plain, plain + line, plain, line + line + tall + line + 4 * gap];
-    let (rows, mut steps) = column(page, gap, scaled(MARGIN, dpi), heights);
-    let [title, upper_at, middle_at, lower_at, bottom_at] = rows;
+    let split = smaller(width, scaled(LEFT, dpi));
+    let heights = [scaled(TITLE, dpi), plain, plain + line, plain, line + line + tall + line + 4 * gap, 0];
+    let margin = scaled(MARGIN, dpi);
+    let (rows, mut steps) = column_in(page, Rect { x: 0, y: 0, width: split, height }, gap, margin, heights);
+    let [title, upper_at, middle_at, lower_at, bottom_at, _] = rows;
+    // A name, the button that opens the menu with its caption and what was chosen, and a menu that stands open.
+    let menu_height = ITEMS * row + 2 * (row / 11 + 1);
+    let beside = [line, line, control, line, line, menu_height];
+    let right = Rect { x: split, y: 0, width: width - split, height };
+    let (side, more) = column_in(page, right, gap, margin, beside);
+    steps.add(more);
+    let [name, try_caption, opener, chosen, sample_caption, shown] = side;
+    let menus = MenuPlaces { section: name, try_caption, opener, chosen, sample_caption, sample: shown };
     let sample = scaled(SAMPLE, dpi);
     let (upper, one) = block_in(page, upper_at, gap, line, control, sample, 0);
     let (middle, two) = block_in(page, middle_at, gap, line, control, sample, line);
-    let (lower, three) = block_in(page, lower_at, gap, line, control, sample, 0);
+    let (lower, three) = block_in(page, lower_at, gap, line, control, scaled(CHECK_SAMPLE, dpi), 0);
     steps.add(one);
     steps.add(two);
     steps.add(three);
@@ -382,7 +445,7 @@ fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
         section: lower.section, try_caption: e0, clear_caption: e1, ticked_caption: e2, over_caption: e3, down_caption: e4,
         focus_caption: e5, off_caption: e6, live: f0, clear: f1, ticked: f2, over: f3, down: f4, focus: f5, off: f6,
     };
-    (Places { title, switches, buttons, boxes, lists, hint: bottom.below, row }, steps)
+    (Places { title, switches, buttons, boxes, lists, menus, hint: bottom.below, row }, steps)
 }
 
 /// A switch that stands still at a place, with the half `on` on and no focus.
@@ -530,6 +593,27 @@ fn list_samples(at: &ListPlaces, row: u32) -> Lists
     Lists { picked, over, focus, held, few }
 }
 
+/// Which items of the menu can be chosen: all but "Delete".
+fn able() -> [bool; 8]
+    ensures { result ≡ specs.able }
+    spec { λ run. limited_to (λ _. no_effects) this-clauses run }
+{
+    [true, true, false, true, false, false, false, false]
+}
+
+/// A menu that stands open in its place, with its second item lit.
+/// Memory: none.
+fn standing_menu(at: Rect, row: u32) -> Menu
+    requires { specs.Fits at }
+    ensures { specs.choosing result ≡ specs.open_sample at row }
+{
+    let mut shown = Menu::new();
+    shown.open(at, point(at.x), point(at.y), at.width, row, ITEMS, able(), false);
+    let (x, y) = on_row(at, row, 1);
+    shown.moved(x, y);
+    shown
+}
+
 impl Live {
     /// Nothing is shown before the first size is told.
     /// Memory: that of a switch.
@@ -538,18 +622,56 @@ impl Live {
     {
         let mut list = ListBox::new();
         list.resize(MANY);
-        Live { switch: Switch::new(), button: Button::new(), tick: Checkbox::new(), list, uses: 0 }
+        Live {
+            switch: Switch::new(), button: Button::new(), tick: Checkbox::new(), list, opener: Button::new(), menu: Menu::new(),
+            chosen: None, width: 0, height: 0, wide: 0, row: 0, uses: 0,
+        }
     }
 
     /// New places. Each part keeps its state, and its focus.
     /// Memory: that of a switch.
-    fn place(&mut self, at: &Places)
-        ensures { specs.on self.new ≡ specs.moved_to (specs.on self.old) at.now }
+    fn place(&mut self, at: &Places, window: Rect)
+        ensures { specs.on self.new ≡ specs.moved_to (specs.on self.old) at.now window }
     {
         self.switch.place(Some(at.switches.live));
         self.button.place(Some(at.buttons.live));
         self.tick.place(Some(at.boxes.live));
         self.list.place(Some(at.lists.live), at.row, ROWS);
+        self.opener.place(Some(at.menus.opener));
+        self.menu.close();
+        self.width = window.width;
+        self.height = window.height;
+        self.wide = at.menus.sample.width;
+        self.row = at.row;
+    }
+
+    /// Opens the menu at a point of the window.
+    /// Memory: none.
+    fn show(&mut self, x: i32, y: i32, keyed: bool)
+        ensures { specs.on self.new ≡ specs.showing (specs.on self.old) x y keyed }
+    {
+        self.menu.open(Rect { x: 0, y: 0, width: self.width, height: self.height }, x, y, self.wide, self.row, ITEMS, able(), keyed);
+    }
+
+    /// Opens the menu below the button that opens it.
+    /// Memory: none.
+    fn drop_down(&mut self, keyed: bool)
+        ensures { specs.on self.new ≡ specs.dropped (specs.on self.old) keyed }
+    {
+        if let Some(at) = self.opener.area() {
+            self.show(point(at.x), point(at.y.saturating_add(at.height)), keyed);
+        }
+    }
+
+    /// Keeps the item that the menu says was chosen.
+    /// Memory: none.
+    fn keep(&mut self, chosen: Option<u32>)
+        ensures { specs.on self.new ≡ specs.kept (specs.on self.old) chosen }
+        ensures nothing { chosen ≡ None → self.new ≡ self.old }
+    {
+        if chosen.is_some() {
+            self.chosen = chosen;
+        }
     }
 
     /// Counts a use of the button. It says whether the count changed.
@@ -574,16 +696,22 @@ impl Live {
         ensures no_redraw { result ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
     {
+        if self.menu.is_open() {
+            return self.menu.moved(x, y);
+        }
         let button = self.button;
         let tick = self.tick;
         let list = self.list;
+        let opener = self.opener;
         self.button.moved(x, y);
         self.tick.moved(x, y);
         self.list.moved(x, y);
+        self.opener.moved(x, y);
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
         let same_list = self.list.same(&list);
-        !(same && same_tick && same_list)
+        let same_opener = self.opener.same(&opener);
+        !(same && same_tick && same_list && same_opener)
     }
 
     /// The left button of the mouse went down. The part under it takes the focus, and the others give it up.
@@ -594,9 +722,13 @@ impl Live {
         ensures redraw_needed { result.0 ≡ true → self.new ≡ self.old → ⊥ }
         ensures fast { result.1 ≤ 2 }
     {
+        if self.menu.is_open() {
+            return (self.menu.down(x, y), Steps::none());
+        }
         let button = self.button;
         let tick = self.tick;
         let list = self.list;
+        let opener = self.opener;
         let mut turned = false;
         let mut steps = Steps::none();
         if self.switch.half(x, y).is_some() {
@@ -606,26 +738,37 @@ impl Live {
             self.button.blur();
             self.tick.blur();
             self.list.blur();
+            self.opener.blur();
         } else if self.button.reached(x, y) {
             self.button.down(x, y);
             turned = self.switch.blur();
             self.tick.blur();
             self.list.blur();
+            self.opener.blur();
         } else if self.tick.reached(x, y) {
             self.tick.down(x, y);
             turned = self.switch.blur();
             self.button.blur();
             self.list.blur();
+            self.opener.blur();
         } else if self.list.reached(x, y) {
             self.list.down(x, y);
             turned = self.switch.blur();
             self.button.blur();
             self.tick.blur();
+            self.opener.blur();
+        } else if self.opener.reached(x, y) {
+            self.opener.down(x, y);
+            turned = self.switch.blur();
+            self.button.blur();
+            self.tick.blur();
+            self.list.blur();
         }
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
         let same_list = self.list.same(&list);
-        (turned || !(same && same_tick && same_list), steps)
+        let same_opener = self.opener.same(&opener);
+        (turned || !(same && same_tick && same_list && same_opener), steps)
     }
 
     /// The left button came up: a part that it held, and that is under it, was used.
@@ -635,17 +778,28 @@ impl Live {
         ensures no_redraw { result ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
     {
+        if self.menu.is_open() {
+            let answer = self.menu.up(x, y);
+            self.keep(answer.chosen);
+            return answer.redraw;
+        }
         let button = self.button;
         let tick = self.tick;
         let list = self.list;
+        let opener = self.opener;
         let used = self.button.up(x, y);
         self.tick.up(x, y);
         self.list.up(x, y);
+        let opening = self.opener.up(x, y);
         let counted = self.count(used.activated);
+        if opening.activated {
+            self.drop_down(false);
+        }
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
         let same_list = self.list.same(&list);
-        counted || !(same && same_tick && same_list)
+        let same_opener = self.opener.same(&opener);
+        opening.activated || counted || !(same && same_tick && same_list && same_opener)
     }
 
     /// The wheel turned at a point: it moves the list under it.
@@ -655,21 +809,52 @@ impl Live {
         ensures no_redraw { result ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
     {
+        if self.menu.is_open() {
+            return false;
+        }
         let list = self.list;
         self.list.wheel(x, y, steps, lines);
         !self.list.same(&list)
     }
 
-    /// A key that moves: the list takes it if it has the focus.
+    /// A key that moves: the open menu takes it, and else the list if it has the focus.
     /// Memory: none.
     fn key(&mut self, key: ScrollKey) -> bool
         ensures value { specs.on self.new ≡ specs.listed_key (specs.on self.old) key }
         ensures no_redraw { result ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
     {
+        if self.menu.is_open() {
+            return self.menu.key(key);
+        }
         let list = self.list;
         self.list.key(key);
         !self.list.same(&list)
+    }
+
+    /// Esc closes the menu.
+    /// Memory: none.
+    fn escape(&mut self) -> bool
+        ensures value { specs.on self.new ≡ specs.escaped (specs.on self.old) }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        if self.menu.is_open() {
+            return self.menu.close();
+        }
+        false
+    }
+
+    /// The right button went down: the menu opens there, also one that is open somewhere else.
+    /// Memory: none.
+    fn asked(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.on self.new ≡ specs.showing (specs.on self.old) x y false }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        let menu = self.menu;
+        self.show(x, y, false);
+        !self.menu.same(&menu)
     }
 
     /// Enter or Space: the part with the focus is used.
@@ -679,19 +864,30 @@ impl Live {
         ensures no_redraw { result ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
     {
+        if self.menu.is_open() {
+            let answer = self.menu.press();
+            self.keep(answer.chosen);
+            return answer.redraw;
+        }
         let button = self.button;
         let tick = self.tick;
+        let opener = self.opener;
         let turned = self.switch.press();
         let used = self.button.press();
         self.tick.press();
+        let opening = self.opener.press();
         let counted = self.count(used);
+        if opening {
+            self.drop_down(true);
+        }
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
-        turned.redraw || counted || !(same && same_tick)
+        let same_opener = self.opener.same(&opener);
+        turned.redraw || opening || counted || !(same && same_tick && same_opener)
     }
 
     /// Tab, or with `back` Shift+Tab: the focus goes on from the two halves of the switch to the button, to the checkbox,
-    /// to the list, and round again.
+    /// to the list, to the button of the menu, and round again. While the menu is open it goes nowhere.
     /// Memory: none.
     fn tab(&mut self, back: bool) -> (bool, Steps)
         ensures value { specs.on self.new ≡ specs.tabbed (specs.on self.old) back }
@@ -699,9 +895,13 @@ impl Live {
         ensures redraw_needed { result.0 ≡ true → self.new ≡ self.old → ⊥ }
         ensures fast { result.1 ≤ 4 }
     {
+        if self.menu.is_open() {
+            return (false, Steps::none());
+        }
         let button = self.button;
         let tick = self.tick;
         let list = self.list;
+        let opener = self.opener;
         let mut turned = false;
         let mut steps = Steps::none();
         if self.switch.focus().is_some() {
@@ -710,7 +910,7 @@ impl Live {
             steps.add(stepped);
             if self.switch.focus().is_none() {
                 if back {
-                    self.list.step();
+                    self.opener.step();
                 } else {
                     self.button.step();
                 }
@@ -736,12 +936,19 @@ impl Live {
             if back {
                 self.tick.step();
             } else {
+                self.opener.step();
+            }
+        } else if self.opener.focused() {
+            self.opener.step();
+            if back {
+                self.list.step();
+            } else {
                 let (changed, stepped) = self.switch.step(back);
                 turned = changed;
                 steps.add(stepped);
             }
         } else if back {
-            self.list.step();
+            self.opener.step();
         } else {
             let (changed, stepped) = self.switch.step(back);
             turned = changed;
@@ -750,7 +957,8 @@ impl Live {
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
         let same_list = self.list.same(&list);
-        (turned || !(same && same_tick && same_list), steps)
+        let same_opener = self.opener.same(&opener);
+        (turned || !(same && same_tick && same_list && same_opener), steps)
     }
 }
 
@@ -952,6 +1160,101 @@ fn draw_list(list: &ListBox, out: &mut Picture) -> Steps
     steps
 }
 
+/// Writes the name of the menu's column, its captions, and what was chosen last.
+/// Memory: none.
+fn menu_headings(at: &MenuPlaces, chosen: Option<u32>, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items + 4 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 64 ≤ out.old.texts.capacity }
+    ensures areas { specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.menu_headings at.now }
+    ensures short { length out.new.commands.items ≡ length out.old.commands.items + 4 }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 64 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ 64 }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = line(at.section, Style::Caption, b"Menu", out);
+    steps.add(line(at.try_caption, Style::Hint, b"Right-click, or:", out));
+    steps.add(say_chosen(at.chosen, chosen, out));
+    steps.add(line(at.sample_caption, Style::Hint, b"A menu that is open", out));
+    steps
+}
+
+/// Writes what was chosen in the menu last.
+/// Memory: none.
+fn say_chosen(area: Rect, chosen: Option<u32>, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items < out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 24 ≤ out.old.texts.capacity }
+    ensures areas { specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ [ area ] }
+    ensures short { length out.new.commands.items ≡ length out.old.commands.items + 1 }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 24 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ 24 }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let start = out.texts.len();
+    let steps = match chosen {
+        None => out.say(b"Nothing chosen yet"),
+        Some(0) => out.say(b"Chosen: Open"),
+        Some(1) => out.say(b"Chosen: Rename"),
+        Some(3) => out.say(b"Chosen: Properties"),
+        Some(_) => out.say(b"Chosen: Delete"),
+    };
+    out.write(area, Style::Hint, start);
+    steps
+}
+
+/// Writes the label of the item number `i` of a menu, if it is seen.
+/// Memory: none.
+fn item_label(menu: &Menu, i: u32, words: &[u8], out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items < out.old.commands.capacity }
+    requires texts { length out.old.texts.items + length words.now ≤ out.old.texts.capacity }
+    ensures areas {
+        specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.item_areas (specs.choosing menu.now) i
+    }
+    ensures short { length out.new.commands.items ≤ length out.old.commands.items + 1 }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length words.now }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ length words.now }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let Some(shown) = menu.label(i) else { return Steps::none() };
+    let (area, style) = shown;
+    let start = out.texts.len();
+    let steps = out.say(words);
+    out.write(area, style, start);
+    steps
+}
+
+/// Draws a menu with its four items, or nothing while it is closed.
+/// Memory: none.
+fn draw_menu(menu: &Menu, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items + 7 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 26 ≤ out.old.texts.capacity }
+    ensures areas {
+        specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.menu_areas (specs.choosing menu.now)
+    }
+    ensures short { length out.new.commands.items ≤ length out.old.commands.items + 7 }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 26 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ 26 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    menu.frame(out);
+    let mut steps = item_label(menu, 0, b"Open", out);
+    steps.add(item_label(menu, 1, b"Rename", out));
+    steps.add(item_label(menu, 2, b"Delete", out));
+    steps.add(item_label(menu, 3, b"Properties", out));
+    steps
+}
+
 impl Switches {
     /// Memory: that of four switches.
     fn placed(at: &SwitchPlaces) -> (Switches, Steps)
@@ -978,14 +1281,14 @@ impl Gallery {
         let buttons = button_samples(&places.buttons);
         let boxes = box_samples(&places.boxes);
         let lists = list_samples(&places.lists, places.row);
-        Gallery { width: 0, height: 0, dpi: 0, places, live: Live::new(), switches, buttons, boxes, lists }
+        Gallery { width: 0, height: 0, dpi: 0, places, live: Live::new(), switches, buttons, boxes, lists, open_menu: Menu::new() }
     }
 
     /// A new size of the window moves every part. The parts that can be used keep their state and their focus.
     /// Memory: that of five switches, when the size is another.
     fn resize(&mut self, width: u32, height: u32, dpi: u32) -> (Answer, Steps)
         ensures does { specs.Resizes width height dpi self.old self.new result.0 }
-        ensures fast { result.1 ≤ 497 }
+        ensures fast { result.1 ≤ 576 }
     {
         if width == self.width && height == self.height && dpi == self.dpi {
             return (answer(false, width, height), Steps::none());
@@ -995,13 +1298,15 @@ impl Gallery {
         self.dpi = dpi;
         let (places, mut steps) = arrange(width, height, dpi);
         self.places = places;
-        self.live.place(&places);
+        let window = Rect { x: 0, y: 0, width, height };
+        self.live.place(&places, window);
         let (switches, more) = Switches::placed(&places.switches);
         steps.add(more);
         self.switches = switches;
         self.buttons = button_samples(&places.buttons);
         self.boxes = box_samples(&places.boxes);
         self.lists = list_samples(&places.lists, places.row);
+        self.open_menu = standing_menu(places.menus.sample, places.row);
         (answer(true, width, height), steps)
     }
 
@@ -1065,6 +1370,24 @@ impl Gallery {
         ensures fast { result.1 ≡ 0 }
     {
         let redraw = self.live.key(key);
+        (answer(redraw, self.width, self.height), Steps::none())
+    }
+
+    /// Memory: none.
+    fn escape(&mut self) -> (Answer, Steps)
+        ensures does { specs.Heard (specs.escaped (specs.on self.old.live)) self.old self.new result.0 }
+        ensures fast { result.1 ≡ 0 }
+    {
+        let redraw = self.live.escape();
+        (answer(redraw, self.width, self.height), Steps::none())
+    }
+
+    /// Memory: none.
+    fn asked(&mut self, x: i32, y: i32) -> (Answer, Steps)
+        ensures does { specs.Heard (specs.showing (specs.on self.old.live) x y false) self.old self.new result.0 }
+        ensures fast { result.1 ≡ 0 }
+    {
+        let redraw = self.live.asked(x, y);
         (answer(redraw, self.width, self.height), Steps::none())
     }
 
@@ -1169,7 +1492,7 @@ impl Program<News> for Gallery {
     ghost fits = { λ state picture. specs.Fits-picture picture };
     ghost drawn = { λ state picture. specs.Pictured state picture };
     ghost too_large = { λ state. ⊥ };
-    ghost update_bound = { λ old input new. 512 };
+    ghost update_bound = { λ old input new. 640 };
     ghost room_bound = { λ state. 0 };
     ghost view_bound = { λ state. 2560 };
 
@@ -1184,6 +1507,8 @@ impl Program<News> for Gallery {
             Input::Key(Key::BackTab) => self.tab(true),
             Input::Key(Key::Enter) => self.press(),
             Input::Key(Key::Space) => self.press(),
+            Input::Key(Key::Escape) => self.escape(),
+            Input::Asked { x, y } => self.asked(x, y),
             Input::Key(Key::Up) => self.key(ScrollKey::Up),
             Input::Key(Key::Down) => self.key(ScrollKey::Down),
             Input::Key(Key::Home) => self.key(ScrollKey::Home),
@@ -1216,7 +1541,12 @@ impl Program<News> for Gallery {
         steps.add(self.draw_boxes(out));
         steps.add(list_headings(&self.places.lists, out));
         steps.add(self.draw_lists(out));
-        steps.add(line(self.places.hint, Style::Hint, b"Tab moves the focus. Enter and Space use a part. A list takes the arrows, Home, End and Page keys.", out));
+        steps.add(menu_headings(&self.places.menus, self.live.chosen, out));
+        steps.add(self.live.opener.draw(b"Open menu", out));
+        steps.add(draw_menu(&self.open_menu, out));
+        steps.add(line(self.places.hint, Style::Hint, b"Tab moves the focus. Enter and Space use a part. A list takes the arrows, Home, End and Page keys. Esc closes a menu.", out));
+        // The open menu lies over everything.
+        steps.add(draw_menu(&self.live.menu, out));
         steps
     }
 }

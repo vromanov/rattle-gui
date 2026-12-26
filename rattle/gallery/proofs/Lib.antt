@@ -8,8 +8,9 @@ from Rattle.draw.specs use written
 from Rattle.draw.types use Command, Style
 from Rattle.gallery.crate.needs use block_in-returns-clause-below-goal, block_in-returns-clause-captions-goal,
   block_in-returns-clause-samples-goal, block_in-returns-clause-section-goal,
+  item_label-returns-else-label-clause-areas-goal,
   row_label-returns-else-label_area-clause-areas-goal
-from Rattle.gallery.specs use EachInside, area_of, areas, label_at, listing, row_areas
+from Rattle.gallery.specs use EachInside, area_of, areas, item_areas, item_at_area, label_at, listing, row_areas
 from Rattle.layout.specs use Within, indented, sum
 from Rattle.layout.types use Rect
 use Rattle.switch.specs as switching
@@ -122,5 +123,12 @@ pub row_label-returns-else-label_area-clause-areas {𝓁} : row_label-returns-el
 row_label-returns-else-label_area-clause-areas known =
   grind only (known.end-out, known.label_area-area.ensures.value, known.in-None.is, known.shown-first.ensures.value, append-nil (areas known.args.out.old.commands.items),
     row_areas, label_at, listing)
+
+-- An item that isn't seen has no label.
+pub item_label-returns-else-label-clause-areas {𝓁} : item_label-returns-else-label-clause-areas-goal {𝓁}
+item_label-returns-else-label-clause-areas known =
+  grind only (known.end-out, known.label-shown.ensures.value, known.in-None.is,
+    append-nil (areas known.args.out.old.commands.items), item_areas, item_at_area)
+
 
 pub ruleset default_tactic = (auto, append_assoc, areas_append, drawn_areas, button_drawn, box_drawn)

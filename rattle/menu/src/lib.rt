@@ -127,6 +127,24 @@ impl Menu {
         Menu { area: None, row: 0, count: 0, able: [false; 8], lit: None }
     }
 
+    /// Whether all of its state is the same.
+    /// Steps: constant.
+    pub fn same(&self, other: &Menu) -> bool
+        ensures equal { result ≡ true → self.now ≡ other.now }
+        ensures different { result ≡ false → self.now ≡ other.now → ⊥ }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let same_area = match (self.area, other.area) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height,
+            _ => false,
+        };
+        let [a0, a1, a2, a3, a4, a5, a6, a7] = self.able;
+        let [b0, b1, b2, b3, b4, b5, b6, b7] = other.able;
+        same_area && self.row == other.row && self.count == other.count && a0 == b0 && a1 == b1 && a2 == b2 && a3 == b3
+            && a4 == b4 && a5 == b5 && a6 == b6 && a7 == b7 && is_same(self.lit, other.lit)
+    }
+
     /// Opens at a point of a window. Opened by a key, the first item that can be chosen is lit.
     /// Memory: none.
     pub fn open(&mut self, window: Rect, x: i32, y: i32, width: u32, row: u32, count: u32, able: [bool; 8], keyed: bool)
@@ -294,6 +312,7 @@ impl Menu {
     pub fn up(&mut self, x: i32, y: i32) -> Answer
         ensures value { specs.state self.new ≡ specs.up (specs.state self.old) x y }
         ensures chosen { result.chosen ≡ specs.item_at (specs.state self.old) x y }
+        ensures quiet { result.redraw ≡ false → result.chosen ≡ None }
         ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
     {
@@ -341,6 +360,7 @@ impl Menu {
     pub fn press(&mut self) -> Answer
         ensures value { specs.state self.new ≡ specs.pressed (specs.state self.old) }
         ensures chosen { result.chosen ≡ specs.choice (specs.state self.old) }
+        ensures quiet { result.redraw ≡ false → result.chosen ≡ None }
         ensures no_redraw { result.redraw ≡ false → self.new ≡ self.old }
         ensures redraw_needed { result.redraw ≡ true → self.new ≡ self.old → ⊥ }
     {

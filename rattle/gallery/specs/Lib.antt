@@ -3,14 +3,16 @@ from Rattle.button.specs use Check, allowed, blank, check, check_commands, check
   fresh, moved, placed, presses, reached, releases, state, stepped, up
 use Rattle.button.specs as parts
 use Rattle.listbox.specs as lists
+use Rattle.menu.specs as menus
+from Rattle.menu.types use Menu
 from Rattle.list.types use ScrollKey
 from Rattle.listbox.types use ListBox
 from Rattle.button.types use Button, Checkbox
-from Rattle.draw.types use Command, Picture
+from Rattle.draw.types use Command, Picture, Style
 from Rattle.engine.types use Animate, Answer, BackTab, Enter, Input, Key, Key-Type, Moved, Nothing, Pressed, Released, Sized,
-  Space, Tab, Down, End, Home, PageDown, PageUp, Up, Wheel
+  Space, Tab, Down, End, Home, PageDown, PageUp, Up, Wheel, Asked, Escape
 from Rattle.flow.types use Direction, Node, Row
-from Rattle.gallery.types use BoxPlaces, Boxes, ButtonPlaces, Buttons, Gallery, ListPlaces, Lists, Live, News, Places,
+from Rattle.gallery.types use BoxPlaces, Boxes, ButtonPlaces, Buttons, Gallery, ListPlaces, Lists, Live, MenuPlaces, News, Places,
   SwitchPlaces, Switches
 pub from Rattle.layout.specs use Within
 from Rattle.layout.specs use point, sum
@@ -50,6 +52,9 @@ nowhere = record {
     section = empty; try_caption = empty; picked_caption = empty; over_caption = empty; focus_caption = empty;
     held_caption = empty; few_caption = empty; live = empty; picked = empty; over = empty; focus = empty; held = empty;
     few = empty;
+  };
+  menus = record {
+    section = empty; try_caption = empty; opener = empty; chosen = empty; sample_caption = empty; sample = empty;
   };
   hint = empty; row = 0;
 }
@@ -165,59 +170,73 @@ list_samples at row = [
   listed at.few row 3
 ]
 
+-- The items of the gallery's menu that can be chosen: all but "Delete".
+abbrev pub able : List Bool
+able = [ true, true, false, true, false, false, false, false ]
+
+abbrev pub choosing : Menu → menus.State
+choosing menu = menus.state menu
+
+-- A menu of four items that stands open in its place, with the second one lit.
+abbrev pub open_sample : Rect → (row : ℕ) → menus.State
+open_sample at row = menus.moved (menus.opened at (point at.x) (point at.y) at.width row 4 able false)
+  (on_row at row 1).0 (on_row at row 1).1
+
 -- All of the parts that can be used.
 abbrev pub On : Type 0
-On = record { switch : switching.State; button : parts.State; tick : Check; list : lists.State; uses : ℕ; }
+On = record {
+  switch : switching.State; button : parts.State; tick : Check; list : lists.State; opener : parts.State;
+  menu : menus.State; chosen : Option ℕ; width : ℕ; height : ℕ; wide : ℕ; row : ℕ; uses : ℕ;
+}
 
 abbrev pub on : Live → On
 on live = record {
   switch = seen live.switch; button = pressing live.button; tick = ticking live.tick; list = listing live.list;
-  uses = live.uses;
+  opener = pressing live.opener; menu = choosing live.menu; chosen = live.chosen; width = live.width; height = live.height;
+  wide = live.wide;
+  row = live.row; uses = live.uses;
 }
 
 abbrev pub unused : On
 unused = record {
-  switch = switching.hidden; button = fresh; tick = blank; list = lists.resized lists.fresh 1000000; uses = 0;
+  switch = switching.hidden; button = fresh; tick = blank; list = lists.resized lists.fresh 1000000; opener = fresh;
+  menu = menus.fresh; chosen = none; width = 0; height = 0; wide = 0; row = 0; uses = 0;
 }
 
-abbrev pub moved_to : On → Places → On
-moved_to s at = record {
+abbrev pub moved_to : On → Places → Rect → On
+moved_to s at window = record {
   switch = switching.placed s.switch (some at.switches.live); button = placed s.button (some at.buttons.live);
   tick = record { button = placed s.tick.button (some at.boxes.live); checked = s.tick.checked; };
-  list = lists.placed s.list (some at.lists.live) at.row 6; uses = s.uses;
+  list = lists.placed s.list (some at.lists.live) at.row 6; opener = placed s.opener (some at.menus.opener);
+  menu = menus.closed s.menu; chosen = s.chosen; width = window.width;
+  height = window.height; wide = at.menus.sample.width; row = at.row;
+  uses = s.uses;
 }
 
 abbrev pub counted : (uses : ℕ) → (used : Bool) → ℕ
 counted uses used = cond (used && ltb uses 4294967295) (uses + 1) uses
 
-abbrev pub mouse_moved : On → ℤ → ℤ → On
-mouse_moved s x y = record {
-  switch = s.switch; button = moved s.button x y;
-  tick = record { button = moved s.tick.button x y; checked = s.tick.checked; }; list = lists.moved s.list x y;
-  uses = s.uses;
-}
+abbrev pub menu_open : On → Bool
+menu_open s = menus.is_open s.menu
 
-abbrev pub mouse_up : On → ℤ → ℤ → On
-mouse_up s x y = record {
-  switch = s.switch; button = up s.button x y; tick = check_up s.tick x y; list = lists.up s.list x y;
-  uses = counted s.uses (releases s.button x y);
-}
+abbrev pub with_menu : On → menus.State → On
+with_menu s menu = record (s) { menu = menu }
 
-abbrev pub wheeled : On → ℤ → ℤ → ℤ → (lines : ℕ) → On
-wheeled s x y steps lines = record {
-  switch = s.switch; button = s.button; tick = s.tick; list = lists.wheeled s.list x y steps lines; uses = s.uses;
-}
+-- The menu opened at a point of the window.
+abbrev pub showing : On → ℤ → ℤ → (keyed : Bool) → On
+showing s x y keyed = with_menu s (menus.opened (whole s.width s.height) x y s.wide s.row 4 able keyed)
 
-abbrev pub listed_key : On → ScrollKey → On
-listed_key s key = record {
-  switch = s.switch; button = s.button; tick = s.tick; list = lists.keyed s.list key; uses = s.uses;
-}
+abbrev pub dropped_at : On → Bool → Option Rect → On
+dropped_at s keyed none = s
+dropped_at s keyed (some at) = showing s (point at.x) (point (sum at.y at.height)) keyed
 
-abbrev pub key_pressed : On → On
-key_pressed s = record {
-  switch = switching.pressed s.switch; button = s.button; tick = check_pressed s.tick; list = s.list;
-  uses = counted s.uses (presses s.button);
-}
+-- The menu opened below the button that opens it.
+abbrev pub dropped : On → Bool → On
+dropped s keyed = dropped_at s keyed s.opener.area
+
+abbrev pub kept : On → Option ℕ → On
+kept s none = s
+kept s (some item) = record (s) { chosen = some item }
 
 abbrev pub let_go : switching.State → switching.State
 let_go s = record { area = s.area; on = s.on; focus = none; }
@@ -228,53 +247,116 @@ blurred s = record { area = s.area; enabled = s.enabled; over = s.over; held = s
 abbrev pub tick_blurred : Check → Check
 tick_blurred t = record { button = blurred t.button; checked = t.checked; }
 
-abbrev pub with : On → switching.State → parts.State → Check → lists.State → On
-with s switch button tick list = record { switch = switch; button = button; tick = tick; list = list; uses = s.uses; }
-
--- The part under the mouse takes the focus, and the others give it up. Beside all parts nothing changes.
-abbrev pub down_beside : On → ℤ → ℤ → (on_button on_tick on_list : Bool) → On
-down_beside s x y true _ _ = with s (let_go s.switch) (down s.button x y) (tick_blurred s.tick) (unfocused s.list)
-down_beside s x y false true _ = with s (let_go s.switch) (blurred s.button)
-  record { button = down s.tick.button x y; checked = s.tick.checked; } (unfocused s.list)
-down_beside s x y false false true = with s (let_go s.switch) (blurred s.button) (tick_blurred s.tick) (lists.down s.list x y)
-down_beside s x y false false false = s
-
-abbrev pub down_at : On → ℤ → ℤ → Option ℕ → On
-down_at s x y none =
-  down_beside s x y (reached s.button x y) (reached s.tick.button x y) (lists.reached s.list x y)
-down_at s x y (some _) =
-  with s (switching.clicked s.switch x y) (blurred s.button) (tick_blurred s.tick) (unfocused s.list)
-
-abbrev pub mouse_down : On → ℤ → ℤ → On
-mouse_down s x y = down_at s x y (switching.half s.switch.area x y)
-
--- Tab goes from the halves of the switch to the button, to the checkbox, to the list, and round again.
 abbrev pub tick_stepped : Check → Check
 tick_stepped t = record { button = stepped t.button; checked = t.checked; }
 
-abbrev pub past_switch : On → switching.State → (back : Bool) → Option ℕ → On
-past_switch s switch _ (some _) = with s switch s.button s.tick s.list
-past_switch s switch true none = with s switch s.button s.tick (lists.stepped s.list)
-past_switch s switch false none = with s switch (stepped s.button) s.tick s.list
+abbrev pub parts_moved : On → ℤ → ℤ → On
+parts_moved s x y = record (s) {
+  button = moved s.button x y; tick = record { button = moved s.tick.button x y; checked = s.tick.checked; };
+  list = lists.moved s.list x y; opener = moved s.opener x y
+}
 
--- The focus is on no half of the switch: on the button, on the checkbox, on the list, or nowhere.
-abbrev pub from_none : On → (back button tick list : Bool) → On
-from_none s true true _ _ = with s (switching.stepped s.switch true) (stepped s.button) s.tick s.list
-from_none s false true _ _ = with s s.switch (stepped s.button) (tick_stepped s.tick) s.list
-from_none s true false true _ = with s s.switch (stepped s.button) (tick_stepped s.tick) s.list
-from_none s false false true _ = with s s.switch s.button (tick_stepped s.tick) (lists.stepped s.list)
-from_none s true false false true = with s s.switch s.button (tick_stepped s.tick) (lists.stepped s.list)
-from_none s false false false true = with s (switching.stepped s.switch false) s.button s.tick (lists.stepped s.list)
-from_none s true false false false = with s s.switch s.button s.tick (lists.stepped s.list)
-from_none s false false false false = with s (switching.stepped s.switch false) s.button s.tick s.list
+-- While the menu is open, only it hears.
+abbrev pub mouse_moved : On → ℤ → ℤ → On
+mouse_moved s x y = cond (menu_open s) (with_menu s (menus.moved s.menu x y)) (parts_moved s x y)
+
+abbrev pub parts_released : On → ℤ → ℤ → On
+parts_released s x y = record (s) {
+  button = up s.button x y; tick = check_up s.tick x y; list = lists.up s.list x y; opener = up s.opener x y;
+  uses = counted s.uses (releases s.button x y)
+}
+
+abbrev pub parts_up : On → ℤ → ℤ → On
+parts_up s x y = cond (releases s.opener x y) (dropped (parts_released s x y) false) (parts_released s x y)
+
+abbrev pub mouse_up : On → ℤ → ℤ → On
+mouse_up s x y = cond (menu_open s) (kept (with_menu s (menus.up s.menu x y)) (menus.item_at s.menu x y)) (parts_up s x y)
+
+abbrev pub parts_pressed : On → On
+parts_pressed s = record (s) {
+  switch = switching.pressed s.switch; tick = check_pressed s.tick; uses = counted s.uses (presses s.button)
+}
+
+abbrev pub keys_pressed : On → On
+keys_pressed s = cond (presses s.opener) (dropped (parts_pressed s) true) (parts_pressed s)
+
+abbrev pub key_pressed : On → On
+key_pressed s = cond (menu_open s) (kept (with_menu s (menus.pressed s.menu)) (menus.choice s.menu)) (keys_pressed s)
+
+abbrev pub wheeled : On → ℤ → ℤ → ℤ → (lines : ℕ) → On
+wheeled s x y steps lines = cond (menu_open s) s (record (s) { list = lists.wheeled s.list x y steps lines })
+
+abbrev pub listed_key : On → ScrollKey → On
+listed_key s key = cond (menu_open s) (with_menu s (menus.keyed s.menu key))
+  (record (s) { list = lists.keyed s.list key })
+
+abbrev pub escaped : On → On
+escaped s = cond (menu_open s) (with_menu s (menus.closed s.menu)) s
+
+-- The part under the mouse takes the focus, and the others give it up. Beside all parts nothing changes.
+abbrev pub down_beside : On → ℤ → ℤ → (on_button on_tick on_list on_opener : Bool) → On
+down_beside s x y true _ _ _ = record (s) {
+  switch = let_go s.switch; button = down s.button x y; tick = tick_blurred s.tick; list = unfocused s.list;
+  opener = blurred s.opener
+}
+down_beside s x y false true _ _ = record (s) {
+  switch = let_go s.switch; button = blurred s.button;
+  tick = record { button = down s.tick.button x y; checked = s.tick.checked; }; list = unfocused s.list;
+  opener = blurred s.opener
+}
+down_beside s x y false false true _ = record (s) {
+  switch = let_go s.switch; button = blurred s.button; tick = tick_blurred s.tick; list = lists.down s.list x y;
+  opener = blurred s.opener
+}
+down_beside s x y false false false true = record (s) {
+  switch = let_go s.switch; button = blurred s.button; tick = tick_blurred s.tick; list = unfocused s.list;
+  opener = down s.opener x y
+}
+down_beside s x y false false false false = s
+
+abbrev pub down_at : On → ℤ → ℤ → Option ℕ → On
+down_at s x y none = down_beside s x y (reached s.button x y) (reached s.tick.button x y) (lists.reached s.list x y)
+  (reached s.opener x y)
+down_at s x y (some _) = record (s) {
+  switch = switching.clicked s.switch x y; button = blurred s.button; tick = tick_blurred s.tick;
+  list = unfocused s.list; opener = blurred s.opener
+}
+
+abbrev pub mouse_down : On → ℤ → ℤ → On
+mouse_down s x y = cond (menu_open s) (with_menu s (menus.down s.menu x y))
+  (down_at s x y (switching.half s.switch.area x y))
+
+-- Tab goes from the halves of the switch to the button, to the checkbox, to the list, to the button of the menu, and
+-- round again.
+abbrev pub past_switch : On → switching.State → (back : Bool) → Option ℕ → On
+past_switch s switch _ (some _) = record (s) { switch = switch }
+past_switch s switch true none = record (s) { switch = switch; opener = stepped s.opener }
+past_switch s switch false none = record (s) { switch = switch; button = stepped s.button }
+
+abbrev pub to_switch : On → Bool → On
+to_switch s back = record (s) { switch = switching.stepped s.switch back }
+
+-- The focus is on no half of the switch: on the button, on the checkbox, on the list, on the opener, or nowhere.
+abbrev pub from_none : On → (back button tick list opener : Bool) → On
+from_none s true true _ _ _ = record (to_switch s true) { button = stepped s.button }
+from_none s false true _ _ _ = record (s) { button = stepped s.button; tick = tick_stepped s.tick }
+from_none s true false true _ _ = record (s) { button = stepped s.button; tick = tick_stepped s.tick }
+from_none s false false true _ _ = record (s) { tick = tick_stepped s.tick; list = lists.stepped s.list }
+from_none s true false false true _ = record (s) { tick = tick_stepped s.tick; list = lists.stepped s.list }
+from_none s false false false true _ = record (s) { list = lists.stepped s.list; opener = stepped s.opener }
+from_none s true false false false true = record (s) { list = lists.stepped s.list; opener = stepped s.opener }
+from_none s false false false false true = record (to_switch s false) { opener = stepped s.opener }
+from_none s true false false false false = record (s) { opener = stepped s.opener }
+from_none s false false false false false = to_switch s false
 
 abbrev pub tabbed_from : On → (back : Bool) → Option ℕ → On
 tabbed_from s back (some _) =
   past_switch s (switching.stepped s.switch back) back (switching.stepped s.switch back).focus
-tabbed_from s back none = from_none s back s.button.focused s.tick.button.focused s.list.focused
+tabbed_from s back none =
+  from_none s back s.button.focused s.tick.button.focused s.list.focused s.opener.focused
 
 abbrev pub tabbed : On → Bool → On
-tabbed s back = tabbed_from s back s.switch.focus
+tabbed s back = cond (menu_open s) s (tabbed_from s back s.switch.focus)
 
 abbrev pub answer : (redraw : Bool) → (width height : ℕ) → Answer
 answer redraw width height = record {
@@ -283,7 +365,7 @@ answer redraw width height = record {
 
 -- Room for one picture of the gallery.
 abbrev pub Fits-picture : Picture → Type 0
-Fits-picture picture = (192 ≤ picture.commands.capacity) × (1536 ≤ picture.texts.capacity)
+Fits-picture picture = (224 ≤ picture.commands.capacity) × (1792 ≤ picture.texts.capacity)
 
 -- What an input of the mouse or the keys does: only the parts that can be used change, and "draw again" is said exactly
 -- when their state changed, as the engine asks, then for the whole window. Nothing is animated.
@@ -300,11 +382,12 @@ abbrev pub Resizes : (width height dpi : ℕ) → Gallery → Gallery → Answer
 Resizes width height dpi old new said =
   ((old.width ≡ width) × (old.height ≡ height) × (old.dpi ≡ dpi) × (new ≡ old) × (said ≡ answer false width height))
   ⊎ (((old.width ≡ width) → (old.height ≡ height) → (old.dpi ≡ dpi) → ⊥) × (new.width ≡ width) × (new.height ≡ height)
-     × (new.dpi ≡ dpi) × (on new.live ≡ moved_to (on old.live) new.places)
+     × (new.dpi ≡ dpi) × (on new.live ≡ moved_to (on old.live) new.places (whole width height))
      × (switch_states new.switches ≡ switch_samples new.places.switches)
      × (button_states new.buttons ≡ button_samples new.places.buttons)
      × (box_states new.boxes ≡ box_samples new.places.boxes)
-     × (list_states new.lists ≡ list_samples new.places.lists new.places.row) × (said ≡ answer true width height))
+     × (list_states new.lists ≡ list_samples new.places.lists new.places.row)
+     × (choosing new.open_menu ≡ open_sample new.places.menus.sample new.places.row) × (said ≡ answer true width height))
 
 -- What each input does to the gallery.
 abbrev pub Shows : Input News → Gallery → Gallery → Answer → Type 0
@@ -323,6 +406,8 @@ Shows (Key End) old new said = Heard (listed_key (on old.live) ScrollKey.End) ol
 Shows (Key PageUp) old new said = Heard (listed_key (on old.live) ScrollKey.PageUp) old new said
 Shows (Key PageDown) old new said = Heard (listed_key (on old.live) ScrollKey.PageDown) old new said
 Shows (Wheel x y steps lines) old new said = Heard (wheeled (on old.live) x y steps lines) old new said
+Shows (Key Escape) old new said = Heard (escaped (on old.live)) old new said
+Shows (Asked x y) old new said = Heard (showing (on old.live) x y false) old new said
 -- Every other input, also one that the engine learns later, leaves the gallery as it is.
 Shows _ old new said = (new ≡ old) × (said ≡ answer false old.width old.height)
 
@@ -351,10 +436,14 @@ ListsInside area p = Within area p.section × Within area p.try_caption × Withi
   × Within area p.live × Within area p.picked × Within area p.over × Within area p.focus × Within area p.held
   × Within area p.few
 
+abbrev pub MenuInside : Rect → MenuPlaces → Type 0
+MenuInside area p = Within area p.section × Within area p.try_caption × Within area p.opener × Within area p.chosen
+  × Within area p.sample_caption × Within area p.sample
+
 abbrev pub AllInside : Rect → Places → Type 0
 AllInside area places = Within area places.title × SwitchesInside area places.switches
   × ButtonsInside area places.buttons × BoxesInside area places.boxes × ListsInside area places.lists
-  × Within area places.hint
+  × MenuInside area places.menus × Within area places.hint
 
 -- Where each command of a picture draws, in their order.
 abbrev pub area_of : Command → Rect
@@ -424,10 +513,25 @@ abbrev pub drawn_lists : Gallery → List Rect
 drawn_lists g = list_areas (listing g.live.list) ++ (list_areas (listing g.lists.picked) ++ (list_areas (listing g.lists.over)
   ++ (list_areas (listing g.lists.focus) ++ (list_areas (listing g.lists.held) ++ list_areas (listing g.lists.few)))))
 
--- A picture is the background, then each part's headings and samples, and the line about the keys, each at its place.
+abbrev pub menu_headings : MenuPlaces → List Rect
+menu_headings at = [ at.section, at.try_caption, at.chosen, at.sample_caption ]
+
+abbrev pub item_at_area : Option (Rect × Style) → List Rect
+item_at_area none = []
+item_at_area (some (area, style)) = [ area ]
+
+abbrev pub item_areas : menus.State → (i : ℕ) → List Rect
+item_areas s i = item_at_area (menus.label s i)
+
+abbrev pub menu_areas : menus.State → List Rect
+menu_areas s = areas (menus.frame s) ++ (item_areas s 0 ++ (item_areas s 1 ++ (item_areas s 2 ++ item_areas s 3)))
+
+-- A picture is the background, then each part's headings and samples, the menu's column, the line about the keys, and
+-- the open menu over all of it, each at its place.
 abbrev pub Pictured : Gallery → Picture → Type 0
 Pictured g picture = areas picture.commands.items
   ≡ [ whole g.width g.height ] ++ (switch_headings g.places.title g.places.switches ++ (switches g
     ++ (button_headings g.places.buttons ++ (buttons g ++ ([ g.places.buttons.uses ]
     ++ (box_headings g.places.boxes ++ (boxes g ++ (list_headings g.places.lists ++ (drawn_lists g
-    ++ [ g.places.hint ])))))))))
+    ++ (menu_headings g.places.menus ++ (button_areas g.live.opener ++ (menu_areas (choosing g.open_menu)
+    ++ ([ g.places.hint ] ++ menu_areas (choosing g.live.menu))))))))))))))
