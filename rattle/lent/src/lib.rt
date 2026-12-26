@@ -70,6 +70,29 @@ pub fn keep_scan_setting(key: &str, number: u32) -> u32 {
     }
 }
 
+/// The local date and time of a moment in seconds since 1970: month, day, hour and minute. `None` if Windows names none.
+pub fn local_time(seconds: u64) -> Option<[u32; 4]> {
+    let kernel = Library::load("kernel32.dll").unwrap();
+    // A FILETIME counts hundreds of nanoseconds since 1601.
+    let moment: u64 = seconds.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;
+    // SYSTEMTIME: the year, the month, the day of the week, the day, the hour, the minute, the second, the milliseconds.
+    let (mut universal, mut local) = ([0u16; 8], [0u16; 8]);
+    let read = unsafe {
+        kernel.get("FileTimeToSystemTime").call(&[&moment as *const u64 as usize, universal.as_mut_ptr() as usize]) as u32
+    };
+    if read == 0 {
+        return None;
+    }
+    // NULL takes the time zone of the computer, with its summer time on that day.
+    let shifted = unsafe {
+        kernel.get("SystemTimeToTzSpecificLocalTime").call(&[0, universal.as_ptr() as usize, local.as_mut_ptr() as usize]) as u32
+    };
+    if shifted == 0 {
+        return None;
+    }
+    Some([local[1] as u32, local[3] as u32, local[4] as u32, local[5] as u32])
+}
+
 /// Windows' function for the whole path of a folder. It does not write to the disk. The functions that list a folder, with their
 /// contracts, are in `listing`.
 #[derive(Clone, Copy)]
