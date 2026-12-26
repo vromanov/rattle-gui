@@ -165,7 +165,8 @@ pub fn run_as<N: Drop, P: Program<N>>(
     let mut waiting = 0;
     screen.start_timer(NEWS_EACH);
     let mut is_first = true;
-    while screen.wait() {
+    let mut sizing = None;
+    while screen.wait(&mut sizing) {
         while let Some(event) = screen.event() {
             match class_of(event.message, event.wparam) {
                 Class::Paint => {
