@@ -57,15 +57,13 @@ The engine uses [rattle-base](https://github.com/vromanov/rattle-base). Clone bo
 git clone https://github.com/vromanov/rattle-base
 git clone https://github.com/vromanov/rattle-gui
 cd rattle-gui
-mkdir out
 coil exe crates/gallery_exe out/gallery.exe
 .\out\gallery.exe dark
 ```
 
 `coil exe` prints some notes and ends with `out/gallery.exe: built in` and the seconds. On the computer where this
 was written it took less than 5 seconds. The last command opens the gallery. `light` in place of `dark` gives the
-light theme, and with no word it takes the theme of Windows. `coil exe` writes only into a folder that exists,
-so `mkdir out` comes first.
+light theme, and with no word it takes the theme of Windows.
 
 In the gallery, the first part of each row works: click it, or move the focus with Tab and press Enter. The other
 parts stand still, each in one state.
@@ -240,7 +238,6 @@ Not proved:
 ## Build from source and test
 
 ```
-mkdir out                                      # once
 coil exe crates/gallery_exe out/gallery.exe    # the gallery
 coil all crates                                # the proof and the planted bugs of each library
 ```
