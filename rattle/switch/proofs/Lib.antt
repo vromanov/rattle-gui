@@ -3,59 +3,22 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from Rattle.draw.types use Command
 from Rattle.layout.types use Rect
 from Rattle.scene.specs use Active
 from Rattle.scene.types use Node
-from Rattle.switch.crate.needs use fill_half-returns-clause-commands-goal,
-  impl-Switch-draw_half-returns-clause-commands-goal,
-  impl-Switch-draw-returns-else-area-clause-commands-goal, impl-Switch-draw-returns-else-area-clause-texts-goal,
-  impl-Switch-draw-returns-clause-commands-goal, impl-Switch-draw-returns-clause-texts-goal,
-  impl-Switch-step-returns-goal
-from Rattle.switch.specs use colour, commands, fills, half_commands, halves, next, state, stepped, texts
-from native.List use length-append
+from Rattle.switch.crate.needs use impl-Switch-draw-returns-else-area-clause-commands-goal,
+  impl-Switch-draw-returns-else-area-clause-texts-goal, impl-Switch-step-returns-goal
+from Rattle.switch.specs use commands, halves, next, state, stepped, texts
 from std.Bool use Bool, false, true
 from native.List use get_elem?
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, subst, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto, append_assoc)
 
-two : (new middle old : List Command) (first second : Command) → middle ≡ old ++ [ first ] → new ≡ middle ++ [ second ]
-  → new ≡ old ++ [ first, second ]
-two new middle old first second one next = next ∙ ap (λ list. list ++ [ second ]) one ∙ append_assoc old [ first ] [ second ]
-
-pub fill_half-returns-clause-commands {𝓁} : fill_half-returns-clause-commands-goal {𝓁}
-fill_half-returns-clause-commands known =
-  let area = known.args.area in
-  let old = known.args.out.old.commands.items in
-  let is_colour : known.if-is_on.colour ≡ colour known.args.is_on = elim known.if-is_on.branch [
-    | inl way ↦ way.colour-is ∙ sym (ap colour way.if-is_on.is)
-    | inr way ↦ way.colour-is ∙ sym (ap colour way.if-is_on.is)
-  ] in
-  elim known.if-is_focused.branch [
-    | inl way ↦
-      let both = two _ _ old _ _ way.fill.ensures.value.0 way.fill-then-is_focused.ensures.value.0 in
-      grind only (both, is_colour, way.shrunk.ensures.value, way.if-is_focused.is, fills)
-    | inr way ↦
-      let one = way.fill-else-is_focused.ensures.value.0 in
-      grind only (one, is_colour, way.if-is_focused.is, fills)
-  ]
-
-then_one : (new said filled old fills : List Command) (last : Command) → filled ≡ old ++ fills → said ≡ filled
-  → new ≡ said ++ [ last ] → new ≡ old ++ (fills ++ [ last ])
-then_one new said filled old fills last first second third =
-  third ∙ ap (λ list. list ++ [ last ]) (second ∙ first) ∙ append_assoc old fills [ last ]
-
-pub impl-Switch-draw_half-returns-clause-commands {𝓁} : impl-Switch-draw_half-returns-clause-commands-goal {𝓁}
-impl-Switch-draw_half-returns-clause-commands known =
-  let all = then_one _ _ _ known.args.out.old.commands.items _ _ known.fill_half.ensures.commands known.say-steps.ensures.value.0
-    known.write.ensures.value.0 in
-  grind only (all, known.is_on.is, known.is_at.ensures.value, known.focus.ensures.value, known.indented.ensures.value,
-    known.letters.ensures.value, known.len-start.ensures.value, known.fill_half.ensures.texts, known.say-steps.ensures.value.1,
-    known.write.ensures.value.1, half_commands)
 
 pub impl-Switch-draw-returns-else-area-clause-commands {𝓁} : impl-Switch-draw-returns-else-area-clause-commands-goal {𝓁}
 impl-Switch-draw-returns-else-area-clause-commands known =
@@ -64,20 +27,6 @@ impl-Switch-draw-returns-else-area-clause-commands known =
 pub impl-Switch-draw-returns-else-area-clause-texts {𝓁} : impl-Switch-draw-returns-else-area-clause-texts-goal {𝓁}
 impl-Switch-draw-returns-else-area-clause-texts known =
   grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.texts.items, texts)
-
-pub impl-Switch-draw-returns-clause-texts {𝓁} : impl-Switch-draw-returns-clause-texts-goal {𝓁}
-impl-Switch-draw-returns-clause-texts known =
-  let one = known.draw_half-steps.ensures.texts in
-  let two_ = known.draw_half-second.ensures.texts in
-  let all = two_ ∙ ap (λ list. list ++ known.args.second.now) one
-    ∙ append_assoc known.args.out.old.texts.items known.args.first.now known.args.second.now in
-  grind only (all, known.in-Some.is, texts)
-
-pub impl-Switch-draw-returns-clause-commands {𝓁} : impl-Switch-draw-returns-clause-commands-goal {𝓁}
-impl-Switch-draw-returns-clause-commands known =
-  grind only (known.draw_half-steps.ensures.commands, known.draw_half-second.ensures.commands, append_assoc, known.in-Some.is,
-    known.draw_half-steps.ensures.texts, known.draw_half-second.ensures.texts,
-    known.left_half.ensures.value, known.right_half.ensures.value, length-append, commands)
 
 -- Both halves of a switch that is shown can have the focus: they are outermost, visible and enabled.
 reachable : (at : Rect) (i : ℕ) → i < 2 → Active (halves (some at)) i
