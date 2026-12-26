@@ -44,6 +44,7 @@ You need:
 
 - Windows 11, 64-bit,
 - Git,
+- less than 50 MB of disk. A window test saves about 100 MB of pictures more,
 - `coil` with its toolchain, from [rattle-coil](https://github.com/vromanov/rattle-coil).
 
 There is no release yet. A release will have the gallery as a program.
