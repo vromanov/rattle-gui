@@ -7,7 +7,8 @@ Windows events -> focus and clicks -> tree of elements -> layout -> list of draw
                   \_____________________ proved ______________________________________/   \_ measured _/
 ```
 
-The proved part is made of pure functions. `update(state, input)` changes the state, and `view(state)` gives the drawing commands. They read no clock and no file, and change nothing that they weren't given. The state is passed on and not copied, so this costs no time and no memory. `crates/patterns` has a small example.
+The proved part is made of pure functions. `update(state, input)` changes the state, and `view(state)` gives the drawing commands. They read no clock and no file, and change nothing that they weren't given. The state is passed on and not copied, so this costs no time and no memory. The library `patterns` of
+[rattle-base](https://github.com/vromanov/rattle-base) has a small example.
 
 Every program runs in one loop. It gives the trait `Program` of `crates/engine`: `update`, `make_room` and `view`. A program handles the
 inputs that it knows and leaves all else to one last arm, so a new input of the engine touches no program. What each input means stands at
@@ -16,19 +17,9 @@ library carries the animation and the theme. `crates/shell` is the window: it tu
 driver says. `crates/draw` holds the commands. The disk map's program is `map`, in the repository `diskmap`. The engine imports
 nothing of the disk map.
 
-| Step | Part | State |
-|---|---|---|
-| 1 | Layout: cuts a window into rectangles | proved, 28 of 28 deliberate bugs are refused |
-| 2 | Tree of elements with handles that go stale safely | `crates/tree` keeps the elements, `crates/scene` the window as a list with depths |
-| 3 | Events, focus, modal windows, password field | `crates/window` puts them together: `update(event)` and `draw`. `crates/layers` and `crates/field` stand alone so far |
-| 4 | Window and renderer, the disk map on top of the engine | the disk map runs on the proved libraries, with GDI. Its pictures equal those of the old one |
-| 5 | Joined app: text fields, modal windows and event routing | proved in `crates/app`, 18 of 18 deliberate bugs are refused |
-
-What comes after that, with what each step has to give, is in [todo.md](todo.md).
-
 ## Ready parts and the gallery
 
-A ready part is a proved library in the way of `crates/switch`. The program puts it to a place that `flow` gives, passes it the events that
+A ready part is a library with promises, such as `crates/switch`. The program puts it to a place that `flow` gives, passes it the events that
 are its own, and lets it draw with its labels. A part says "draw again" exactly when it looks different. `draw` reads nothing but its place
 and its look, so a part that says no has the same picture, although it can have changed inside: a button that is held and dragged off
 looks at rest. The program decides which part hears a key, and it moves the focus from part to part.
@@ -46,7 +37,8 @@ many there are and which are seen, and the program writes each seen label at the
 hundred cost. How far a step of the wheel goes is Windows' setting, which the wheel's input brings along. A click on the bar beside the
 thumb moves a page, and the thumb is at least a row high.
 
-`crates/gallery` is the second program on the engine, `out/gallery.exe` (`coil exe crates/gallery_exe out/gallery.exe`, with `dark` or `light` for the colours).
+`crates/gallery` is the second program on the engine, `out/gallery.exe` (`coil exe crates/gallery_exe out/gallery.exe`, with `dark` or
+`light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
 
 ## A window that a person resizes
@@ -55,8 +47,8 @@ Windows resizes a window in a loop of its own, inside of the window procedure. T
 queues what it is told, so inside of that loop the program draws nothing and hears no timer until the button comes up.
 
 So `lent` takes the press on the border, and the "Size" of the window's menu when it comes as a message of its own, before
-Windows does. It moves the edges itself, and has the window painted after each step. Measured on 2026-12-26 on the hidden
-desktop, with two other programs proving on the same computer: a step is drawn in 14 to 17 ms in the mean, 25 ms at the worst,
+Windows does. It moves the edges itself, and has the window painted after each step. Measured on a hidden desktop of a Windows 11
+desktop computer that was busy with other builds: a step is drawn in 14 to 17 ms in the mean, 25 ms at the worst,
 from 1200 x 700 to 2220 x 1160, for the gallery and for the disk map of a small folder.
 
 - The title bar still moves the window in Windows' loop, which keeps the snapping to the sides. Meanwhile the news wait.
@@ -73,7 +65,7 @@ from 1200 x 700 to 2220 x 1160, for the gallery and for the disk map of a small 
 | Gallery | a picture is the background, each title and caption, each part, the count of uses and the line about the keys, each at its place and in this order. A frame takes no new memory | proved for `view` in `crates/gallery`, for the area of each command. Which words stand in an area isn't promised |
 | Switch between two | if it says that it needn't be drawn again, it is as before. A drawing adds at most six commands and no more text than its two labels | proved in `crates/switch` |
 | Button and checkbox | the exact state after each event. Used only by a release over one that was held, or by Enter or Space with the focus. "Draw again" exactly when the look changes. A button at most 3 commands, a checkbox 4, and no more text than the label | proved in `crates/button` |
-| List | the exact state after each event. "Draw again" exactly when the look changes. Never more rows seen than fit or than the program has room for. The rows stay inside the list, the thumb inside its bar. A frame takes no new memory | proved in `crates/listbox`. That its time doesn't grow with the rows is measured by `check extremes` |
+| List | the exact state after each event. "Draw again" exactly when the look changes. Never more rows seen than fit or than the program has room for. The rows stay inside the list, the thumb inside its bar. A frame takes no new memory | proved in `crates/listbox`. That its time doesn't grow with the rows is measured by `gui_extremes` |
 | Layout | rectangles stay in the window, none overlap, and they leave no gap | proved |
 | Layout | they keep the items' order, and each cut gives space by weight | proved |
 | Layout | the item under the mouse is the right one | proved |
@@ -96,11 +88,11 @@ from 1200 x 700 to 2220 x 1160, for the gallery and for the disk map of a small 
 | Window | a click presses the active element on top at the point, Tab moves on, Enter presses what has the focus | proved in `crates/window` |
 | Window | an event says "draw again" exactly when something changed | proved in `crates/window` |
 | Window as a part of a larger one | Tab and Shift+Tab go on by one active element, and past the last or before the first none keeps the focus. The focus can be given to one element, or taken away | proved in `crates/window` |
-| Window | a drawing fits the buffer, keeps the order of the elements, and leaves the rest of the buffer | proved in `crates/window`. Until 2026-12-25 `draw` of a window could return any count |
+| Window | a drawing fits the buffer, keeps the order of the elements, and leaves the rest of the buffer | proved in `crates/window`. |
 | Animation | its place is the share of its time that has passed, so a slow frame makes it coarser and never longer. A user event finishes it, and reduced motion finishes it at once | proved for `update` and `value` in `crates/animation`, and for every program in `crates/engine` |
 | Switch between two | a click on a half and Enter on the half with the focus turn it, a click elsewhere changes nothing, Tab and Shift+Tab go from half to half and then leave it, and it draws exactly its two halves with their labels | proved in `crates/switch` |
 | Picture | it has each element that one can see once, in order, and no other | proved in `crates/scene` |
-| Window as a list | `add` takes every node that an element can hold | proved in `crates/scene`. Until 2026-12-25 a list that refused every node below the first met the contract |
+| Window as a list | `add` takes every node that an element can hold | proved in `crates/scene`. |
 | Modal window | no click and no key reaches what is under it, and a click gets lost only because of it | proved in `crates/layers` |
 | Joined app | a click in a field puts the caret at the border nearest to it, by the letter ends that the edge measured. Ends that are not one for each character leave the caret. Keys go to the field with the focus | proved in `crates/app` |
 | Joined app | a modal window gets the key instead of the window beneath it, and closing it restores the focus | proved in `crates/app` |
@@ -141,7 +133,6 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 | Windows on top of each other | a click takes at most one step for each window, a key at most one for each window above the focused one | proved in `crates/layers` |
 | Text field | a click takes at most one step for each letter before the caret and one more. Putting a letter in and taking it out are calls of `std`, which no bound counts | proved in `crates/field` |
 | Layout of `n` items | each cut has `2 ^ looks <= 2 * n`. The whole layout takes at most `n + (n - 1) * (2 + log2 (2 * n))` steps: a sum for each item, then for each cut its round, its looks and one item. The item under the mouse takes at most `min(n - 1, log2 (depth bound))` cuts of `1 + log2 (2 * n)` steps. A search of the rectangles stops at the hit | proved in `crates/layout`. Counted: 100,000 equal sizes take 440,556 steps of 1,999,981, and 1,000 take 4,483 of 12,988. The bound is true but 3 to 5 times too large, and that of the item under the mouse up to 6 times |
-| Small layouts | fixed waiting arrays avoid clearing the longest list | measured with `out/bench.exe`: new/old frame ratio 101% |
 | General layout | exactly `5 * nodes - 3` steps: one for each parent, three for each child and one for each node | proved in `crates/flow`, measured with `crates/gui_extremes`: about 7 ms for a million nodes |
 | Text | encoding takes one step for each scalar, the letter ends at most one. The caret takes at most one for each letter before it and one more. Fitting takes at most one for each kept letter. Wrapping takes at most five steps for two letters, lines and looks together. Copies are calls of `std`, which no bound counts | proved in `crates/text`, measured with `crates/gui_extremes`: at a million letters, about 1 to 3 ms for encoding, 1 ms for the letter ends, 0.3 ms for fitting or for a click, 5 to 6 ms for wrapping and 1.5 ms for IME insertion, on a loaded machine |
 | Zoom | a frame copies two bitmaps and mixes one in, so its time doesn't grow with the tiles | measured on a map of 2,000 tiles at 1264 x 761: keeping the picture before 8 to 9 ms once, the first frame 11 to 12 ms, each later one 3 to 4 ms. `crates/shell` has no proof |
@@ -162,7 +153,7 @@ A proof bounds the number of steps, and a measurement gives the time. Each part 
 
 A zoom keeps two bitmaps as large as the window, at 4 bytes a pixel: 7.7 MB at 1264 x 761 and 66 MB at 3840 x 2160. That is counted, not measured. The driver orders them back when the zoom ends, and a `Canvas` that isn't given back doesn't compile.
 
-`check extremes crates/gui_extremes` measures it too. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the
+The program `crates/gui_extremes` measures it too, as a Linux program. At a million scalars, the text cases take 4.2 MB for encoding, 3.9 MB for the
 letter ends, 3.9 MB for fitting, 23.8 MB for wrapping. IME insertion into a text of 16 million takes 125 MB. A new layout takes 31 MB:
 32 bytes for each item, as its contract says.
 
@@ -175,11 +166,11 @@ The engine gives a list of drawing commands, and a renderer draws it. So the pro
 | GDI | the processor | first: the disk map has it already, and pictures can be compared pixel by pixel |
 | Direct3D 11 | the graphics card | second: for animation, large windows and effects |
 
-Calls to a renderer are calls to foreign code. Their contracts are assumptions, and nothing proves the driver. A fresh bench measured GDI at 5.5 ms against the 6.9 ms budget. Direct3D is not required yet. The two-renderer comparison has not been run.
+Calls to a renderer are calls to foreign code. Their contracts are assumptions, and nothing proves the driver. A fresh bench measured GDI at 5.5 ms against the 6.9 ms budget. So Direct3D is not needed yet. The two renderers were never compared.
 
 ## Calls without a contract
 
-`crates/lent` calls 55 functions of Windows with no contract (counted on 2026-12-26):
+`crates/lent` calls these functions of Windows with no contract:
 
 | For | Functions |
 |---|---|
@@ -189,3 +180,17 @@ Calls to a renderer are calls to foreign code. Their contracts are assumptions, 
 | Desktop | `DwmSetWindowAttribute`, `DwmGetColorizationColor` |
 
 The port's `windows` crate, which loads a library and calls what `lent` names, is outside this list.
+
+## Things that surprise
+
+- A program that acts on Space takes both `Key::Space` and `Typed(32)`, as Windows sends both.
+- `focus_into_view` of `list` counts from the start of the list. A list with a selection scrolls with `reveal`.
+- After a click the window gives the mouse back, and Windows says that as "came up outside". A part that holds nothing
+  has to ignore a release.
+- `shell` drops `WM_MOUSELEAVE` while a button holds the mouse, or a dragged thumb would jump to the top.
+- `WM_SETTINGCHANGE` has to be sent to a window, as Windows refuses to post it. A sent `WM_DPICHANGED` has to carry a
+  rectangle: with 0 Windows delivers nothing to another process.
+- Windows exports `ShouldAppsUseDarkMode` only by its number, so the theme is read from the setting `AppsUseLightTheme`.
+- `flow::arrange_into` takes up to 9 nodes well. With 14 the build did not prove that the tree is well formed, so the
+  gallery lays out its page block by block.
+- The letter ends of a text come from Windows through `lent::Ruler`, which no theorem covers.
