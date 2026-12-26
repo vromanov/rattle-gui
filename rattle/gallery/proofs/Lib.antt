@@ -2,12 +2,16 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.draw.types use Command
-from Rattle.gallery.specs use area_of, areas
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌
+from Rattle.button.specs use Check, State, box_fills, box_of, box_side, check_commands, commands, grounds, look, style
+from Rattle.draw.specs use written
+from Rattle.draw.types use Command, Style
+from Rattle.gallery.crate.needs use block_in-returns-clause-below-goal, block_in-returns-clause-captions-goal,
+  block_in-returns-clause-samples-goal, block_in-returns-clause-section-goal
+from Rattle.gallery.specs use EachInside, area_of, areas
+from Rattle.layout.specs use Within, indented, sum
 from Rattle.layout.types use Rect
 use Rattle.switch.specs as switching
-from Rattle.switch.specs use State, state
 from std.Bool use Bool
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -30,7 +34,7 @@ drawn_at : (area : Option Rect) (on : ℕ) (focus : Option ℕ) (start first sec
     ≡ areas (switching.commands record { area = area; on = on; focus = focus; } 0 0 0)
 drawn_at none on focus start first second = refl
 drawn_at (some at) on focus start first second =
-  let state : State = record { area = some at; on = on; focus = focus; } in
+  let state : switching.State = record { area = some at; on = on; focus = focus; } in
   let left = switching.left_half at in
   let right = switching.right_half at in
   let on0 = switching.is_on state 0 in
@@ -45,8 +49,60 @@ drawn_at (some at) on focus start first second =
        ∙ sym (half_areas right on1 f1 0 (0 + 0)))
   ∙ sym (areas_append (switching.half_commands left on0 f0 0 (0 + 0)) _)
 
-pub drawn_areas : (state : State) (start first second : ℕ)
+pub drawn_areas : (state : switching.State) (start first second : ℕ)
   → areas (switching.commands state start first second) ≡ areas (switching.commands state 0 0 0)
 drawn_areas record { area = area; on = on; focus = focus; } start first second = drawn_at area on focus start first second
 
-pub ruleset default_tactic = (auto, append_assoc, areas_append, drawn_areas)
+-- Commands that end with a label draw at the same areas, wherever the label stands in the texts.
+tail_areas : (first : List Command) (last other : Command) → area_of last ≡ area_of other
+  → areas (first ++ [ last ]) ≡ areas (first ++ [ other ])
+tail_areas first last other same =
+  areas_append first [ last ] ∙ ap (λ area. areas first ++ [ area ]) same ∙ sym (areas_append first [ other ])
+
+-- So it is with a label behind any commands.
+written_tail : (first : List Command) (area : Rect) (style : Style) (from to : ℕ)
+  → areas (first ++ [ written area style from to ]) ≡ areas (first ++ [ written area style 0 0 ])
+written_tail first area style from to = tail_areas first (written area style from to) (written area style 0 0) refl
+
+pub button_drawn : (state : State) (from to : ℕ) → areas (commands state from to) ≡ areas (commands state 0 0)
+button_drawn record { area = none; enabled = enabled; over = over; held = held; focused = focused; } from to = refl
+button_drawn record { area = some at; enabled = enabled; over = over; held = held; focused = focused; } from to =
+  let shown = look record { area = some at; enabled = enabled; over = over; held = held; focused = focused; } in
+  written_tail (grounds at shown) (indented at (at.height / 2)) (style shown.face) from to
+
+pub box_drawn : (state : Check) (from to : ℕ)
+  → areas (check_commands state from to) ≡ areas (check_commands state 0 0)
+box_drawn record { button = record { area = none; enabled = enabled; over = over; held = held; focused = focused; };
+                   checked = checked; } from to = refl
+box_drawn record { button = record { area = some at; enabled = enabled; over = over; held = held; focused = focused; };
+                   checked = checked; } from to =
+  let shown = look record { area = some at; enabled = enabled; over = over; held = held; focused = focused; } in
+  written_tail (box_fills (box_of at) shown checked) (indented at (sum (box_side at) (at.height / 4))) (style shown.face)
+    from to
+
+-- A part of a part is a part.
+within : (outer middle inner : Rect) → Within outer middle → Within middle inner → Within outer inner
+within outer middle inner (left, right, top, bottom) (left_, right_, top_, bottom_) =
+  (omega (left, left_), omega (right, right_), omega (top, top_), omega (bottom, bottom_))
+
+each_within : (outer middle : Rect) (rects : List Rect) → Within outer middle → EachInside middle rects
+  → EachInside outer rects
+each_within outer middle rects around each i r found = within outer middle r around (each i r found)
+
+pub block_in-returns-clause-section {𝓁} : block_in-returns-clause-section-goal {𝓁}
+block_in-returns-clause-section known =
+  within known.args.page known.args.at _ known.requires.inside known.block.ensures.section
+
+pub block_in-returns-clause-captions {𝓁} : block_in-returns-clause-captions-goal {𝓁}
+block_in-returns-clause-captions known =
+  each_within known.args.page known.args.at _ known.requires.inside known.block.ensures.captions
+
+pub block_in-returns-clause-samples {𝓁} : block_in-returns-clause-samples-goal {𝓁}
+block_in-returns-clause-samples known =
+  each_within known.args.page known.args.at _ known.requires.inside known.block.ensures.samples
+
+pub block_in-returns-clause-below {𝓁} : block_in-returns-clause-below-goal {𝓁}
+block_in-returns-clause-below known =
+  within known.args.page known.args.at _ known.requires.inside known.block.ensures.below
+
+pub ruleset default_tactic = (auto, append_assoc, areas_append, drawn_areas, button_drawn, box_drawn)

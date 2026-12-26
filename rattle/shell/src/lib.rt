@@ -249,6 +249,7 @@ pub fn run_as<N: Drop, P: Program<N>>(
                             Input::Tick { .. } => since = now,
                             Input::Pressed { .. } => screen.capture_mouse(),
                             Input::Released { .. } => screen.release_mouse(),
+                            Input::Moved { .. } => screen.watch_mouse_leaving(),
                             _ => {}
                         }
                         let (orders, steps) = driver.feed(&mut program, vec![input]);

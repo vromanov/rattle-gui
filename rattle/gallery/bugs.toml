@@ -1,12 +1,16 @@
 # Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
 
 [[bug]]
-name = "tab_stops_at_the_end"
-meaning = "past the last half the focus is gone"
+name = "tab_stops_at_the_switch"
+meaning = "past the last half of the switch no part takes the focus"
 old = """
-            let (again, more) = self.live.step(back);
-            changed = changed || again;
-            steps.add(more);
+            if self.switch.focus().is_none() {
+                if back {
+                    self.tick.step();
+                } else {
+                    self.button.step();
+                }
+            }
 """
 new = """
 """
@@ -20,20 +24,44 @@ new = 'Input::Key(Key::Space) => (answer(false, self.width, self.height), Steps:
 [[bug]]
 name = "click_ignored"
 meaning = "a lazy gallery does nothing with a click"
-old = 'Input::Pressed { x, y } => self.click(x, y),'
+old = 'Input::Pressed { x, y } => self.down(x, y),'
 new = 'Input::Pressed { .. } => (answer(false, self.width, self.height), Steps::none()),'
+
+[[bug]]
+name = "mouse_unheard"
+meaning = "nothing lights up under the mouse"
+old = 'Input::Moved { x, y } => self.moved(x, y),'
+new = 'Input::Moved { .. } => (answer(false, self.width, self.height), Steps::none()),'
 
 [[bug]]
 name = "click_not_drawn"
 meaning = "a turned switch isn't drawn again"
-old = '(answer(turned.redraw, self.width, self.height), steps)'
-new = '(answer(false, self.width, self.height), steps)'
+old = "            turned = answer.redraw;\n"
+new = "            let _ = answer;\n"
+
+[[bug]]
+name = "two_parts_with_focus"
+meaning = "a click on the button leaves the focus on the switch too"
+old = "            self.button.down(x, y);\n            turned = self.switch.blur();\n"
+new = "            self.button.down(x, y);\n"
+
+[[bug]]
+name = "drag_off_not_drawn"
+meaning = "a button that was let go beside it stays held on the engine's side"
+old = "        counted || !(same && same_tick)\n"
+new = "        counted\n"
+
+[[bug]]
+name = "use_not_counted"
+meaning = "the button is used and the count stays"
+old = "let counted = self.count(used.activated);"
+new = "let counted = self.count(false);"
 
 [[bug]]
 name = "press_always_drawn"
 meaning = "Enter draws again with no change"
-old = '(answer(turned.redraw, self.width, self.height), Steps::none())'
-new = '(answer(true, self.width, self.height), Steps::none())'
+old = "        let redraw = self.live.press();\n        (answer(redraw, self.width, self.height), Steps::none())"
+new = "        let redraw = self.live.press();\n        (answer(true, self.width, self.height), Steps::none())"
 
 [[bug]]
 name = "same_size_drawn"
@@ -50,14 +78,26 @@ new = 'if width == self.width && dpi == self.dpi {'
 [[bug]]
 name = "sample_in_wrong_state"
 meaning = "the sample for the right half shows the left one"
-old = 'self.right_on = standing(places.right_on, 1);'
-new = 'self.right_on = standing(places.right_on, 0);'
+old = 'let right_on = standing(at.right_on, 1);'
+new = 'let right_on = standing(at.right_on, 0);'
 
 [[bug]]
 name = "sample_without_focus"
 meaning = "the sample for the focus on the right has it on the left"
-old = 'focused(places.focus_right, true)'
-new = 'focused(places.focus_right, false)'
+old = 'focused(at.focus_right, true)'
+new = 'focused(at.focus_right, false)'
+
+[[bug]]
+name = "disabled_sample_usable"
+meaning = "the sample of a disabled button is an ordinary one"
+old = "    off.set_enabled(false);\n    Buttons"
+new = "    Buttons"
+
+[[bug]]
+name = "ticked_sample_clear"
+meaning = "the sample of a ticked box has no mark"
+old = "ticked.set(true);"
+new = "ticked.set(false);"
 
 [[bug]]
 name = "title_outside"

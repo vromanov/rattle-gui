@@ -326,4 +326,5 @@ input_of message wparam low high shift dpi passed = cond (eqb message 5) (some (
   (cond (eqb message 275 && eqb wparam 2) (some (Tick passed))
   (cond (eqb message 256) (key_input (key_of wparam shift))
   (cond (eqb message 514) (some (Released (signed low) (signed high)))
-  (cond (eqb message 533) (some (Released (pos 0 -ℤ pos 32768) (pos 0 -ℤ pos 32768))) none)))))))
+  (cond (eqb message 675) (some (Moved (pos 0 -ℤ pos 32768) (pos 0 -ℤ pos 32768)))
+  (cond (eqb message 533) (some (Released (pos 0 -ℤ pos 32768) (pos 0 -ℤ pos 32768))) none))))))))

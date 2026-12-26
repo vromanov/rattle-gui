@@ -269,6 +269,9 @@ pub struct Screen {
     get_key_state: Function,
     set_capture: Function,
     release_capture: Function,
+    cursor_position: Function,
+    window_at: Function,
+    track_mouse: Function,
     screen_to_client: Function,
     create_font: Function,
     create_dc: Function,
@@ -343,6 +346,9 @@ impl Screen {
                 get_key_state: user.get("GetKeyState"),
                 set_capture: user.get("SetCapture"),
                 release_capture: user.get("ReleaseCapture"),
+                cursor_position: user.get("GetCursorPos"),
+                window_at: user.get("WindowFromPoint"),
+                track_mouse: user.get("TrackMouseEvent"),
                 screen_to_client: user.get("ScreenToClient"),
                 create_font: gdi.get("CreateFontW"),
                 create_dc: gdi.get("CreateCompatibleDC"),
@@ -472,6 +478,24 @@ impl Screen {
 
     pub fn release_mouse(&self) {
         unsafe { self.release_capture.call(&[]) };
+    }
+
+    /// Asks Windows to say `WM_MOUSELEAVE` once the mouse is no longer over this window. It asks only while the mouse is
+    /// over it: for a move that a program posted, with the mouse elsewhere or on a desktop without one, Windows would say
+    /// at once that the mouse left.
+    pub fn watch_mouse_leaving(&self) {
+        let mut point: [i32; 2] = [0; 2];
+        if unsafe { self.cursor_position.call(&[point.as_mut_ptr() as usize]) } == 0 {
+            return;
+        }
+        // A point goes by value, the first number in the low half.
+        let at = (point[1] as u32 as usize) << 32 | point[0] as u32 as usize;
+        if unsafe { self.window_at.call(&[at]) } as usize != self.window {
+            return;
+        }
+        // TRACKMOUSEEVENT: its size and `TME_LEAVE`, the window, and the time for hovering, which isn't asked for.
+        let request: [usize; 3] = [2 << 32 | 24, self.window, 0];
+        unsafe { self.track_mouse.call(&[request.as_ptr() as usize]) };
     }
 
     /// The point of the inside of the window that is at this point of the screen.

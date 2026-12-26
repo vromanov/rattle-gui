@@ -17,6 +17,8 @@ pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_RBUTTONDOWN: u32 = 0x0204;
 pub const WM_MOUSEWHEEL: u32 = 0x020a;
 pub const WM_CAPTURECHANGED: u32 = 0x0215;
+/// The mouse left the window. Windows says it only to one that asked.
+pub const WM_MOUSELEAVE: u32 = 0x02a3;
 pub const WM_DPICHANGED: u32 = 0x02e0;
 pub const WM_THEMECHANGED: u32 = 0x031a;
 
@@ -175,6 +177,8 @@ pub fn input_of<N: Drop>(message: u32, wparam: usize, lparam: usize, is_shift: b
         }
     } else if message == WM_LBUTTONUP {
         Some(Input::Released { x: signed(low), y: signed(high) })
+    } else if message == WM_MOUSELEAVE {
+        Some(Input::Moved { x: OUTSIDE, y: OUTSIDE })
     } else if message == WM_CAPTURECHANGED {
         Some(Input::Released { x: OUTSIDE, y: OUTSIDE })
     } else {

@@ -88,6 +88,23 @@ impl Button {
         Button { area: None, enabled: true, over: false, held: false, focused: false }
     }
 
+    /// Whether all of its state is the same, also what one doesn't see. The engine asks a program to draw again after
+    /// any change of its state, and a button that was dragged off and let go has changed and looks as before.
+    /// Steps: constant.
+    pub fn same(&self, other: &Button) -> bool
+        ensures equal { result ≡ true → self.now ≡ other.now }
+        ensures different { result ≡ false → self.now ≡ other.now → ⊥ }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let same_area = match (self.area, other.area) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height,
+            _ => false,
+        };
+        same_area && self.enabled == other.enabled && self.over == other.over && self.held == other.held
+            && self.focused == other.focused
+    }
+
     pub fn area(&self) -> Option<Rect>
         ensures { result ≡ (specs.state self.now).area }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
@@ -160,7 +177,7 @@ impl Button {
 
     /// Whether a point is on it, and it can be used.
     /// Steps: constant.
-    fn reached(&self, x: i32, y: i32) -> bool
+    pub fn reached(&self, x: i32, y: i32) -> bool
         ensures { result ≡ specs.reached (specs.state self.now) x y }
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
@@ -209,10 +226,14 @@ impl Button {
             result.redraw ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥
         }
     {
+        // A button that holds nothing has nothing to let go of. After each click the window gives the mouse back, which
+        // says "came up outside": that must not put out the light under the mouse.
+        if !self.held {
+            return Answer { activated: false, redraw: false };
+        }
         let before = self.look();
-        let reached = self.reached(x, y);
-        let activated = self.held && reached;
-        self.over = reached;
+        let activated = self.reached(x, y);
+        self.over = activated;
         self.held = false;
         Answer { activated, redraw: differs(before, self.look()) }
     }
@@ -361,6 +382,16 @@ impl Checkbox {
         Checkbox { button: Button::new(), checked: false }
     }
 
+    /// Whether all of its state is the same.
+    /// Steps: constant.
+    pub fn same(&self, other: &Checkbox) -> bool
+        ensures equal { result ≡ true → self.now ≡ other.now }
+        ensures different { result ≡ false → self.now ≡ other.now → ⊥ }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        self.button.same(&other.button) && self.checked == other.checked
+    }
+
     pub fn checked(&self) -> bool
         ensures { result ≡ (specs.check self.now).checked }
         spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
@@ -392,6 +423,15 @@ impl Checkbox {
             None => false,
         };
         CheckLook { button: self.button.look(), marked }
+    }
+
+    /// Whether a point is on it, and it can be used.
+    /// Steps: constant.
+    pub fn reached(&self, x: i32, y: i32) -> bool
+        ensures { result ≡ specs.reached (specs.check self.now).button x y }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        self.button.reached(x, y)
     }
 
     /// Ticks or clears it, for one that knows better than the last click. It says whether it looks different now.

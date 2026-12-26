@@ -71,8 +71,10 @@ down s x y = down_on s (reached s x y)
 abbrev pub releases : State → ℤ → ℤ → Bool
 releases s x y = s.held && reached s x y
 
+-- A button that holds nothing stays as it is: losing the mouse's capture after a click must not put out its light.
 abbrev pub up : State → ℤ → ℤ → State
-up s x y = record { area = s.area; enabled = s.enabled; over = reached s x y; held = false; focused = s.focused; }
+up s x y = cond s.held
+  (record { area = s.area; enabled = s.enabled; over = reached s x y; held = false; focused = s.focused; }) s
 
 abbrev pub presses : State → Bool
 presses s = s.focused && s.enabled && shown s.area

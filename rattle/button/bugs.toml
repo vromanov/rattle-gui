@@ -15,14 +15,14 @@ new = ""
 [[bug]]
 name = "used_without_a_press"
 meaning = "a release over the button uses it, wherever the press was"
-old = "        let activated = self.held && reached;"
-new = "        let activated = reached;"
+old = "        if !self.held {\n"
+new = "        if !self.held && !self.reached(x, y) {\n"
 
 [[bug]]
 name = "used_from_outside"
 meaning = "a held button is used wherever the mouse comes up"
-old = "        let activated = self.held && reached;"
-new = "        let activated = self.held;"
+old = "Answer { activated, redraw: differs"
+new = "Answer { activated: true, redraw: differs"
 
 [[bug]]
 name = "stays_held"
@@ -95,3 +95,9 @@ name = "ground_allocates"
 meaning = "each frame takes new memory"
 old = "    let colour = ground(look.face);\n    let off = is_off(look.face);\n    if look.ringed {\n        out.fill(at, MARKED, MARKED);"
 new = "    let room: Vec<u8> = Vec::with_capacity(16);\n    let colour = ground(look.face);\n    let off = is_off(look.face);\n    if look.ringed {\n        out.fill(at, MARKED, MARKED);"
+
+[[bug]]
+name = "click_puts_the_light_out"
+meaning = "when the window gives the mouse back after a click, the button stops looking lit"
+old = "        if !self.held {\n            return Answer { activated: false, redraw: false };\n        }\n"
+new = ""
