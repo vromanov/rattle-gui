@@ -40,6 +40,7 @@ const KEY_UP: usize = 0x26;
 const KEY_RIGHT: usize = 0x27;
 const KEY_DOWN: usize = 0x28;
 const KEY_DELETE: usize = 0x2e;
+const KEY_F5: usize = 0x74;
 
 /// How far the wheel says it went for one step of a plain mouse. A touch pad says less at a time.
 pub const WHEEL_STEP: i32 = 120;
@@ -144,6 +145,8 @@ fn key_of(wparam: usize, is_shift: bool) -> Option<Key>
         Some(Key::Down)
     } else if wparam == KEY_DELETE {
         Some(Key::Delete)
+    } else if wparam == KEY_F5 {
+        Some(Key::F5)
     } else {
         None
     }

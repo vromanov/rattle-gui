@@ -47,6 +47,7 @@ pub enum Key {
     PageUp,
     PageDown,
     Delete,
+    F5,
 }
 
 /// What happened. `N` is what a thread that works tells.
