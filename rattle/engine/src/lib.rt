@@ -60,8 +60,9 @@ pub enum Input<N: Drop> {
     /// the mouse away, then with a point far outside, and it can come with no `Pressed` before it. Then it means nothing.
     Released { x: i32, y: i32 },
     /// The wheel was turned over this point by so many whole steps. It is a count and not a distance in pixels: above 0 it
-    /// was turned toward the person, so a list goes on to later rows.
-    Wheel { x: i32, y: i32, steps: i32 },
+    /// was turned toward the person, so a list goes on to later rows. `lines` is how many rows one step moves, as the person
+    /// has set it in Windows: `u32::MAX` means a page.
+    Wheel { x: i32, y: i32, steps: i32, lines: u32 },
     /// The person wrote this character: a Unicode scalar, after the keyboard layout and the input method. A letter above
     /// `0xFFFF` comes as one character and not as two halves. Control characters don't come: they are keys.
     Typed(u32),

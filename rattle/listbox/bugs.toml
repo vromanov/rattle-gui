@@ -110,8 +110,8 @@ new = "            out.fill(at, OFF, OFF);\n            out.fill(self.inner(at),
 
 [[bug]]
 name = "label_of_a_hidden_row"
-meaning = "a row that isn't seen is written below the list"
-old = "        if i >= shown {\n            return Steps::none();\n        }\n"
+meaning = "a row that isn't seen gets a place below the list"
+old = "        if i >= shown {\n            return None;\n        }\n"
 new = ""
 
 [[bug]]
@@ -125,3 +125,10 @@ name = "frame_allocates"
 meaning = "each frame takes new memory"
 old = "        let Some(at) = self.area else { return };\n        let look = self.look();\n"
 new = "        let Some(at) = self.area else { return };\n        let mut kept: Vec<u32> = Vec::new();\n        kept.push(1);\n        let look = self.look();\n"
+
+[[bug]]
+name = "held_unseen"
+meaning = "a held thumb looks like one at rest"
+old = "let colour = if look.held { MARKED } else { HINT };"
+new = "let colour = HINT;"
+

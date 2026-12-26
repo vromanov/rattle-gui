@@ -10,6 +10,8 @@ rattle_library(
         "//crates/engine",
         "//crates/flow",
         "//crates/layout",
+        "//crates/list",
+        "//crates/listbox",
         "//crates/steps",
         "//crates/switch",
         "@rattle//library/std",

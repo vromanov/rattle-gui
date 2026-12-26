@@ -2,38 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.listbox.crate.needs use impl-ListBox-frame-returns-else-area-clause-commands-goal,
-  impl-ListBox-row_text-returns-else-area-clause-commands-goal, impl-ListBox-row_text-returns-else-area-clause-texts-goal,
-  impl-ListBox-row_text-returns-then-i-shown-clause-commands-goal, impl-ListBox-row_text-returns-then-i-shown-clause-texts-goal
-from Rattle.listbox.specs use count, frame, frame_in, row_commands, row_commands_in, row_texts, row_texts_in, state
+from Rattle.listbox.crate.needs use impl-ListBox-frame-returns-else-area-clause-commands-goal
+from Rattle.listbox.specs use frame, frame_in, state
 from std.List use append-nil, append_assoc
 
 pub ruleset default_tactic = (auto, append_assoc)
 
--- A list that isn't shown draws nothing, and neither does a row that isn't seen.
+-- A list that isn't shown draws nothing.
 pub impl-ListBox-frame-returns-else-area-clause-commands {𝓁} : impl-ListBox-frame-returns-else-area-clause-commands-goal {𝓁}
 impl-ListBox-frame-returns-else-area-clause-commands known =
   grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.commands.items, frame, frame_in, state)
-
-pub impl-ListBox-row_text-returns-else-area-clause-commands {𝓁}
-  : impl-ListBox-row_text-returns-else-area-clause-commands-goal {𝓁}
-impl-ListBox-row_text-returns-else-area-clause-commands known =
-  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.commands.items, row_commands, row_commands_in,
-    state)
-
-pub impl-ListBox-row_text-returns-else-area-clause-texts {𝓁}
-  : impl-ListBox-row_text-returns-else-area-clause-texts-goal {𝓁}
-impl-ListBox-row_text-returns-else-area-clause-texts known =
-  grind only (known.end-out, known.in-None.is, append-nil known.args.out.old.texts.items, row_texts, row_texts_in, state)
-
-pub impl-ListBox-row_text-returns-then-i-shown-clause-commands {𝓁}
-  : impl-ListBox-row_text-returns-then-i-shown-clause-commands-goal {𝓁}
-impl-ListBox-row_text-returns-then-i-shown-clause-commands known =
-  grind only (known.end-out, known.if-i-shown.is, known.shown-shown.ensures.value, known.in-Some.is,
-    append-nil known.args.out.old.commands.items, row_commands, row_commands_in, count, state)
-
-pub impl-ListBox-row_text-returns-then-i-shown-clause-texts {𝓁}
-  : impl-ListBox-row_text-returns-then-i-shown-clause-texts-goal {𝓁}
-impl-ListBox-row_text-returns-then-i-shown-clause-texts known =
-  grind only (known.end-out, known.if-i-shown.is, known.shown-shown.ensures.value, known.in-Some.is,
-    append-nil known.args.out.old.texts.items, row_texts, row_texts_in, count, state)

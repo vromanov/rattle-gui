@@ -19,7 +19,7 @@ abbrev pub effect_of : {N : Type 0} → Input N → Effect
 effect_of (Moved x y) = Ends
 effect_of (Pressed x y) = Ends
 effect_of (Released x y) = EndsIfChanged
-effect_of (Wheel x y steps) = Ends
+effect_of (Wheel x y steps lines) = Ends
 effect_of (Typed character) = EndsIfChanged
 effect_of (Asked x y) = Ends
 effect_of (Key key) = Ends
@@ -33,7 +33,7 @@ abbrev pub ends_always : {N : Type 0} → Input N → Bool
 ends_always (Moved x y) = true
 ends_always (Pressed x y) = true
 ends_always (Released x y) = false
-ends_always (Wheel x y steps) = true
+ends_always (Wheel x y steps lines) = true
 ends_always (Typed character) = false
 ends_always (Asked x y) = true
 ends_always (Key key) = true

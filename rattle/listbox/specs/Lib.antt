@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌≤◌, ◌<◌, min
-from Rattle.draw.specs use filled, written
-from Rattle.draw.types use Command, Style
+from Rattle.draw.specs use filled
+from Rattle.draw.types use Command
 from Rattle.layout.specs use holds, indented, shrunk, sum
 pub from Rattle.layout.specs use Within
 from Rattle.layout.types use Rect
@@ -66,14 +66,14 @@ abbrev pub count : State → ℕ
 count s = min (visible s) (s.total - first s)
 
 abbrev pub bar_width : State → Rect → ℕ
-bar_width s inside = cond (ltb (visible s) s.total) (min (s.row / 2) inside.width) 0
+bar_width s inside = cond (ltb (visible s) s.total) (min (s.row - s.row / 3) inside.width) 0
 
 -- The height of the bar.
 abbrev pub track : State → Rect → ℕ
 track s inside = min (visible s * s.row) inside.height
 
 abbrev pub thumb_length : State → (tall : ℕ) → ℕ
-thumb_length s tall = min tall (cond (ltb (tall * visible s / s.total) (s.row / 2)) (s.row / 2) (tall * visible s / s.total))
+thumb_length s tall = min tall (cond (ltb (tall * visible s / s.total) s.row) s.row (tall * visible s / s.total))
 
 abbrev pub thumb_of : State → (tall length : ℕ) → Thumb
 thumb_of s tall length = record {
@@ -350,7 +350,7 @@ marked_row s at none _ = []
 marked_row s at (some row) colour = [ filled (row_area s at (row - first s)) colour colour ]
 
 abbrev pub thumb_colour : Bool → ℕ
-thumb_colour true = 15790320
+thumb_colour true = 16777215
 thumb_colour false = 11051676
 
 abbrev pub bar_fills : State → Rect → Option Thumb → (held : Bool) → List Command
@@ -370,17 +370,13 @@ frame_in s (some at) seen = ground s at seen.ringed ++ (marked_row s at seen.sel
 abbrev pub frame : State → List Command
 frame s = frame_in s s.area (look s)
 
-abbrev pub row_commands_in : State → Option Rect → (i from to : ℕ) → List Command
-row_commands_in s none _ _ _ = []
-row_commands_in s (some at) i from to =
-  cond (ltb i (count s)) [ written (indented (row_area s at i) (s.row / 2)) Style.Caption from to ] []
+abbrev pub ListArea : Type 0
+ListArea = Rect
 
-abbrev pub row_commands : State → (i from to : ℕ) → List Command
-row_commands s i from to = row_commands_in s s.area i from to
+abbrev pub label_area_in : State → Option Rect → (i : ℕ) → Option Rect
+label_area_in s none _ = none
+label_area_in s (some at) i = cond (ltb i (count s)) (some (indented (row_area s at i) (s.row / 2))) none
 
-abbrev pub row_texts_in : State → Option Rect → (i : ℕ) → List ℕ → List ℕ
-row_texts_in s none _ _ = []
-row_texts_in s (some _) i label = cond (ltb i (count s)) label []
-
-abbrev pub row_texts : State → (i : ℕ) → List ℕ → List ℕ
-row_texts s i label = row_texts_in s s.area i label
+-- Where the label of the seen row number `i` stands.
+abbrev pub label_area : State → (i : ℕ) → Option Rect
+label_area s i = label_area_in s s.area i

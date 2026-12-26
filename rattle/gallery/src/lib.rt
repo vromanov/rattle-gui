@@ -9,6 +9,8 @@ use draw::{Picture, Style, BACKGROUND};
 use engine::{Animate, Answer, Input, Key, Program};
 use flow::{Direction, Node, Placement};
 use layout::{point, Rect};
+use list::ScrollKey;
+use listbox::ListBox;
 use steps::Steps;
 use switch::Switch;
 
@@ -27,10 +29,15 @@ pub const TITLE: u32 = 28;
 pub const LINE: u32 = 20;
 pub const CONTROL: u32 = 32;
 pub const SAMPLE: u32 = 152;
+/// The height of a row of a list. Each list of the page shows `ROWS` of them.
+pub const ROW: u32 = 24;
+pub const ROWS: u32 = 6;
+/// How many rows the list that can be used has.
+pub const MANY: u32 = 1_000_000;
 
 /// The commands and the units of text that a picture of the gallery needs.
-pub const COMMANDS: usize = 101;
-pub const TEXTS: usize = 512;
+pub const COMMANDS: usize = 192;
+pub const TEXTS: usize = 1536;
 
 /// The places of the switches: the name of the part, the caption and the place of each sample.
 #[derive(Clone, Copy)]
@@ -87,6 +94,24 @@ pub struct BoxPlaces {
     pub off: Rect,
 }
 
+/// The places of the lists.
+#[derive(Clone, Copy)]
+pub struct ListPlaces {
+    pub section: Rect,
+    pub try_caption: Rect,
+    pub picked_caption: Rect,
+    pub over_caption: Rect,
+    pub focus_caption: Rect,
+    pub held_caption: Rect,
+    pub few_caption: Rect,
+    pub live: Rect,
+    pub picked: Rect,
+    pub over: Rect,
+    pub focus: Rect,
+    pub held: Rect,
+    pub few: Rect,
+}
+
 /// The places of the page: the title, the rows of each part, and a line that says what works it.
 #[derive(Clone, Copy)]
 pub struct Places {
@@ -94,7 +119,10 @@ pub struct Places {
     pub switches: SwitchPlaces,
     pub buttons: ButtonPlaces,
     pub boxes: BoxPlaces,
+    pub lists: ListPlaces,
     pub hint: Rect,
+    /// The height of a row of a list on this screen.
+    pub row: u32,
 }
 
 /// The one part of each kind that can be used.
@@ -103,6 +131,7 @@ pub struct Live {
     switch: Switch,
     button: Button,
     tick: Checkbox,
+    list: ListBox,
     /// How often the button was used.
     uses: u32,
 }
@@ -137,6 +166,16 @@ pub struct Boxes {
     off: Checkbox,
 }
 
+/// The lists that stand in one state each.
+#[derive(Clone, Copy)]
+pub struct Lists {
+    picked: ListBox,
+    over: ListBox,
+    focus: ListBox,
+    held: ListBox,
+    few: ListBox,
+}
+
 #[derive(Drop)]
 pub struct Gallery {
     width: u32,
@@ -147,6 +186,7 @@ pub struct Gallery {
     switches: Switches,
     buttons: Buttons,
     boxes: Boxes,
+    lists: Lists,
 }
 
 fn empty() -> Rect
@@ -174,7 +214,11 @@ fn nowhere() -> Places
         focus_caption: none, off_caption: none, live: none, clear: none, ticked: none, over: none, down: none, focus: none,
         off: none,
     };
-    Places { title: none, switches, buttons, boxes, hint: none }
+    let lists = ListPlaces {
+        section: none, try_caption: none, picked_caption: none, over_caption: none, focus_caption: none, held_caption: none,
+        few_caption: none, live: none, picked: none, over: none, focus: none, held: none, few: none,
+    };
+    Places { title: none, switches, buttons, boxes, lists, hint: none, row: 0 }
 }
 
 /// A length of the page on a screen with `dpi` dots per inch. No screen has more than 960 of them.
@@ -260,11 +304,33 @@ fn block_in(page: Rect, at: Rect, gap: u32, line: u32, control: u32, sample: u32
     block(at, gap, line, control, sample, under)
 }
 
+/// Five rows of these heights under each other in the page, with what is left over below them.
+/// Memory: none. The nodes and the answer are arrays on the stack.
+fn column(page: Rect, gap: u32, margin: u32, heights: [u32; 5]) -> ([Rect; 5], Steps)
+    requires { specs.Fits page }
+    ensures inside { specs.EachInside page result.0 }
+    ensures fast { result.1 ≤ 32 }
+{
+    let [first, second, third, fourth, fifth] = heights;
+    let nodes = [
+        group(Direction::Column, gap, margin, 6),
+        leaf(0, first, 0),
+        leaf(0, second, 0),
+        leaf(0, third, 0),
+        leaf(0, fourth, 0),
+        leaf(0, fifth, 0),
+        leaf(0, 0, 1),
+    ];
+    let mut out = [Placement { rect: empty(), overflow: None }; 7];
+    let steps = flow::arrange_into(&nodes, page, &mut out);
+    ([out[1].rect, out[2].rect, out[3].rect, out[4].rect, out[5].rect], steps)
+}
+
 /// The places of the page in a window of this size. They come from `flow`.
 /// Memory: none.
 fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
     ensures inside { specs.AllInside (specs.whole width height) result.0 }
-    ensures fast { result.1 ≤ 365 }
+    ensures fast { result.1 ≤ 481 }
 {
     let gap = scaled(GAP, dpi);
     let line = scaled(LINE, dpi);
@@ -272,25 +338,29 @@ fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
     // A name, a row of captions and a row of samples, with three gaps in the block's column. The block of the buttons also
     // has the line that counts their use.
     let plain = line + line + control + 3 * gap;
-    let nodes = [
-        group(Direction::Column, gap, scaled(MARGIN, dpi), 6),
-        leaf(0, scaled(TITLE, dpi), 0),
-        leaf(0, plain, 0),
-        leaf(0, plain + line, 0),
-        leaf(0, plain, 0),
-        leaf(0, line, 0),
-        leaf(0, 0, 1),
-    ];
-    let mut out = [Placement { rect: empty(), overflow: None }; 7];
+    let row = scaled(ROW, dpi);
+    // Six rows inside the ring of the list.
+    let tall = 6 * row + 2 * (row / 11 + 1);
     let page = Rect { x: 0, y: 0, width, height };
-    let mut steps = flow::arrange_into(&nodes, page, &mut out);
+    let heights = [scaled(TITLE, dpi), plain, plain + line, plain, line + line + tall + line + 4 * gap];
+    let (rows, mut steps) = column(page, gap, scaled(MARGIN, dpi), heights);
+    let [title, upper_at, middle_at, lower_at, bottom_at] = rows;
     let sample = scaled(SAMPLE, dpi);
-    let (upper, one) = block_in(page, out[2].rect, gap, line, control, sample, 0);
-    let (middle, two) = block_in(page, out[3].rect, gap, line, control, sample, line);
-    let (lower, three) = block_in(page, out[4].rect, gap, line, control, sample, 0);
+    let (upper, one) = block_in(page, upper_at, gap, line, control, sample, 0);
+    let (middle, two) = block_in(page, middle_at, gap, line, control, sample, line);
+    let (lower, three) = block_in(page, lower_at, gap, line, control, sample, 0);
     steps.add(one);
     steps.add(two);
     steps.add(three);
+    let (bottom, four) = block_in(page, bottom_at, gap, line, tall, sample, line);
+    steps.add(four);
+    let (g, h) = (bottom.captions, bottom.samples);
+    let [g0, g1, g2, g3, g4, g5, _] = g;
+    let [h0, h1, h2, h3, h4, h5, _] = h;
+    let lists = ListPlaces {
+        section: bottom.section, try_caption: g0, picked_caption: g1, over_caption: g2, focus_caption: g3, held_caption: g4,
+        few_caption: g5, live: h0, picked: h1, over: h2, focus: h3, held: h4, few: h5,
+    };
     let (a, b) = (upper.captions, upper.samples);
     let (c, d) = (middle.captions, middle.samples);
     let (e, f) = (lower.captions, lower.samples);
@@ -312,7 +382,7 @@ fn arrange(width: u32, height: u32, dpi: u32) -> (Places, Steps)
         section: lower.section, try_caption: e0, clear_caption: e1, ticked_caption: e2, over_caption: e3, down_caption: e4,
         focus_caption: e5, off_caption: e6, live: f0, clear: f1, ticked: f2, over: f3, down: f4, focus: f5, off: f6,
     };
-    (Places { title: out[1].rect, switches, buttons, boxes, hint: out[5].rect }, steps)
+    (Places { title, switches, buttons, boxes, lists, hint: bottom.below, row }, steps)
 }
 
 /// A switch that stands still at a place, with the half `on` on and no focus.
@@ -409,13 +479,66 @@ fn box_samples(at: &BoxPlaces) -> Boxes
     Boxes { clear, ticked, over, down, focus, off }
 }
 
+/// A list of `total` rows of this height, new, at a place.
+/// Memory: none.
+fn listed(area: Rect, row: u32, total: u32) -> ListBox
+    ensures { specs.listing result ≡ specs.listed area row total }
+{
+    let mut list = ListBox::new();
+    list.place(Some(area), row, ROWS);
+    list.resize(total);
+    list
+}
+
+/// The middle of the seen row number `i` of a list at a place.
+fn on_row(at: Rect, row: u32, i: u32) -> (i32, i32)
+    ensures { result ≡ specs.on_row at row i }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let down = i.saturating_mul(row).saturating_add(row / 2);
+    (point(at.x.saturating_add(at.width / 2)), point(at.y.saturating_add(row / 11 + 1).saturating_add(down)))
+}
+
+/// A point of the thumb of a list that stands at its start: at the top of the bar.
+fn on_bar(at: Rect, row: u32) -> (i32, i32)
+    ensures { result ≡ specs.on_bar at row }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    (point(at.x.saturating_add(at.width.saturating_sub(row / 11 + 3))), point(at.y.saturating_add(row / 11 + 2)))
+}
+
+/// The five lists that stand in one state each: with a selected row, under the mouse, with the focus, with the thumb of
+/// the bar held, and with so few rows that there is no bar.
+/// Memory: none.
+fn list_samples(at: &ListPlaces, row: u32) -> Lists
+    ensures { specs.list_states result ≡ specs.list_samples at.now row }
+{
+    let mut picked = listed(at.picked, row, MANY);
+    let (x, y) = on_row(at.picked, row, 1);
+    picked.down(x, y);
+    picked.blur();
+    let mut over = listed(at.over, row, MANY);
+    let (x, y) = on_row(at.over, row, 2);
+    over.moved(x, y);
+    let mut focus = listed(at.focus, row, MANY);
+    let (x, y) = on_row(at.focus, row, 0);
+    focus.down(x, y);
+    let mut held = listed(at.held, row, MANY);
+    let (x, y) = on_bar(at.held, row);
+    held.down(x, y);
+    let few = listed(at.few, row, 3);
+    Lists { picked, over, focus, held, few }
+}
+
 impl Live {
     /// Nothing is shown before the first size is told.
     /// Memory: that of a switch.
     pub fn new() -> Live
         ensures { specs.on result ≡ specs.unused }
     {
-        Live { switch: Switch::new(), button: Button::new(), tick: Checkbox::new(), uses: 0 }
+        let mut list = ListBox::new();
+        list.resize(MANY);
+        Live { switch: Switch::new(), button: Button::new(), tick: Checkbox::new(), list, uses: 0 }
     }
 
     /// New places. Each part keeps its state, and its focus.
@@ -426,6 +549,7 @@ impl Live {
         self.switch.place(Some(at.switches.live));
         self.button.place(Some(at.buttons.live));
         self.tick.place(Some(at.boxes.live));
+        self.list.place(Some(at.lists.live), at.row, ROWS);
     }
 
     /// Counts a use of the button. It says whether the count changed.
@@ -452,11 +576,14 @@ impl Live {
     {
         let button = self.button;
         let tick = self.tick;
+        let list = self.list;
         self.button.moved(x, y);
         self.tick.moved(x, y);
+        self.list.moved(x, y);
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
-        !(same && same_tick)
+        let same_list = self.list.same(&list);
+        !(same && same_tick && same_list)
     }
 
     /// The left button of the mouse went down. The part under it takes the focus, and the others give it up.
@@ -469,6 +596,7 @@ impl Live {
     {
         let button = self.button;
         let tick = self.tick;
+        let list = self.list;
         let mut turned = false;
         let mut steps = Steps::none();
         if self.switch.half(x, y).is_some() {
@@ -477,18 +605,27 @@ impl Live {
             steps.add(clicked);
             self.button.blur();
             self.tick.blur();
+            self.list.blur();
         } else if self.button.reached(x, y) {
             self.button.down(x, y);
             turned = self.switch.blur();
             self.tick.blur();
+            self.list.blur();
         } else if self.tick.reached(x, y) {
             self.tick.down(x, y);
             turned = self.switch.blur();
             self.button.blur();
+            self.list.blur();
+        } else if self.list.reached(x, y) {
+            self.list.down(x, y);
+            turned = self.switch.blur();
+            self.button.blur();
+            self.tick.blur();
         }
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
-        (turned || !(same && same_tick), steps)
+        let same_list = self.list.same(&list);
+        (turned || !(same && same_tick && same_list), steps)
     }
 
     /// The left button came up: a part that it held, and that is under it, was used.
@@ -500,12 +637,39 @@ impl Live {
     {
         let button = self.button;
         let tick = self.tick;
+        let list = self.list;
         let used = self.button.up(x, y);
         self.tick.up(x, y);
+        self.list.up(x, y);
         let counted = self.count(used.activated);
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
-        counted || !(same && same_tick)
+        let same_list = self.list.same(&list);
+        counted || !(same && same_tick && same_list)
+    }
+
+    /// The wheel turned at a point: it moves the list under it.
+    /// Memory: none.
+    fn wheel(&mut self, x: i32, y: i32, steps: i32, lines: u32) -> bool
+        ensures value { specs.on self.new ≡ specs.wheeled (specs.on self.old) x y steps lines }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        let list = self.list;
+        self.list.wheel(x, y, steps, lines);
+        !self.list.same(&list)
+    }
+
+    /// A key that moves: the list takes it if it has the focus.
+    /// Memory: none.
+    fn key(&mut self, key: ScrollKey) -> bool
+        ensures value { specs.on self.new ≡ specs.listed_key (specs.on self.old) key }
+        ensures no_redraw { result ≡ false → self.new ≡ self.old }
+        ensures redraw_needed { result ≡ true → self.new ≡ self.old → ⊥ }
+    {
+        let list = self.list;
+        self.list.key(key);
+        !self.list.same(&list)
     }
 
     /// Enter or Space: the part with the focus is used.
@@ -527,7 +691,7 @@ impl Live {
     }
 
     /// Tab, or with `back` Shift+Tab: the focus goes on from the two halves of the switch to the button, to the checkbox,
-    /// and round again.
+    /// to the list, and round again.
     /// Memory: none.
     fn tab(&mut self, back: bool) -> (bool, Steps)
         ensures value { specs.on self.new ≡ specs.tabbed (specs.on self.old) back }
@@ -537,6 +701,7 @@ impl Live {
     {
         let button = self.button;
         let tick = self.tick;
+        let list = self.list;
         let mut turned = false;
         let mut steps = Steps::none();
         if self.switch.focus().is_some() {
@@ -545,7 +710,7 @@ impl Live {
             steps.add(stepped);
             if self.switch.focus().is_none() {
                 if back {
-                    self.tick.step();
+                    self.list.step();
                 } else {
                     self.button.step();
                 }
@@ -564,12 +729,19 @@ impl Live {
             if back {
                 self.button.step();
             } else {
+                self.list.step();
+            }
+        } else if self.list.focused() {
+            self.list.step();
+            if back {
+                self.tick.step();
+            } else {
                 let (changed, stepped) = self.switch.step(back);
                 turned = changed;
                 steps.add(stepped);
             }
         } else if back {
-            self.tick.step();
+            self.list.step();
         } else {
             let (changed, stepped) = self.switch.step(back);
             turned = changed;
@@ -577,7 +749,8 @@ impl Live {
         }
         let same = self.button.same(&button);
         let same_tick = self.tick.same(&tick);
-        (turned || !(same && same_tick), steps)
+        let same_list = self.list.same(&list);
+        (turned || !(same && same_tick && same_list), steps)
     }
 }
 
@@ -704,6 +877,81 @@ fn say_uses(area: Rect, uses: u32, out: &mut Picture) -> Steps
     steps
 }
 
+/// Writes the name and the captions of the lists.
+/// Memory: none.
+fn list_headings(at: &ListPlaces, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items + 7 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 79 ≤ out.old.texts.capacity }
+    ensures areas { specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.list_headings at.now }
+    ensures short { length out.new.commands.items ≡ length out.old.commands.items + 7 }
+    ensures bounded { length out.new.texts.items ≡ length out.old.texts.items + 79 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≡ 79 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let mut steps = line(at.section, Style::Caption, b"List of a million rows", out);
+    steps.add(line(at.try_caption, Style::Hint, b"Try it", out));
+    steps.add(line(at.picked_caption, Style::Hint, b"Selected", out));
+    steps.add(line(at.over_caption, Style::Hint, b"Under the mouse", out));
+    steps.add(line(at.focus_caption, Style::Hint, b"With focus", out));
+    steps.add(line(at.held_caption, Style::Hint, b"Bar held", out));
+    steps.add(line(at.few_caption, Style::Hint, b"Three rows", out));
+    steps
+}
+
+/// Writes "Row N" in the seen row number `i` of a list, if it is seen.
+/// Memory: none.
+fn row_label(list: &ListBox, i: u32, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items < out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 24 ≤ out.old.texts.capacity }
+    ensures areas {
+        specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.row_areas (specs.listing list.now) i
+    }
+    ensures short { length out.new.commands.items ≤ length out.old.commands.items + 1 }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 24 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ 48 }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let (first, _) = list.shown();
+    let Some(area) = list.label_area(i) else { return Steps::none() };
+    let start = out.texts.len();
+    let mut steps = out.say(b"Row ");
+    steps.add(out.say_number((first as u64).saturating_add(i as u64).saturating_add(1)));
+    out.write(area, Style::Caption, start);
+    steps
+}
+
+/// Draws one list with the labels of its seen rows.
+/// Memory: none.
+fn draw_list(list: &ListBox, out: &mut Picture) -> Steps
+    requires commands { length out.old.commands.items + 12 ≤ out.old.commands.capacity }
+    requires texts { length out.old.texts.items + 144 ≤ out.old.texts.capacity }
+    ensures areas {
+        specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.list_areas (specs.listing list.now)
+    }
+    ensures short { length out.new.commands.items ≤ length out.old.commands.items + 12 }
+    ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 144 }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    ensures fast { result ≤ 288 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    list.frame(out);
+    let mut steps = row_label(list, 0, out);
+    steps.add(row_label(list, 1, out));
+    steps.add(row_label(list, 2, out));
+    steps.add(row_label(list, 3, out));
+    steps.add(row_label(list, 4, out));
+    steps.add(row_label(list, 5, out));
+    steps
+}
+
 impl Switches {
     /// Memory: that of four switches.
     fn placed(at: &SwitchPlaces) -> (Switches, Steps)
@@ -729,14 +977,15 @@ impl Gallery {
         let switches = Switches { left_on: Switch::new(), right_on: Switch::new(), focus_left: Switch::new(), focus_right: Switch::new() };
         let buttons = button_samples(&places.buttons);
         let boxes = box_samples(&places.boxes);
-        Gallery { width: 0, height: 0, dpi: 0, places, live: Live::new(), switches, buttons, boxes }
+        let lists = list_samples(&places.lists, places.row);
+        Gallery { width: 0, height: 0, dpi: 0, places, live: Live::new(), switches, buttons, boxes, lists }
     }
 
     /// A new size of the window moves every part. The parts that can be used keep their state and their focus.
     /// Memory: that of five switches, when the size is another.
     fn resize(&mut self, width: u32, height: u32, dpi: u32) -> (Answer, Steps)
         ensures does { specs.Resizes width height dpi self.old self.new result.0 }
-        ensures fast { result.1 ≤ 381 }
+        ensures fast { result.1 ≤ 497 }
     {
         if width == self.width && height == self.height && dpi == self.dpi {
             return (answer(false, width, height), Steps::none());
@@ -752,6 +1001,7 @@ impl Gallery {
         self.switches = switches;
         self.buttons = button_samples(&places.buttons);
         self.boxes = box_samples(&places.boxes);
+        self.lists = list_samples(&places.lists, places.row);
         (answer(true, width, height), steps)
     }
 
@@ -798,6 +1048,47 @@ impl Gallery {
     {
         let (redraw, steps) = self.live.tab(back);
         (answer(redraw, self.width, self.height), steps)
+    }
+
+    /// Memory: none.
+    fn wheel(&mut self, x: i32, y: i32, steps: i32, lines: u32) -> (Answer, Steps)
+        ensures does { specs.Heard (specs.wheeled (specs.on self.old.live) x y steps lines) self.old self.new result.0 }
+        ensures fast { result.1 ≡ 0 }
+    {
+        let redraw = self.live.wheel(x, y, steps, lines);
+        (answer(redraw, self.width, self.height), Steps::none())
+    }
+
+    /// Memory: none.
+    fn key(&mut self, key: ScrollKey) -> (Answer, Steps)
+        ensures does { specs.Heard (specs.listed_key (specs.on self.old.live) key) self.old self.new result.0 }
+        ensures fast { result.1 ≡ 0 }
+    {
+        let redraw = self.live.key(key);
+        (answer(redraw, self.width, self.height), Steps::none())
+    }
+
+    /// Draws the six lists.
+    /// Memory: none.
+    fn draw_lists(&self, out: &mut Picture) -> Steps
+        requires commands { length out.old.commands.items + 72 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + 864 ≤ out.old.texts.capacity }
+        ensures areas { specs.areas out.new.commands.items ≡ specs.areas out.old.commands.items ++ specs.drawn_lists self.now }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 72 }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + 864 }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures fast { result ≤ 1728 }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+    {
+        let mut steps = draw_list(&self.live.list, out);
+        steps.add(draw_list(&self.lists.picked, out));
+        steps.add(draw_list(&self.lists.over, out));
+        steps.add(draw_list(&self.lists.focus, out));
+        steps.add(draw_list(&self.lists.held, out));
+        steps.add(draw_list(&self.lists.few, out));
+        steps
     }
 
     /// Draws the five switches.
@@ -878,9 +1169,9 @@ impl Program<News> for Gallery {
     ghost fits = { λ state picture. specs.Fits-picture picture };
     ghost drawn = { λ state picture. specs.Pictured state picture };
     ghost too_large = { λ state. ⊥ };
-    ghost update_bound = { λ old input new. 381 };
+    ghost update_bound = { λ old input new. 512 };
     ghost room_bound = { λ state. 0 };
-    ghost view_bound = { λ state. 512 };
+    ghost view_bound = { λ state. 2560 };
 
     /// Memory: that of `resize` for a new size, and else none.
     fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
@@ -893,6 +1184,13 @@ impl Program<News> for Gallery {
             Input::Key(Key::BackTab) => self.tab(true),
             Input::Key(Key::Enter) => self.press(),
             Input::Key(Key::Space) => self.press(),
+            Input::Key(Key::Up) => self.key(ScrollKey::Up),
+            Input::Key(Key::Down) => self.key(ScrollKey::Down),
+            Input::Key(Key::Home) => self.key(ScrollKey::Home),
+            Input::Key(Key::End) => self.key(ScrollKey::End),
+            Input::Key(Key::PageUp) => self.key(ScrollKey::PageUp),
+            Input::Key(Key::PageDown) => self.key(ScrollKey::PageDown),
+            Input::Wheel { x, y, steps, lines } => self.wheel(x, y, steps, lines),
             _ => (answer(false, self.width, self.height), Steps::none()),
         }
     }
@@ -916,7 +1214,9 @@ impl Program<News> for Gallery {
         steps.add(say_uses(self.places.buttons.uses, self.live.uses, out));
         steps.add(box_headings(&self.places.boxes, out));
         steps.add(self.draw_boxes(out));
-        steps.add(line(self.places.hint, Style::Hint, b"Tab and Shift+Tab move the focus. Enter and Space use a part, and so does a click.", out));
+        steps.add(list_headings(&self.places.lists, out));
+        steps.add(self.draw_lists(out));
+        steps.add(line(self.places.hint, Style::Hint, b"Tab moves the focus. Enter and Space use a part. A list takes the arrows, Home, End and Page keys.", out));
         steps
     }
 }

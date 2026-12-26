@@ -4,15 +4,14 @@
 name = "tab_stops_at_the_switch"
 meaning = "past the last half of the switch no part takes the focus"
 old = """
-            if self.switch.focus().is_none() {
-                if back {
-                    self.tick.step();
                 } else {
                     self.button.step();
                 }
             }
 """
 new = """
+                }
+            }
 """
 
 [[bug]]
@@ -48,7 +47,7 @@ new = "            self.button.down(x, y);\n"
 [[bug]]
 name = "drag_off_not_drawn"
 meaning = "a button that was let go beside it stays held on the engine's side"
-old = "        counted || !(same && same_tick)\n"
+old = "        counted || !(same && same_tick && same_list)\n"
 new = "        counted\n"
 
 [[bug]]
@@ -102,8 +101,8 @@ new = "ticked.set(false);"
 [[bug]]
 name = "title_outside"
 meaning = "the title sticks out of the window"
-old = 'title: out[1].rect,'
-new = 'title: Rect { x: 0, y: 0, width, height: height.saturating_add(1) },'
+old = '(Places { title, switches,'
+new = '(Places { title: Rect { x: 0, y: 0, width, height: height.saturating_add(1) }, switches,'
 
 [[bug]]
 name = "caption_missing"
@@ -131,3 +130,51 @@ new = """
         let scratch: Vec<u8> = Vec::with_capacity(8);
         drop(scratch);
 """
+
+[[bug]]
+name = "list_unclicked"
+meaning = "a click on the list does nothing"
+old = "            self.list.down(x, y);\n            turned = self.switch.blur();"
+new = "            turned = self.switch.blur();"
+
+[[bug]]
+name = "list_skipped_by_tab"
+meaning = "Tab goes from the checkbox back to the switch, past the list"
+old = "            } else {\n                self.list.step();\n            }\n        } else if self.list.focused() {"
+new = "            } else {\n                let (changed, stepped) = self.switch.step(back);\n                turned = changed;\n                steps.add(stepped);\n            }\n        } else if self.list.focused() {"
+
+[[bug]]
+name = "wheel_unheard"
+meaning = "the wheel moves nothing"
+old = "        self.list.wheel(x, y, steps, lines);\n"
+new = ""
+
+[[bug]]
+name = "up_is_down"
+meaning = "the arrow up moves down"
+old = "Input::Key(Key::Up) => self.key(ScrollKey::Up),"
+new = "Input::Key(Key::Up) => self.key(ScrollKey::Down),"
+
+[[bug]]
+name = "list_stays_lit"
+meaning = "the mouse moves away and the gallery doesn't tell the list"
+old = "        self.list.moved(x, y);\n"
+new = ""
+
+[[bug]]
+name = "row_twice"
+meaning = "one row of each list has its label twice and the last one none"
+old = "    steps.add(row_label(list, 5, out));\n"
+new = "    steps.add(row_label(list, 4, out));\n"
+
+[[bug]]
+name = "held_sample_at_rest"
+meaning = "the sample with a held thumb doesn't hold it"
+old = "    held.down(x, y);\n"
+new = "    held.moved(x, y);\n"
+
+[[bug]]
+name = "list_not_placed"
+meaning = "a new size leaves the list where it was"
+old = "        self.list.place(Some(at.lists.live), at.row, ROWS);\n"
+new = ""

@@ -269,6 +269,7 @@ pub struct Screen {
     get_key_state: Function,
     set_capture: Function,
     release_capture: Function,
+    get_capture: Function,
     cursor_position: Function,
     window_at: Function,
     track_mouse: Function,
@@ -346,6 +347,7 @@ impl Screen {
                 get_key_state: user.get("GetKeyState"),
                 set_capture: user.get("SetCapture"),
                 release_capture: user.get("ReleaseCapture"),
+                get_capture: user.get("GetCapture"),
                 cursor_position: user.get("GetCursorPos"),
                 window_at: user.get("WindowFromPoint"),
                 track_mouse: user.get("TrackMouseEvent"),
@@ -478,6 +480,19 @@ impl Screen {
 
     pub fn release_mouse(&self) {
         unsafe { self.release_capture.call(&[]) };
+    }
+
+    /// Whether the messages of the mouse come to this window also from outside of it.
+    pub fn has_mouse(&self) -> bool {
+        (unsafe { self.get_capture.call(&[]) }) as usize == self.window
+    }
+
+    /// How many rows one step of the wheel moves, as the person has set it. `u32::MAX` means a page.
+    pub fn wheel_lines(&self) -> u32 {
+        // `SPI_GETWHEELSCROLLLINES`. Windows' own number where it doesn't answer.
+        let mut lines: [u32; 1] = [3];
+        unsafe { self.system_parameters.call(&[0x68, 0, lines.as_mut_ptr() as usize, 0]) };
+        lines[0]
     }
 
     /// Asks Windows to say `WM_MOUSELEAVE` once the mouse is no longer over this window. It asks only while the mouse is

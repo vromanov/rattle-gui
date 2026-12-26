@@ -7,13 +7,14 @@ from Rattle.button.specs use Check, State, box_fills, box_of, box_side, check_co
 from Rattle.draw.specs use written
 from Rattle.draw.types use Command, Style
 from Rattle.gallery.crate.needs use block_in-returns-clause-below-goal, block_in-returns-clause-captions-goal,
-  block_in-returns-clause-samples-goal, block_in-returns-clause-section-goal
-from Rattle.gallery.specs use EachInside, area_of, areas
+  block_in-returns-clause-samples-goal, block_in-returns-clause-section-goal,
+  row_label-returns-else-label_area-clause-areas-goal
+from Rattle.gallery.specs use EachInside, area_of, areas, label_at, listing, row_areas
 from Rattle.layout.specs use Within, indented, sum
 from Rattle.layout.types use Rect
 use Rattle.switch.specs as switching
 from std.Bool use Bool
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -104,5 +105,11 @@ block_in-returns-clause-samples known =
 pub block_in-returns-clause-below {𝓁} : block_in-returns-clause-below-goal {𝓁}
 block_in-returns-clause-below known =
   within known.args.page known.args.at _ known.requires.inside known.block.ensures.below
+
+-- A row that isn't seen has no label.
+pub row_label-returns-else-label_area-clause-areas {𝓁} : row_label-returns-else-label_area-clause-areas-goal {𝓁}
+row_label-returns-else-label_area-clause-areas known =
+  grind only (known.end-out, known.label_area-area.ensures.value, known.in-None.is, known.shown-first.ensures.value, append-nil (areas known.args.out.old.commands.items),
+    row_areas, label_at, listing)
 
 pub ruleset default_tactic = (auto, append_assoc, areas_append, drawn_areas, button_drawn, box_drawn)

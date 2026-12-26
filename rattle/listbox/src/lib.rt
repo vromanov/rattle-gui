@@ -5,11 +5,12 @@
 //! list is that of `list`.
 //!
 //! It holds no row: it knows how many there are, and which ones are seen. The program writes the label of each seen row,
+//! at the place that `label_area` gives,
 //! so a list of a million rows costs what a list of a hundred costs.
 //!
 //! What one sees of it is its `Look`, and `frame` reads nothing of its state but that, its place and the height of a row.
 
-use draw::{Picture, Style, BACKGROUND, FOREGROUND, HINT, HOVER, MARKED, OFF, ON};
+use draw::{Picture, BACKGROUND, HINT, HOVER, MARKED, OFF, ON};
 use layout::{holds, indented, shrunk, Rect};
 use list::{Scroll, ScrollKey};
 use steps::Steps;
@@ -234,14 +235,14 @@ impl ListBox {
         (first, smaller(visible, self.total - first))
     }
 
-    /// The width of the bar. 0: all rows are seen.
+    /// The width of the bar: two thirds of a row. 0: all rows are seen.
     /// Steps: constant.
     fn bar_width(&self, inner: Rect) -> u32
         ensures { result ≡ specs.bar_width (specs.state self.now) inner }
         ensures fits { result ≤ inner.width }
         spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        if self.visible() < self.total { smaller(self.row / 2, inner.width) } else { 0 }
+        if self.visible() < self.total { smaller(self.row - self.row / 3, inner.width) } else { 0 }
     }
 
     /// The height of the bar: that of the seen rows.
@@ -255,7 +256,7 @@ impl ListBox {
         if high < inner.height as u64 { high as u32 } else { inner.height }
     }
 
-    /// The thumb, if there is a bar.
+    /// The thumb, if there is a bar. It is at least a row high, so that a long list still has one to take.
     /// Steps: constant.
     fn thumb(&self, inner: Rect) -> Option<Thumb>
         ensures { result ≡ specs.thumb (specs.state self.now) inner }
@@ -270,7 +271,7 @@ impl ListBox {
             return None;
         }
         let share = product(track, visible) / self.total as u64;
-        let least = (self.row / 2) as u64;
+        let least = self.row as u64;
         let wanted = if share < least { least } else { share };
         let len = if wanted < track as u64 { wanted as u32 } else { track };
         let free = track - len;
@@ -643,38 +644,27 @@ impl ListBox {
             let bar = self.bar_width(inner);
             let x = inner.x.saturating_add(inner.width - bar);
             out.fill(Rect { x, y: inner.y, width: bar, height: self.track(inner) }, BACKGROUND, BACKGROUND);
-            let colour = if look.held { FOREGROUND } else { HINT };
+            let colour = if look.held { MARKED } else { HINT };
             out.fill(Rect { x, y: inner.y.saturating_add(thumb.top), width: bar, height: thumb.len }, colour, colour);
         }
     }
 
-    /// Writes the label of the seen row number `i`, the top one being 0. Nothing if no such row is seen.
-    /// Memory: room for one more command and for the label.
-    pub fn row_text(&self, i: u32, label: &[u8], out: &mut Picture) -> Steps
-        requires commands { length out.old.commands.items < out.old.commands.capacity }
-        requires texts { length out.old.texts.items + length label.now ≤ out.old.texts.capacity }
-        ensures commands {
-            out.new.commands.items ≡ out.old.commands.items
-              ++ specs.row_commands (specs.state self.now) i (length out.old.texts.items) (length out.new.texts.items)
+    /// Where the program writes the label of the seen row number `i`, the top one being 0. `None` if no such row is seen.
+    /// Steps: constant.
+    pub fn label_area(&self, i: u32) -> Option<Rect>
+        ensures { result ≡ specs.label_area (specs.state self.now) i }
+        ensures within {
+            (at : specs.ListArea) (label : specs.ListArea) → (specs.state self.now).area ≡ Some at → result ≡ Some label
+              → specs.Within at label
         }
-        ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.row_texts (specs.state self.now) i label.now }
-        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 1 }
-        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length label.now }
-        ensures capacity {
-            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
-        }
-        ensures fast { result ≤ length label.now }
-        spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+        spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
     {
-        let Some(at) = self.area else { return Steps::none() };
+        let Some(at) = self.area else { return None };
         let (_, shown) = self.shown();
         if i >= shown {
-            return Steps::none();
+            return None;
         }
-        let start = out.texts.len();
-        let steps = out.say(label);
-        out.write(indented(self.row_area(at, i), self.row / 2), Style::Caption, start);
-        steps
+        Some(indented(self.row_area(at, i), self.row / 2))
     }
 }
 
