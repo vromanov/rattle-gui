@@ -6,14 +6,15 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.draw.crate.needs use impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
   mix-overflow_add-result-2-goal,
   fill_colour-returns-clause-between-goal
-from Rattle.draw.specs use AllSound, Amid, Between, Sound, colour, filled, mix, part, written
-from Rattle.draw.types use Command
+from Rattle.draw.specs use AllReadable, AllSound, Amid, Between, Sound, all_bounded, colour, filled, mix, part, written
+from Rattle.draw.types use Command, Dark, Light, Palette
 from native.List use get_elem?, length
 from native.Nat use mul-add, mul-le-mul_right
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Bool use true
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -132,3 +133,13 @@ fill_colour-returns-clause-between known =
           ∙ ap (λ to. mix themed to known.args.strength) way.colour.ensures.value in
       subst (λ x. Between before themed x) (sym is_mix) (mix_between themed before known.args.strength known.requires)
   ]
+
+-- The numbers of the light of each part are those of the curve of sRGB.
+-- In both themes each text can be read on each ground that it can stand on, whatever the accent colour of Windows is.
+-- Every number of the two tables holds the curve of sRGB.
+pub tables : all_bounded 256 ≡ true
+tables = refl
+
+pub readable : (palette : Palette) → AllReadable palette
+readable record { theme = Dark; accent = accent; } = (refl, refl, refl, refl)
+readable record { theme = Light; accent = accent; } = (refl, refl, refl, refl)

@@ -366,3 +366,10 @@ old = '''} else if wparam == KEY_F5 {
         Some(Key::F5)'''
 new = '''} else if wparam == KEY_F5 {
         None'''
+
+[[bug]]
+name = "colours_unheard"
+meaning = "a test that chooses the light colours keeps the ones of Windows"
+file = "src/messages.rt"
+old = "        Class::Colours\n"
+new = "        Class::Other\n"

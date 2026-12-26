@@ -10,6 +10,9 @@ pub const WM_CHAR: u32 = 0x0102;
 pub const WM_TIMER: u32 = 0x0113;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
 pub const WM_LBUTTONDOWN: u32 = 0x0201;
+/// Our own message, the second of `WM_APP`: the window takes the light colours if `wparam` is 1 and the dark ones if not,
+/// whatever Windows is set to. A test takes pictures of both themes so, without changing the person's setting.
+pub const WM_CHOOSE_COLOURS: u32 = 0x8001;
 pub const WM_LBUTTONUP: u32 = 0x0202;
 pub const WM_RBUTTONDOWN: u32 = 0x0204;
 pub const WM_MOUSEWHEEL: u32 = 0x020a;
@@ -58,6 +61,8 @@ pub enum Class {
     Wheeled,
     /// A unit of a typed text: the edge puts the halves of a letter together with `typed`.
     Character,
+    /// The colours of this window are to be the theme that `wparam` names.
+    Colours,
     /// All else: it is an input, or nothing.
     Other,
 }
@@ -79,6 +84,8 @@ pub fn class_of(message: u32, wparam: usize) -> Class
         Class::Wheeled
     } else if message == WM_CHAR {
         Class::Character
+    } else if message == WM_CHOOSE_COLOURS {
+        Class::Colours
     } else {
         Class::Other
     }

@@ -12,12 +12,16 @@ ghost { from Rattle.buffer.specs use frame_items };
 ghost { from Rattle.words.specs use AddsCount, AddsNumber, AddsSize };
 ghost { from native.List use drop as from_on };
 
-/// Colours are COLORREFs, so blue comes first. A theme gives these four a colour of its own.
+/// Colours are COLORREFs, so blue comes first. A theme gives the colours of this list colours of their own. Every other
+/// colour, such as a tile of the disk map, is the dark theme's one, and `light_of` says what it is in a light theme.
 pub const BACKGROUND: u32 = 0x1e1a18;
 /// The colour that stands for what is under the mouse. A light theme shows it in the accent colour of the system.
 pub const MARKED: u32 = 0xffffff;
 pub const FOREGROUND: u32 = 0xf0f0f0;
 pub const HINT: u32 = 0xa8a29c;
+/// What a part fills behind a text: what is on, with `FOREGROUND` letters, and what is off, with `HINT` letters.
+pub const ON: u32 = 0x5a5048;
+pub const OFF: u32 = 0x322d2a;
 
 /// The strength of a colour that is not mixed with anything.
 pub const FULL: u32 = 1000;
@@ -306,20 +310,46 @@ pub fn hint(palette: Palette) -> u32
 {
     match palette.theme {
         Theme::Dark => HINT,
-        Theme::Light => 0x606060,
+        Theme::Light => 0x585858,
     }
 }
 
-/// Inverts the three colour parts and keeps the high byte.
+/// One of the three parts of a tile's colour in a light theme. `ends` is the sum of the largest and the smallest part.
+/// The lightness, half of `ends`, is turned over at three quarters, and the distance from it grows by half: so the
+/// hue stays, two parts keep their order, and neighbours stay apart although light colours have less room.
 /// Steps: constant.
-fn invert(colour: u32) -> u32
-    ensures { result ≡ specs.invert colour }
+fn light_part(part: u32, ends: u32) -> u32
+    requires { (part ≤ 255) × (ends ≤ 510) }
+    ensures value { result ≡ specs.light_part part ends }
+    ensures small { result ≤ 255 }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    let up = 4080 + 16 * part;
+    let down = 15 * ends;
+    if up <= down {
+        return 0;
+    }
+    let light = (up - down) / 16;
+    if light < 255 { light } else { 255 }
+}
+
+/// A colour of a dark theme as a light one has it: with the same hue and as strong, only light. Each part keeps its distance
+/// from the middle of the colour, and the middle turns over at 7/8 from white. The high byte stays.
+/// Steps: constant.
+pub fn light_of(colour: u32) -> u32
+    ensures { result ≡ specs.light_of colour }
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
-    let low = 255 - colour % 256;
-    let middle = 255 - colour / 256 % 256;
-    let high = 255 - colour / 65536 % 256;
-    low + middle * 256 + high * 65536 + colour / 16777216 * 16777216
+    let low = colour % 256;
+    let middle = colour / 256 % 256;
+    let high = colour / 65536 % 256;
+    let lower = if low < middle { low } else { middle };
+    let upper = if low < middle { middle } else { low };
+    let least = if lower < high { lower } else { high };
+    let most = if upper < high { high } else { upper };
+    let ends = most + least;
+    light_part(low, ends) + light_part(middle, ends) * 256 + light_part(high, ends) * 65536
+        + colour / 16777216 * 16777216
 }
 
 /// A colour of the selected theme.
@@ -343,9 +373,21 @@ pub fn colour(palette: Palette, colour: u32) -> u32
     if colour == HINT {
         return hint(palette);
     }
+    if colour == ON {
+        return match palette.theme {
+            Theme::Dark => colour,
+            Theme::Light => 0xb7ada5,
+        };
+    }
+    if colour == OFF {
+        return match palette.theme {
+            Theme::Dark => colour,
+            Theme::Light => 0xd5d0cd,
+        };
+    }
     match palette.theme {
         Theme::Dark => colour,
-        Theme::Light => invert(colour),
+        Theme::Light => light_of(colour),
     }
 }
 
