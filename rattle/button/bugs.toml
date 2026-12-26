@@ -1,0 +1,97 @@
+# Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
+
+[[bug]]
+name = "look_lazy"
+meaning = "a lazy answer: every button looks at rest"
+old = "        if self.area.is_none() {\n            Look"
+new = "        if true {\n            Look"
+
+[[bug]]
+name = "down_ignored"
+meaning = "the mouse's button going down is not noticed"
+old = "        self.over = true;\n        self.held = true;\n        self.focused = true;\n"
+new = ""
+
+[[bug]]
+name = "used_without_a_press"
+meaning = "a release over the button uses it, wherever the press was"
+old = "        let activated = self.held && reached;"
+new = "        let activated = reached;"
+
+[[bug]]
+name = "used_from_outside"
+meaning = "a held button is used wherever the mouse comes up"
+old = "        let activated = self.held && reached;"
+new = "        let activated = self.held;"
+
+[[bug]]
+name = "stays_held"
+meaning = "after one click every release uses the button again"
+old = "        self.held = false;\n        Answer"
+new = "        Answer"
+
+[[bug]]
+name = "disabled_used"
+meaning = "a button that can't be used is clicked"
+old = "Some(at) => self.enabled && holds(at, x, y),"
+new = "Some(at) => holds(at, x, y),"
+
+[[bug]]
+name = "key_without_focus"
+meaning = "Enter uses a button that doesn't have the focus"
+old = "        self.focused && self.enabled && self.area.is_some()\n    }"
+new = "        self.enabled && self.area.is_some()\n    }"
+
+[[bug]]
+name = "always_drawn"
+meaning = "drawn again although nothing looks different"
+old = "    !is_face(before.face, after.face) || before.ringed != after.ringed\n"
+new = "    true\n"
+
+[[bug]]
+name = "ring_not_drawn_again"
+meaning = "the focus moves and the screen keeps the old ring"
+old = "    !is_face(before.face, after.face) || before.ringed != after.ringed\n"
+new = "    !is_face(before.face, after.face)\n"
+
+[[bug]]
+name = "dragged_off_stays_down"
+meaning = "a held button that the mouse left still looks pressed"
+old = "        } else if !self.over {"
+new = "        } else if !self.over && !self.held {"
+
+[[bug]]
+name = "disabled_keeps_focus"
+meaning = "a button that can't be used keeps the focus"
+old = "        if !enabled {\n            self.over = false;\n            self.held = false;\n            self.focused = false;\n"
+new = "        if !enabled {\n            self.over = false;\n            self.held = false;\n"
+
+[[bug]]
+name = "disabled_looks_usable"
+meaning = "the label of a button that can't be used is as bright as any"
+old = "Face::Off => Style::Hint,"
+new = "Face::Off => Style::Caption,"
+
+[[bug]]
+name = "box_not_ticked"
+meaning = "a click leaves the checkbox as it was"
+old = "        if answer.activated {\n            self.checked = !self.checked;\n        }\n"
+new = ""
+
+[[bug]]
+name = "set_not_drawn"
+meaning = "a box that the program ticks keeps its old look on the screen"
+old = "        let changed = self.checked != checked && self.button.area().is_some();"
+new = "        let changed = false;"
+
+[[bug]]
+name = "mark_when_clear"
+meaning = "a clear box has a mark"
+old = "    if checked {"
+new = "    if true {"
+
+[[bug]]
+name = "ground_allocates"
+meaning = "each frame takes new memory"
+old = "    let colour = ground(look.face);\n    let off = is_off(look.face);\n    if look.ringed {\n        out.fill(at, MARKED, MARKED);"
+new = "    let room: Vec<u8> = Vec::with_capacity(16);\n    let colour = ground(look.face);\n    let off = is_off(look.face);\n    if look.ringed {\n        out.fill(at, MARKED, MARKED);"

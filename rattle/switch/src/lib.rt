@@ -6,7 +6,7 @@
 //! hit test of its own, `half`, because a program also has to ask what is at a point without pressing it.
 
 use draw::{Picture, Style, MARKED, OFF, ON};
-use layout::Rect;
+use layout::{holds, indented, point, shrunk, Rect};
 use scene::{Area, Node, Scene};
 use steps::Steps;
 use window::Window;
@@ -33,14 +33,6 @@ pub struct Switch {
     buttons: Window,
     ghost halves: { buttons.elements.nodes ≡ specs.halves area },
     ghost one_of_two: { on < 2 },
-}
-
-/// A coordinate of a window as `scene` has them. No window is so large that this cuts it.
-fn point(value: u32) -> i32
-    ensures { result ≡ specs.point value }
-    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
-{
-    if value > i32::MAX as u32 { i32::MAX } else { value as i32 }
 }
 
 fn half_node(id: u32, left: u32, top: u32, right: u32, bottom: u32) -> Node
@@ -147,12 +139,9 @@ impl Switch {
         spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
     {
         let Some(at) = self.area else { return None };
-        let middle = point(at.x.saturating_add(at.width / 2));
-        let right = point(at.x.saturating_add(at.width));
-        let bottom = point(at.y.saturating_add(at.height));
-        if y < point(at.y) || y >= bottom || x < point(at.x) || x >= right {
+        if !holds(at, x, y) {
             None
-        } else if x < middle {
+        } else if x < point(at.x.saturating_add(at.width / 2)) {
             Some(0)
         } else {
             Some(1)
@@ -328,28 +317,4 @@ pub fn right_half(at: Rect) -> Rect
     spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
 {
     Rect { x: at.x.saturating_add(at.width / 2), y: at.y, width: at.width - at.width / 2, height: at.height }
-}
-
-/// A place without a rim of `by` points, if it is larger than the rim.
-fn shrunk(at: Rect, by: u32) -> Rect
-    ensures { result ≡ specs.shrunk at by }
-    ensures { specs.Inside at result }
-    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
-{
-    let width = if by <= at.width / 2 { at.width - by * 2 } else { 0 };
-    let height = if by <= at.height / 2 { at.height - by * 2 } else { 0 };
-    let x = if by <= at.width / 2 { at.x.saturating_add(by) } else { at.x };
-    let y = if by <= at.height / 2 { at.y.saturating_add(by) } else { at.y };
-    Rect { x, y, width, height }
-}
-
-/// A place without its left `by` points, if it has more than those.
-fn indented(at: Rect, by: u32) -> Rect
-    ensures { result ≡ specs.indented at by }
-    ensures { specs.Inside at result }
-    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
-{
-    let width = if by <= at.width { at.width - by } else { 0 };
-    let x = if by <= at.width { at.x.saturating_add(by) } else { at.x };
-    Rect { x, y: at.y, width, height: at.height }
 }

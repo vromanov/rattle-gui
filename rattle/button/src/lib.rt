@@ -1,0 +1,606 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! A button and a checkbox. Both act when the left button of the mouse comes up over them after it went down over them,
+//! and on Enter or Space when they have the focus.
+//!
+//! What one sees of one is its `Look`, and `draw` reads nothing else of its state. So a part that says `redraw` false
+//! looks exactly as before, although it can have changed inside: a button that is held and dragged off looks at rest.
+
+use draw::{Picture, Style, BACKGROUND, FOREGROUND, HINT, HOVER, MARKED, OFF, ON};
+use layout::{holds, indented, shrunk, Rect};
+use steps::Steps;
+
+ghost { from Rattle.draw.types use Picture as Shown };
+ghost { from Rattle.layout.types use Rect as ButtonRect };
+
+/// How the ground of a part looks.
+#[derive(Clone, Copy)]
+pub enum Face {
+    /// Nothing happens to it.
+    Rest,
+    /// The mouse is over it.
+    Over,
+    /// The left button of the mouse holds it down.
+    Down,
+    /// It can't be used.
+    Off,
+}
+
+/// What one sees of a button, apart from its place and its label.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub face: Face,
+    /// It has the focus, so a ring stands around it.
+    pub ringed: bool,
+}
+
+/// What an event did to a button or a checkbox.
+#[derive(Clone, Copy)]
+pub struct Answer {
+    /// The person used it: once for one click or one key.
+    pub activated: bool,
+    /// It looks different, so it has to be drawn again.
+    pub redraw: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct Button {
+    /// Where it stands. `None`: it isn't shown, and then nothing works it.
+    area: Option<Rect>,
+    enabled: bool,
+    /// The mouse is over it.
+    over: bool,
+    /// The left button went down over it and is still down.
+    held: bool,
+    focused: bool,
+}
+
+fn is_face(one: Face, other: Face) -> bool
+    ensures same { result ≡ true → one ≡ other }
+    ensures different { result ≡ false → one ≡ other → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    match (one, other) {
+        (Face::Rest, Face::Rest) => true,
+        (Face::Over, Face::Over) => true,
+        (Face::Down, Face::Down) => true,
+        (Face::Off, Face::Off) => true,
+        _ => false,
+    }
+}
+
+/// Whether two looks differ, so that one of them has to give way on the screen.
+fn differs(before: Look, after: Look) -> bool
+    ensures same { result ≡ false → before ≡ after }
+    ensures different { result ≡ true → before ≡ after → ⊥ }
+    spec { λ run. limited_to (λ _ _ _. no_effects) this-clauses run }
+{
+    !is_face(before.face, after.face) || before.ringed != after.ringed
+}
+
+impl Button {
+    /// Not shown yet, and it can be used.
+    /// Memory: none.
+    pub fn new() -> Button
+        ensures { specs.state result ≡ specs.fresh }
+    {
+        Button { area: None, enabled: true, over: false, held: false, focused: false }
+    }
+
+    pub fn area(&self) -> Option<Rect>
+        ensures { result ≡ (specs.state self.now).area }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.area
+    }
+
+    pub fn enabled(&self) -> bool
+        ensures { result ≡ (specs.state self.now).enabled }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.enabled
+    }
+
+    pub fn focused(&self) -> bool
+        ensures { result ≡ (specs.state self.now).focused }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.focused
+    }
+
+    /// What one sees of it. One that isn't shown has nothing to see, and one that can't be used shows only that.
+    /// Steps: constant.
+    pub fn look(&self) -> Look
+        ensures { result ≡ specs.look (specs.state self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        if self.area.is_none() {
+            Look { face: Face::Rest, ringed: false }
+        } else if !self.enabled {
+            Look { face: Face::Off, ringed: false }
+        } else if !self.over {
+            Look { face: Face::Rest, ringed: self.focused }
+        } else if self.held {
+            Look { face: Face::Down, ringed: self.focused }
+        } else {
+            Look { face: Face::Over, ringed: self.focused }
+        }
+    }
+
+    /// Puts it to a place, or away. One that is put away lets go of the mouse and of the focus.
+    /// Memory: none.
+    pub fn place(&mut self, area: Option<Rect>)
+        ensures { specs.state self.new ≡ specs.placed (specs.state self.old) area }
+    {
+        self.area = area;
+        if area.is_none() {
+            self.over = false;
+            self.held = false;
+            self.focused = false;
+        }
+    }
+
+    /// Lets it be used or not. One that can't be used lets go of the mouse and of the focus.
+    /// Memory: none.
+    pub fn set_enabled(&mut self, enabled: bool) -> bool
+        ensures value { specs.state self.new ≡ specs.allowed (specs.state self.old) enabled }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.enabled = enabled;
+        if !enabled {
+            self.over = false;
+            self.held = false;
+            self.focused = false;
+        }
+        differs(before, self.look())
+    }
+
+    /// Whether a point is on it, and it can be used.
+    /// Steps: constant.
+    fn reached(&self, x: i32, y: i32) -> bool
+        ensures { result ≡ specs.reached (specs.state self.now) x y }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        match self.area {
+            Some(at) => self.enabled && holds(at, x, y),
+            None => false,
+        }
+    }
+
+    /// The mouse is at a point, which can be outside of the window. It says whether the button looks different now.
+    /// Memory: none.
+    pub fn moved(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.moved (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.over = self.reached(x, y);
+        differs(before, self.look())
+    }
+
+    /// The left button went down at a point. On the button it takes the focus and holds it. Nothing is used yet.
+    /// Memory: none.
+    pub fn down(&mut self, x: i32, y: i32) -> bool
+        ensures value { specs.state self.new ≡ specs.down (specs.state self.old) x y }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        if !self.reached(x, y) {
+            return false;
+        }
+        let before = self.look();
+        self.over = true;
+        self.held = true;
+        self.focused = true;
+        differs(before, self.look())
+    }
+
+    /// The left button came up at a point. A button that it held and that is under the point was used.
+    /// Memory: none.
+    pub fn up(&mut self, x: i32, y: i32) -> Answer
+        ensures value { specs.state self.new ≡ specs.up (specs.state self.old) x y }
+        ensures used { result.activated ≡ specs.releases (specs.state self.old) x y }
+        ensures no_redraw { result.redraw ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed {
+            result.redraw ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥
+        }
+    {
+        let before = self.look();
+        let reached = self.reached(x, y);
+        let activated = self.held && reached;
+        self.over = reached;
+        self.held = false;
+        Answer { activated, redraw: differs(before, self.look()) }
+    }
+
+    /// Enter or Space: the button is used if it has the focus.
+    /// Memory: none.
+    pub fn press(&self) -> bool
+        ensures used { result ≡ specs.presses (specs.state self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.focused && self.enabled && self.area.is_some()
+    }
+
+    /// Tab, or Shift+Tab: one that has the focus gives it up, and one that can be used takes it. It says whether the
+    /// button looks different now.
+    /// Memory: none.
+    pub fn step(&mut self) -> bool
+        ensures value { specs.state self.new ≡ specs.stepped (specs.state self.old) }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.focused = !self.focused && self.enabled && self.area.is_some();
+        differs(before, self.look())
+    }
+
+    /// Takes the focus away, for one that goes to another part. It says whether the button looks different now.
+    /// Memory: none.
+    pub fn blur(&mut self) -> bool
+        ensures value { specs.state self.new ≡ record (specs.state self.old) { focused = false } }
+        ensures no_redraw { result ≡ false → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) }
+        ensures redraw_needed { result ≡ true → specs.look (specs.state self.new) ≡ specs.look (specs.state self.old) → ⊥ }
+    {
+        let before = self.look();
+        self.focused = false;
+        differs(before, self.look())
+    }
+
+    /// Draws its ground with the ring, and its label. Nothing if it isn't shown.
+    /// Memory: room for three more commands and for the label.
+    pub fn draw(&self, label: &[u8], out: &mut Picture) -> Steps
+        requires commands { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + length label.now ≤ out.old.texts.capacity }
+        ensures commands {
+            out.new.commands.items ≡ out.old.commands.items
+              ++ specs.commands (specs.state self.now) (length out.old.texts.items) (length out.new.texts.items)
+        }
+        ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.texts (specs.state self.now).area label.now }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 3 }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length label.now }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures fast { result ≤ length label.now }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.area else { return Steps::none() };
+        let look = self.look();
+        fill_ground(at, look, out);
+        let start = out.texts.len();
+        let steps = out.say(label);
+        out.write(indented(at, at.height / 2), letters(look.face), start);
+        steps
+    }
+}
+
+fn is_off(face: Face) -> bool
+    ensures { result ≡ specs.is_off face }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match face {
+        Face::Off => true,
+        _ => false,
+    }
+}
+
+/// The letters of a label: the quiet ones on a part that can't be used.
+fn letters(face: Face) -> Style
+    ensures { result ≡ specs.style face }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match face {
+        Face::Off => Style::Hint,
+        _ => Style::Caption,
+    }
+}
+
+/// The colour of a ground. One that can't be used is as dark as the window, and has a frame instead.
+fn ground(face: Face) -> u32
+    ensures { result ≡ specs.ground face }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    match face {
+        Face::Rest => OFF,
+        Face::Over => HOVER,
+        Face::Down => ON,
+        Face::Off => BACKGROUND,
+    }
+}
+
+/// Fills the ground of a button: in its ring if it has the focus, and in a frame if it can't be used.
+/// Memory: room for two more commands.
+fn fill_ground(at: Rect, look: Look, out: &mut Picture)
+    requires { length out.old.commands.items + 2 ≤ out.old.commands.capacity }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.grounds at look }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+{
+    let colour = ground(look.face);
+    let off = is_off(look.face);
+    if look.ringed {
+        out.fill(at, MARKED, MARKED);
+        out.fill(shrunk(at, at.height / 11 + 1), colour, colour);
+    } else if off {
+        out.fill(at, OFF, OFF);
+        out.fill(shrunk(at, at.height / 22 + 1), colour, colour);
+    } else {
+        out.fill(at, colour, colour);
+    }
+}
+
+/// What one sees of a checkbox, apart from its place and its label.
+#[derive(Clone, Copy)]
+pub struct CheckLook {
+    pub button: Look,
+    /// The mark stands in the box.
+    pub marked: bool,
+}
+
+/// A box with a label, which each use ticks or clears. The mouse and the keys work it as they work a button.
+#[derive(Clone, Copy)]
+pub struct Checkbox {
+    button: Button,
+    checked: bool,
+}
+
+impl Checkbox {
+    /// Not shown yet, clear, and it can be used.
+    /// Memory: none.
+    pub fn new() -> Checkbox
+        ensures { specs.check result ≡ specs.blank }
+    {
+        Checkbox { button: Button::new(), checked: false }
+    }
+
+    pub fn checked(&self) -> bool
+        ensures { result ≡ (specs.check self.now).checked }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.checked
+    }
+
+    pub fn area(&self) -> Option<Rect>
+        ensures { result ≡ (specs.check self.now).button.area }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.button.area()
+    }
+
+    pub fn focused(&self) -> bool
+        ensures { result ≡ (specs.check self.now).button.focused }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        self.button.focused()
+    }
+
+    /// Steps: constant.
+    pub fn look(&self) -> CheckLook
+        ensures { result ≡ specs.check_look (specs.check self.now) }
+        spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+    {
+        let marked = match self.button.area() {
+            Some(_) => self.checked,
+            None => false,
+        };
+        CheckLook { button: self.button.look(), marked }
+    }
+
+    /// Ticks or clears it, for one that knows better than the last click. It says whether it looks different now.
+    /// Memory: none.
+    pub fn set(&mut self, checked: bool) -> bool
+        ensures value { specs.check self.new ≡ record (specs.check self.old) { checked = checked } }
+        ensures no_redraw { result ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) }
+        ensures redraw_needed {
+            result ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        let changed = self.checked != checked && self.button.area().is_some();
+        self.checked = checked;
+        changed
+    }
+
+    /// Memory: none.
+    pub fn place(&mut self, area: Option<Rect>)
+        ensures {
+            specs.check self.new
+              ≡ record (specs.check self.old) { button = specs.placed (specs.check self.old).button area }
+        }
+    {
+        self.button.place(area);
+    }
+
+    /// Memory: none.
+    pub fn set_enabled(&mut self, enabled: bool) -> bool
+        ensures value {
+            specs.check self.new
+              ≡ record (specs.check self.old) { button = specs.allowed (specs.check self.old).button enabled }
+        }
+        ensures no_redraw {
+            result ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        self.button.set_enabled(enabled)
+    }
+
+    /// Memory: none.
+    pub fn moved(&mut self, x: i32, y: i32) -> bool
+        ensures value {
+            specs.check self.new ≡ record (specs.check self.old) { button = specs.moved (specs.check self.old).button x y }
+        }
+        ensures no_redraw {
+            result ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        self.button.moved(x, y)
+    }
+
+    /// Memory: none.
+    pub fn down(&mut self, x: i32, y: i32) -> bool
+        ensures value {
+            specs.check self.new ≡ record (specs.check self.old) { button = specs.down (specs.check self.old).button x y }
+        }
+        ensures no_redraw {
+            result ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        self.button.down(x, y)
+    }
+
+    /// The left button came up at a point. A box that it held and that is under the point is ticked or cleared.
+    /// Memory: none.
+    pub fn up(&mut self, x: i32, y: i32) -> Answer
+        ensures value { specs.check self.new ≡ specs.check_up (specs.check self.old) x y }
+        ensures used { result.activated ≡ specs.releases (specs.check self.old).button x y }
+        ensures no_redraw {
+            result.redraw ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result.redraw ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        let answer = self.button.up(x, y);
+        if answer.activated {
+            self.checked = !self.checked;
+        }
+        Answer { activated: answer.activated, redraw: answer.redraw || answer.activated }
+    }
+
+    /// Enter or Space: a box with the focus is ticked or cleared.
+    /// Memory: none.
+    pub fn press(&mut self) -> Answer
+        ensures value { specs.check self.new ≡ specs.check_pressed (specs.check self.old) }
+        ensures used { result.activated ≡ specs.presses (specs.check self.old).button }
+        ensures { result.redraw ≡ result.activated }
+        ensures no_redraw {
+            result.redraw ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result.redraw ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        let activated = self.button.press();
+        if activated {
+            self.checked = !self.checked;
+        }
+        Answer { activated, redraw: activated }
+    }
+
+    /// Memory: none.
+    pub fn step(&mut self) -> bool
+        ensures value {
+            specs.check self.new ≡ record (specs.check self.old) { button = specs.stepped (specs.check self.old).button }
+        }
+        ensures no_redraw {
+            result ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        self.button.step()
+    }
+
+    /// Memory: none.
+    pub fn blur(&mut self) -> bool
+        ensures value {
+            specs.check self.new
+              ≡ record (specs.check self.old) { button = record (specs.check self.old).button { focused = false } }
+        }
+        ensures no_redraw {
+            result ≡ false → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old)
+        }
+        ensures redraw_needed {
+            result ≡ true → specs.check_look (specs.check self.new) ≡ specs.check_look (specs.check self.old) → ⊥
+        }
+    {
+        self.button.blur()
+    }
+
+    /// Draws the box with its mark, and the label beside it. Nothing if it isn't shown.
+    /// Memory: room for four more commands and for the label.
+    pub fn draw(&self, label: &[u8], out: &mut Picture) -> Steps
+        requires commands { length out.old.commands.items + 4 ≤ out.old.commands.capacity }
+        requires texts { length out.old.texts.items + length label.now ≤ out.old.texts.capacity }
+        ensures commands {
+            out.new.commands.items ≡ out.old.commands.items
+              ++ specs.check_commands (specs.check self.now) (length out.old.texts.items) (length out.new.texts.items)
+        }
+        ensures texts { out.new.texts.items ≡ out.old.texts.items ++ specs.texts (specs.check self.now).button.area label.now }
+        ensures short { length out.new.commands.items ≤ length out.old.commands.items + 4 }
+        ensures bounded { length out.new.texts.items ≤ length out.old.texts.items + length label.now }
+        ensures capacity {
+            (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+        }
+        ensures fast { result ≤ length label.now }
+        spec { λ run. limited_to (λ _ _ _ _. no_effects) this-clauses run }
+    {
+        let Some(at) = self.button.area() else { return Steps::none() };
+        let look = self.button.look();
+        let side = box_side(at);
+        fill_box(box_of(at), look, self.checked, out);
+        let start = out.texts.len();
+        let steps = out.say(label);
+        out.write(indented(at, side.saturating_add(at.height / 4)), letters(look.face), start);
+        steps
+    }
+}
+
+/// The side of a checkbox's box: five eighths of its height.
+fn box_side(at: Rect) -> u32
+    ensures { result ≡ specs.box_side at }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    at.height / 8 * 5
+}
+
+/// The box of a checkbox: at the left of its place, in the middle of its height.
+fn box_of(at: Rect) -> Rect
+    ensures { result ≡ specs.box_of at }
+    ensures { specs.Within at result }
+    spec { λ run. limited_to (λ _ _. no_effects) this-clauses run }
+{
+    let side = box_side(at);
+    let width = if side <= at.width { side } else { at.width };
+    Rect { x: at.x, y: at.y.saturating_add((at.height - side) / 2), width, height: side }
+}
+
+/// Fills the box: its border, which is the ring if it has the focus, its ground, and the mark if it is ticked.
+/// Memory: room for three more commands.
+fn fill_box(at: Rect, look: Look, checked: bool, out: &mut Picture)
+    requires { length out.old.commands.items + 3 ≤ out.old.commands.capacity }
+    ensures commands { out.new.commands.items ≡ out.old.commands.items ++ specs.box_fills at look checked }
+    ensures texts { out.new.texts.items ≡ out.old.texts.items }
+    ensures capacity {
+        (out.new.commands.capacity ≡ out.old.commands.capacity) × (out.new.texts.capacity ≡ out.old.texts.capacity)
+    }
+    spec { λ run. limited_to (λ _ _ _ _ _. no_effects) this-clauses run }
+{
+    let colour = ground(look.face);
+    let off = is_off(look.face);
+    let border = if look.ringed { MARKED } else if off { OFF } else { HINT };
+    let thick = if look.ringed { at.height / 7 + 1 } else { at.height / 16 + 1 };
+    out.fill(at, border, border);
+    out.fill(shrunk(at, thick), colour, colour);
+    if checked {
+        let mark = if off { HINT } else { FOREGROUND };
+        out.fill(shrunk(at, at.height / 4 + 1), mark, mark);
+    }
+}

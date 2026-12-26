@@ -1,0 +1,174 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌≤◌
+from Rattle.button.types use Button, CheckLook, Checkbox, Face, Look
+from Rattle.draw.specs use filled, written
+from Rattle.draw.types use Command, Style
+from Rattle.layout.specs use holds, indented, shrunk, sum
+pub from Rattle.layout.specs use Within
+from Rattle.layout.types use Rect
+from RattleIntegers.Integer use ℤ
+from native.Bool use leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- All of a button's state. What one sees of it is `look` of this.
+abbrev pub State : Type 0
+State = record { area : Option Rect; enabled : Bool; over : Bool; held : Bool; focused : Bool; }
+
+abbrev pub state : Button → State
+state button = record {
+  area = button.area; enabled = button.enabled; over = button.over; held = button.held; focused = button.focused;
+}
+
+abbrev pub fresh : State
+fresh = record { area = none; enabled = true; over = false; held = false; focused = false; }
+
+abbrev pub shown : Option Rect → Bool
+shown none = false
+shown (some _) = true
+
+-- The face of a button that is shown and can be used.
+abbrev pub face : (over held : Bool) → Face
+face over held = cond over (cond held Face.Down Face.Over) Face.Rest
+
+abbrev pub look_of : (shown enabled over held focused : Bool) → Look
+look_of false _ _ _ _ = record { face = Face.Rest; ringed = false; }
+look_of true false _ _ _ = record { face = Face.Off; ringed = false; }
+look_of true true over held focused = record { face = face over held; ringed = focused; }
+
+-- A button that isn't shown has nothing to see, and one that can't be used shows only that.
+abbrev pub look : State → Look
+look s = look_of (shown s.area) s.enabled s.over s.held s.focused
+
+-- Put away, it lets go of the mouse and of the focus.
+abbrev pub placed : State → Option Rect → State
+placed s none = record { area = none; enabled = s.enabled; over = false; held = false; focused = false; }
+placed s (some at) = record { area = some at; enabled = s.enabled; over = s.over; held = s.held; focused = s.focused; }
+
+abbrev pub allowed : State → Bool → State
+allowed s true = record { area = s.area; enabled = true; over = s.over; held = s.held; focused = s.focused; }
+allowed s false = record { area = s.area; enabled = false; over = false; held = false; focused = false; }
+
+-- Whether a point is on a button that can be used.
+abbrev pub reached_at : (area : Option Rect) → (enabled : Bool) → ℤ → ℤ → Bool
+reached_at none _ _ _ = false
+reached_at (some at) enabled x y = enabled && holds at x y
+
+abbrev pub reached : State → ℤ → ℤ → Bool
+reached s x y = reached_at s.area s.enabled x y
+
+abbrev pub moved : State → ℤ → ℤ → State
+moved s x y = record { area = s.area; enabled = s.enabled; over = reached s x y; held = s.held; focused = s.focused; }
+
+abbrev pub down_on : State → Bool → State
+down_on s false = s
+down_on s true = record { area = s.area; enabled = s.enabled; over = true; held = true; focused = true; }
+
+abbrev pub down : State → ℤ → ℤ → State
+down s x y = down_on s (reached s x y)
+
+-- The button is used when the left button of the mouse comes up over it after it went down on it.
+abbrev pub releases : State → ℤ → ℤ → Bool
+releases s x y = s.held && reached s x y
+
+abbrev pub up : State → ℤ → ℤ → State
+up s x y = record { area = s.area; enabled = s.enabled; over = reached s x y; held = false; focused = s.focused; }
+
+abbrev pub presses : State → Bool
+presses s = s.focused && s.enabled && shown s.area
+
+abbrev pub stepped : State → State
+stepped s = record {
+  area = s.area; enabled = s.enabled; over = s.over; held = s.held;
+  focused = not s.focused && s.enabled && shown s.area;
+}
+
+abbrev pub style : Face → Style
+style Face.Off = Style.Hint
+style _ = Style.Caption
+
+abbrev pub is_off : Face → Bool
+is_off Face.Off = true
+is_off _ = false
+
+abbrev pub ground : Face → ℕ
+ground Face.Rest = 0x322d2a
+ground Face.Over = 0x463f3a
+ground Face.Down = 0x5a5048
+ground Face.Off = 0x1e1a18
+
+abbrev pub twice : Rect → (by colour outer : ℕ) → List Command
+twice at by colour outer = [ filled at outer outer, filled (shrunk at by) colour colour ]
+
+abbrev pub grounds_of : Rect → (face : Face) → (ringed off : Bool) → List Command
+grounds_of at face true _ = twice at (at.height / 11 + 1) (ground face) 0xffffff
+grounds_of at face false true = twice at (at.height / 22 + 1) (ground face) 0x322d2a
+grounds_of at face false false = [ filled at (ground face) (ground face) ]
+
+-- The ground of a button: in its ring if it has the focus, and in a frame if it can't be used.
+abbrev pub grounds : Rect → Look → List Command
+grounds at look = grounds_of at look.face look.ringed (is_off look.face)
+
+abbrev pub commands : State → (from to : ℕ) → List Command
+commands s from to = elim s.area [
+  | none ↦ []
+  | some at ↦ grounds at (look s) ++ [ written (indented at (at.height / 2)) (style (look s).face) from to ]
+]
+
+abbrev pub texts : Option Rect → List ℕ → List ℕ
+texts none label = []
+texts (some _) label = label
+
+-- All of a checkbox's state.
+abbrev pub Check : Type 0
+Check = record { button : State; checked : Bool; }
+
+abbrev pub check : Checkbox → Check
+check box = record { button = state box.button; checked = box.checked; }
+
+abbrev pub blank : Check
+blank = record { button = fresh; checked = false; }
+
+abbrev pub check_look : Check → CheckLook
+check_look c = record { button = look c.button; marked = shown c.button.area && c.checked; }
+
+abbrev pub flipped : Bool → Bool → Bool
+flipped used checked = cond used (not checked) checked
+
+abbrev pub check_up : Check → ℤ → ℤ → Check
+check_up c x y = record { button = up c.button x y; checked = flipped (releases c.button x y) c.checked; }
+
+abbrev pub check_pressed : Check → Check
+check_pressed c = record { button = c.button; checked = flipped (presses c.button) c.checked; }
+
+abbrev pub box_side : Rect → ℕ
+box_side at = at.height / 8 * 5
+
+abbrev pub box_of : Rect → Rect
+box_of at = record {
+  x = at.x; y = sum at.y ((at.height - box_side at) / 2);
+  width = cond (leb (box_side at) at.width) (box_side at) at.width; height = box_side at;
+}
+
+abbrev pub border : (ringed off : Bool) → ℕ
+border true _ = 0xffffff
+border false true = 0x322d2a
+border false false = 0xa8a29c
+
+abbrev pub mark : Rect → (off checked : Bool) → List Command
+mark at _ false = []
+mark at true true = [ filled (shrunk at (at.height / 4 + 1)) 0xa8a29c 0xa8a29c ]
+mark at false true = [ filled (shrunk at (at.height / 4 + 1)) 0xf0f0f0 0xf0f0f0 ]
+
+-- The box: its border, which is the ring if it has the focus, its ground, and the mark if it is ticked.
+abbrev pub box_fills : Rect → Look → (checked : Bool) → List Command
+box_fills at look checked =
+  twice at (cond look.ringed (at.height / 7 + 1) (at.height / 16 + 1)) (ground look.face) (border look.ringed (is_off look.face))
+    ++ mark at (is_off look.face) checked
+
+abbrev pub check_commands : Check → (from to : ℕ) → List Command
+check_commands c from to = elim c.button.area [
+  | none ↦ []
+  | some at ↦ box_fills (box_of at) (look c.button) c.checked
+      ++ [ written (indented at (sum (box_side at) (at.height / 4))) (style (look c.button).face) from to ]
+]

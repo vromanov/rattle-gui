@@ -1,6 +1,7 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.draw.specs use filled, written
 from Rattle.draw.types use Command, Style
+from Rattle.layout.specs use holds_at, indented, point, shrunk, sum
 from Rattle.layout.types use Rect
 from Rattle.scene.types use Area, Node
 from Rattle.switch.types use Switch
@@ -23,10 +24,6 @@ state switch = record { area = switch.area; on = switch.on; focus = switch.butto
 abbrev pub hidden : State
 hidden = record { area = none; on = 0; focus = none; }
 
--- A coordinate as `scene` has them.
-abbrev pub point : ℕ → ℤ
-point value = ℤ.pos (min value 2147483647)
-
 abbrev pub node : (id left top right bottom : ℕ) → Node
 node id left top right bottom = record {
   depth = 0; id = id;
@@ -39,9 +36,6 @@ nothing = record {
   depth = 0; id = 0; area = record { left = ℤ.pos 0; top = ℤ.pos 0; right = ℤ.pos 0; bottom = ℤ.pos 0; };
   visible = false; enabled = false;
 }
-
-abbrev pub sum : ℕ → ℕ → ℕ
-sum a b = min (a + b) 4294967295
 
 abbrev pub halves : Option Rect → List Node
 halves none = [ nothing, nothing ]
@@ -56,17 +50,12 @@ placed old area = record {
   area = area; on = old.on; focus = elim area [ | none ↦ none | some _ ↦ old.focus ];
 }
 
--- Which half holds a point. No half holds a point left of the window or above it.
-abbrev pub half_of : Rect → ℕ → ℕ → Option ℕ
-half_of at x y =
-  cond (leb (min at.x 2147483647) x && ltb x (min (sum at.x at.width) 2147483647)
-      && leb (min at.y 2147483647) y && ltb y (min (sum at.y at.height) 2147483647))
-    (cond (ltb x (min (sum at.x (at.width / 2)) 2147483647)) (some 0) (some 1))
-    none
-
+-- Which half holds a point.
 abbrev pub half : Option Rect → ℤ → ℤ → Option ℕ
 half none _ _ = none
-half (some at) (ℤ.pos x) (ℤ.pos y) = half_of at x y
+half (some at) (ℤ.pos x) (ℤ.pos y) = cond (holds_at at x y)
+  (cond (ltb x (min (sum at.x (at.width / 2)) 2147483647)) (some 0) (some 1))
+  none
 half (some at) _ _ = none
 
 -- A click on a half gives it the focus and turns the switch to it.
@@ -109,24 +98,6 @@ left_half at = record { x = at.x; y = at.y; width = at.width / 2; height = at.he
 
 abbrev pub right_half : Rect → Rect
 right_half at = record { x = sum at.x (at.width / 2); y = at.y; width = at.width - at.width / 2; height = at.height; }
-
-abbrev pub shrunk : Rect → ℕ → Rect
-shrunk at by = record {
-  x = cond (leb by (at.width / 2)) (sum at.x by) at.x;
-  y = cond (leb by (at.height / 2)) (sum at.y by) at.y;
-  width = cond (leb by (at.width / 2)) (at.width - by * 2) 0;
-  height = cond (leb by (at.height / 2)) (at.height - by * 2) 0;
-}
-
-abbrev pub indented : Rect → ℕ → Rect
-indented at by = record {
-  x = cond (leb by at.width) (sum at.x by) at.x; y = at.y; width = cond (leb by at.width) (at.width - by) 0; height = at.height;
-}
-
--- The first lies over the second, or on a part of it.
-abbrev pub Inside : Rect → Rect → Type 0
-Inside whole part = (whole.x ≤ part.x) × (part.x + part.width ≤ whole.x + whole.width)
-  × (whole.y ≤ part.y) × (part.y + part.height ≤ whole.y + whole.height)
 
 abbrev pub colour : Bool → ℕ
 colour on = cond on 5918792 3288362
