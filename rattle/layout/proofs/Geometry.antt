@@ -1,8 +1,8 @@
 -- Two halves that are cut up make a whole that is cut up.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
-from Rattle.layout.specs use Added, AllApart, Apart, CutAt, Cuts, Fair, Kept, Laid, Tiled, Within, areas, bottom_of, cuts_in, left_of,
-  right_of, share_of, top_of
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front
+from Rattle.layout.specs use Added, AllApart, Apart, Cuts, Fair, Kept, Laid, Tiled, Within, areas, bottom_of,
+  cuts_in, left_of, right_of, share_of, top_of
 from Rattle.layout.types use Rect
 from native.List use drop, drop-drop, get_elem?, length
 from native.Nat use div-le_of_le-mul, mul-le-mul_left

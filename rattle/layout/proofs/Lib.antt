@@ -10,25 +10,24 @@ pub mod Sums
 
 from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌*◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_written
-from Rattle.layout.crate.needs use find_down-returns-clause-fast-goal, cut-returns-clause-exact-goal,
-  cut-returns-then-weight-eq0-clause-exact-goal, descend-loop-high-preserved-goal, descend-returns-clause-fast-goal,
-  descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal, find_down-returns-clause-only-goal,
-  find_down-returns-then-y-height-clause-miss-goal, tile_with_sums-returns-clause-ascending-goal,
-  tile_with_sums-returns-clause-laid-goal, find-returns-clause-miss-goal, place-returns-clause-depth-goal,
-  place_with-in_bounds-waiting-goal, place_with-in_bounds-waiting-2-goal, place_with-in_bounds-waiting-3-goal,
+from Rattle.layout.crate.needs use find_down-returns-clause-fast-goal, descend-loop-high-preserved-goal,
+  descend-returns-clause-fast-goal, descend-returns-clause-hit-goal, find_down-returns-clause-hit-goal,
+  find_down-returns-clause-only-goal, find_down-returns-then-y-height-clause-miss-goal,
+  tile_with_sums-returns-clause-ascending-goal, tile_with_sums-returns-clause-laid-goal,
+  place-returns-clause-depth-goal, place_with-in_bounds-waiting-goal, place_with-in_bounds-waiting-2-goal,
   place_with-loop-high-init-goal, place_with-loop-high-preserved-goal, place_with-returns-goal,
-  place_with-returns-clause-rest-goal, tile-returns-clause-apart-goal, tile-returns-clause-by_weight-goal,
-  tile-returns-clause-inside-goal, tile-returns-clause-no_gaps-goal, tile_with_sums-loop-i-preserved-goal,
-  tile_with_sums-place-placed-requires-clause-unnamed-1-goal, tile_with_sums-returns-clause-by_weight-goal
+  place_with-returns-clause-rest-goal, tile-returns-clause-by_weight-goal, tile-returns-clause-no_gaps-goal,
+  tile_with_sums-loop-i-preserved-goal, tile_with_sums-place-placed-requires-clause-unnamed-1-goal,
+  tile_with_sums-returns-clause-by_weight-goal
 from Rattle.layout.crate.proofs.Depth use ahead_deepest, climbs, laid_depth
 from Rattle.layout.crate.proofs.Descent use arrived, at_first, go_bottom, go_left, go_right, go_top, laid_first,
-  middle_cut, moved, nowhere, only_here, relaid, weighed_cut
+  moved, nowhere, only_here, relaid
 from Rattle.layout.crate.proofs.Geometry use laid_cuts, retiled
 from Rattle.layout.crate.proofs.Rounds use before_next, carried, joins_beside, joins_stacked, one_waits, place_left, placing_cut,
   placing_end, placing_next, placing_start
 from Rattle.layout.crate.proofs.Sums use at_is, found_at, running_ascends, running_at, sum_next, written_right
-from Rattle.layout.specs use Added, AllApart, Ascending, CutAt, Down, Enough, Has, Kept, Laid, LaidOut, Placing, Tiled, ahead, areas, at, bottom_of, deepest,
-  left_of, right_of, share_of, sum_to, top_of, total, used, window
+from Rattle.layout.specs use Added, Ascending, Down, Enough, Has, Kept, Laid, LaidOut, Placing, Tiled, ahead, areas,
+  at, bottom_of, deepest, left_of, right_of, share_of, sum_to, top_of, total, used, window
 use Rattle.layout.crate.proofs.Counting as counting
 from Prim.Native.Nat use log2, min
 from Rattle.layout.types use Rect, Waiting
@@ -37,28 +36,10 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
--- All weigh nothing, so the items are cut in the middle.
-pub cut-returns-then-weight-eq0-clause-exact {𝓁} : cut-returns-then-weight-eq0-clause-exact-goal {𝓁}
-cut-returns-then-weight-eq0-clause-exact known =
-  let sums = known.args.sums.now in
-  middle_cut (at sums) known.args.low known.args.high (omega known.requires)
-    (omega (known.weight.is, known.if-weight-eq0.is, at_is sums _ _ known.element-sums.is, at_is sums _ _ known.element-sums-2.is))
-
-pub cut-returns-clause-exact {𝓁} : cut-returns-clause-exact-goal {𝓁}
-cut-returns-clause-exact known =
-  let sums = known.args.sums.now in
-  let so_far = known.loop-first.invariant in
-  let at_high = at_is sums _ _ known.element-sums.is in
-  let at_low = at_is sums _ _ known.element-sums-2.is in
-  let met : known.loop-first.last ≤ known.loop-first.first = known.loop-first-test.is in
-  weighed_cut sums known.args.low known.args.high known.loop-first.first known.goal.result so_far.0
-    (omega (so_far.1, so_far.2)) (omega known.requires)
-    (omega (known.weight.is, known.if-weight-eq0.is, at_low, at_high))
-    (omega (known.goal.is, known.weight.is, at_low, at_high))
-    so_far.3 (λ i x from_first short found. so_far.4 i x (omega (from_first, met)) short found)
+pub ruleset default_tactic = (auto, with_elements, at_bound, at_take)
 
 shares : (whole : ℕ) {front front' back back' : ℕ} → front ≡ front' → back ≡ back'
   → share_of whole front back ≡ share_of whole front' back'
@@ -91,13 +72,6 @@ place_with-in_bounds-waiting-2 known =
     (omega known.requires) (omega known.if-high-gt1-then-high-gt1.is) light
     (omega (inside, known.ranges.sums-length, known.wide_words.address_space))
     (climbs sums known.args.end known.requires.unnamed-1.2 inside) enough so_far.0
-
-pub place_with-in_bounds-waiting-3 {𝓁} : place_with-in_bounds-waiting-3-goal {𝓁}
-place_with-in_bounds-waiting-3 known =
-  let more : known.loop-high.high < known.args.end =
-    elim known.after-if-high-end-2.branch [ | inl way ↦ way.if-high-end.is | inr way ↦ absurd (omega (way.if-high-gt1.is, known.if-high-gt1-then-high-gt1.is)) ] in
-  omega (known.top.is, (one_waits (at known.args.sums.now) _ known.loop-high.top known.loop-high.waiting known.loop-high.high
-    known.args.end more known.loop-high.invariant.0.2).0)
 
 pub place_with-loop-high-init {𝓁} : place_with-loop-high-init-goal {𝓁}
 place_with-loop-high-init known = (
@@ -299,21 +273,6 @@ filled : (sizes : List ℕ) (made before after out : List Rect) {n : ℕ} → be
 filled sizes made before after out is_made is_out count all same =
   all_used sizes after (same ∙ ap length is_made ∙ count ∙ all) ∙ is_out
 
-pub tile-returns-clause-inside {𝓁} : tile-returns-clause-inside-goal {𝓁}
-tile-returns-clause-inside known =
-  subst (λ out. (i : ℕ) (r : Rect) → get_elem? out i ≡ some r
-    → (r.x + r.width ≤ known.args.width) × (r.y + r.height ≤ known.args.height))
-    (filled known.args.sizes.now _ _ _ _ known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after
-      known.vec!from_elem-out.ensures.len known.vec!len-2.ensures.value known.tile_into-steps.ensures.out_rest.0)
-    known.tile_into-steps.ensures.inside
-
-pub tile-returns-clause-apart {𝓁} : tile-returns-clause-apart-goal {𝓁}
-tile-returns-clause-apart known =
-  subst AllApart
-    (filled known.args.sizes.now _ _ _ _ known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after
-      known.vec!from_elem-out.ensures.len known.vec!len-2.ensures.value known.tile_into-steps.ensures.out_rest.0)
-    known.tile_into-steps.ensures.apart
-
 pub tile-returns-clause-no_gaps {𝓁} : tile-returns-clause-no_gaps-goal {𝓁}
 tile-returns-clause-no_gaps known =
   subst (λ out. 0 < length known.args.sizes.now → areas out ≡ known.args.width * known.args.height)
@@ -329,11 +288,6 @@ tile-returns-clause-by_weight known =
     (filled known.args.sizes.now _ _ _ _ known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after
       known.vec!from_elem-out.ensures.len known.vec!len-2.ensures.value known.tile_into-steps.ensures.out_rest.0)
     known.tile_into-steps.ensures.by_weight
--- The loop ended, so it has looked at every rectangle.
-pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
-find-returns-clause-miss known j r _ at_j has =
-  known.loop-i.invariant.0 j r
-    (omega (at_bound known.args.rects.now j at_j, known.len.ensures.value, known.loop-i-test.is)) at_j has
 
 -- ---- Going down to a point
 

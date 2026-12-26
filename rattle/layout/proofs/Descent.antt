@@ -3,7 +3,6 @@ from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.layout.crate.proofs.Depth use climbs, halved_first, halved_second
 from Rattle.layout.crate.proofs.Geometry use laid_count, laid_cuts
-from Rattle.layout.crate.proofs.Sums use at_is, found_at
 from Rattle.layout.specs use AllApart, Ascending, CutAt, Down, Has, Inside, Laid, LaidOut, at, bottom_of, left_of, right_of, share_of, top_of,
   window
 from Rattle.layout.types use Rect
@@ -253,23 +252,6 @@ moved P {cuts} {cuts'} {low} {low'} {high} {high'} {x} {x'} {y} {y'} {width} {wi
               (subst (λ it. P cuts' low' high' (record { x = x'; y = y'; width = width'; height = it })) (sym g) is))))))
 
 -- ---- What `cut` finds
-
-pub middle_cut : (sum : ℕ → ℕ) (low high : ℕ) → low + 1 < high → sum high ≤ sum low → CutAt sum low high (low + (high - low) / 2)
-middle_cut sum low high long nothing =
-  (omega long, omega long, (λ _. refl), (λ weighs. absurd (omega (weighs, nothing))), (λ weighs. absurd (omega (weighs, nothing))))
-
-pub weighed_cut : (sums : List ℕ) (low high first goal : ℕ) → low < first → first < high → high < length sums
-  → at sums low < at sums high → goal ≡ at sums low + ((at sums high - at sums low) - (at sums high - at sums low) / 2)
-  → ((i x : ℕ) → low < i → i < first → get_elem? sums i ≡ some x → x < goal)
-  → ((i x : ℕ) → first ≤ i → i + 1 < high → get_elem? sums i ≡ some x → goal ≤ x) → CutAt (at sums) low high first
-weighed_cut sums low high first goal above below inside weighs is_goal before after = (
-    above,
-    below,
-    (λ nothing. absurd (omega (nothing, weighs))),
-    (λ _ i over under. omega (before i (at sums i) over under (found_at sums i (omega (under, below, inside))), is_goal)),
-    (λ _ short. let same : first ≤ first = omega in
-      omega (after first (at sums first) same short (found_at sums first (omega (below, inside))), is_goal))
-  )
 
 -- ---- The first items of a longer list
 

@@ -8,7 +8,6 @@ from Rattle.layout.specs use Down, Has, Kept, Placing, at, sum_to
 from Rattle.layout.types use Rect
 from RattleOwnership.References use RefValue
 from native.List use get_elem?, length
-from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
 
