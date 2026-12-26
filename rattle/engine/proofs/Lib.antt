@@ -5,13 +5,13 @@ pub mod Zooming
 
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.animation.types use Animation
-from Rattle.engine.crate.needs use impl-Driver-step-returns-clause-one_way-goal, impl-Driver-step-returns-clause-passed-goal
-from Rattle.engine.crate.proofs.Zooming use div_up, grows
-from Rattle.engine.specs use Follows, Holds, OneWay, grown, solid, Redrawn, after_answer, before_answer, effect_of, ends_after, finished,
-  fresh, is_ends_if_changed, is_new, is_some, is_zoom, less_motion, motion, palette_after, runs, scene_of, shown, ticked, timer_of,
-  value, zoom_after
-from Rattle.engine.types use All, Animate, Area, Colours, Effect, Ends, EndsIfChanged, Free, Keep, Less, Mark, Moves, Nothing,
-  Passes, Redraw, Scene, Start, Steps as Passing, Stop, Take, Timer, Zoom
+from Rattle.engine.crate.needs use impl-Driver-step-returns-clause-passed-goal
+from Rattle.engine.crate.proofs.Zooming use grows
+from Rattle.engine.specs use Follows, Redrawn, after_answer, before_answer, effect_of, ends_after, finished, fresh,
+    is_ends_if_changed, is_new, is_some, is_zoom, less_motion, motion, palette_after, runs, scene_of, ticked, timer_of,
+    value, zoom_after
+from Rattle.engine.types use All, Animate, Area, Colours, Effect, Ends, EndsIfChanged, Free, Keep, Less, Mark, Moves,
+    Nothing, Passes, Redraw, Scene, Start, Steps as Passing, Stop, Take, Timer
 from native.Bool use ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -24,7 +24,9 @@ from Rattle.steps.contracts use Steps-read-Hidden
 from std.List use [], ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub ruleset default_tactic = (auto, grows)
 
 -- One input more is passed on. It costs a round and what `step` takes, which the program bounds.
 pub impl-Driver-feed-loop-input-preserved {𝓁} : ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄
@@ -97,88 +99,6 @@ either false b (inr is_yes) = is_yes
 
 neither : (a b : Bool) → a ≡ false → b ≡ false → (a || b) ≡ false
 neither a b one other = ap (λ x. x || b) one ∙ other
-
-one_way : (zoom : Zoom) (a b : ℕ) → a ≤ b → OneWay zoom a b
-one_way zoom a b later =
-  ( (λ opens.
-      let is_a : shown zoom a ≡ grown zoom.tile zoom.area a = ap (λ o. grown zoom.tile zoom.area (cond o a (1000 - a))) opens in
-      let is_b : shown zoom b ≡ grown zoom.tile zoom.area b = ap (λ o. grown zoom.tile zoom.area (cond o b (1000 - b))) opens in
-      let low : solid zoom a ≡ a * 255 / 1000 = ap (λ o. cond o a (1000 - a) * 255 / 1000) opens in
-      let high : solid zoom b ≡ b * 255 / 1000 = ap (λ o. cond o b (1000 - b) * 255 / 1000) opens in
-      ( subst (λ r. Holds r (shown zoom a)) (sym is_b) (subst (λ r. Holds (grown zoom.tile zoom.area b) r) (sym is_a)
-          (grows zoom.tile zoom.area a b later))
-      , omega (low, high, later) ))
-  , (λ closes.
-      let is_a : shown zoom a ≡ grown zoom.tile zoom.area (1000 - a) = ap (λ o. grown zoom.tile zoom.area (cond o a (1000 - a))) closes in
-      let is_b : shown zoom b ≡ grown zoom.tile zoom.area (1000 - b) = ap (λ o. grown zoom.tile zoom.area (cond o b (1000 - b))) closes in
-      let low : solid zoom a ≡ (1000 - a) * 255 / 1000 = ap (λ o. cond o a (1000 - a) * 255 / 1000) closes in
-      let high : solid zoom b ≡ (1000 - b) * 255 / 1000 = ap (λ o. cond o b (1000 - b) * 255 / 1000) closes in
-      ( subst (λ r. Holds r (shown zoom b)) (sym is_a) (subst (λ r. Holds (grown zoom.tile zoom.area (1000 - a)) r) (sym is_b)
-          (grows zoom.tile zoom.area (1000 - b) (1000 - a) (omega later)))
-      , omega (low, high, later) ))
-  )
-
--- A zoom runs on only if no new one started, and then time only moved its animation on.
-pub impl-Driver-step-returns-clause-one_way {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄
-  → ⦃the-FrameList-read : FrameList-read-Hidden {𝓁}⦄ → impl-Driver-step-returns-clause-one_way-goal {𝓁}
-impl-Driver-step-returns-clause-one_way generics known = λ z was now kept.
-  let m0 = known.args.self.old.motion in
-  let entered : (m0.passed ≤ known.match-effect.motion.passed) × (known.match-effect.motion.lasts ≡ m0.lasts) =
-    elim known.match-effect.branch [
-      | inl way ↦
-        let u = way.update-motion.ensures in
-        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) (u.never_back (λ bad. grind only bad))
-        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length )
-      | inr (inl way) ↦
-        let u = way.update-motion-in-Steps.ensures in
-        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) (u.never_back (λ bad. grind only bad))
-        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length )
-      | inr (inr (inl way)) ↦
-        let u = way.update-motion-in-Less.ensures in
-        let later : m0.passed ≤ way.update-motion-in-Less.result.passed = elim way.if-less.branch [
-          | inl on ↦ u.never_back (λ bad. grind only (on.event-is, bad))
-          | inr off ↦ omega (u.reduced_off off.event-is).0
-        ] in
-        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) later
-        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length )
-      | inr (inr (inr (inl way))) ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) omega, ap (λ m. m.lasts) way.motion-is)
-      | inr (inr (inr (inr (inl way)))) ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) omega, ap (λ m. m.lasts) way.motion-is)
-      | inr (inr (inr (inr (inr way)))) ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) omega, ap (λ m. m.lasts) way.motion-is)
-    ] in
-  let m2 = known.after-if-is_stale.motion in
-  let settled : (m0.passed ≤ m2.passed) × (m2.lasts ≡ m0.lasts) =
-    elim known.after-if-is_stale.branch [
-      | inl way ↦
-        let u = way.update-motion-then-is_over.ensures in
-        let later : known.match-effect.motion.passed ≤ way.update-motion-then-is_over.result.passed =
-          u.never_back (λ bad. grind only bad) in
-        ( subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) (omega (entered.0, later))
-        , ap (λ m. m.lasts) way.motion-is ∙ u.same_length ∙ entered.1 )
-      | inr way ↦ (subst (λ m. m0.passed ≤ m.passed) (sym way.motion-is) entered.0, ap (λ m. m.lasts) way.motion-is ∙ entered.1)
-    ] in
-  let zoom_is : known.match-animate.zoom ≡ some z = sym (ap (λ d. d.zoom) known.end-self) ∙ now in
-  let motion_is : known.args.self.new.motion ≡ known.match-animate.motion = ap (λ d. d.motion) known.end-self in
-  let goal : (known.match-animate.motion.passed ≡ m2.passed) × (known.match-animate.motion.lasts ≡ m2.lasts) =
-    elim known.match-animate.branch [
-      | inl way ↦ (ap (λ m. m.passed) way.motion-is, ap (λ m. m.lasts) way.motion-is)
-      | inr (inl way) ↦ absurd (grind only (sym way.zoom-is, zoom_is))
-      | inr (inr way) ↦ absurd (elim way.if-is_running-in-Moves.branch [
-          | inl run ↦ elim known.if-is_taken.branch [
-              | inl taken ↦ grind only (taken.scene-is, kept)
-              | inr not ↦ grind only (not.if-is_taken.is, way.is_taken-is, run.is_taken-is)
-            ]
-          | inr stopped ↦ grind only (sym stopped.zoom-is, sym way.zoom-is, zoom_is)
-        ])
-    ] in
-  let lasting = known.ranges.self-invariant.lasting in
-  let later : value m0 ≤ value known.args.self.new.motion =
-    let same : known.args.self.new.motion.lasts ≡ m0.lasts = ap (λ m. m.lasts) motion_is ∙ goal.1 ∙ settled.1 in
-    let further : m0.passed ≤ known.args.self.new.motion.passed =
-      omega (ap (λ m. m.passed) motion_is, goal.0, settled.0) in
-    let up : m0.passed * 1000 / m0.lasts ≤ known.args.self.new.motion.passed * 1000 / m0.lasts =
-      div_up _ _ m0.lasts (omega lasting.0) (omega further) in
-    subst (λ l. value m0 ≤ known.args.self.new.motion.passed * 1000 / l) (sym same) up in
-  one_way z (value m0) (value known.args.self.new.motion) later
 
 -- Each branch of `step` gives what the specification says about that part.
 pub impl-Driver-step-returns-clause-passed {𝓁} : ⦃the-Steps-read : Steps-read-Hidden {𝓁}⦄
