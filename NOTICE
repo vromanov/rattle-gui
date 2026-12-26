@@ -2,3 +2,8 @@ rattle-gui
 Copyright 2026 vromanov
 
 Licensed under the Apache License, Version 2.0. See LICENSE.
+
+The programs built from it, `gallery.exe`, hold code of others, under the Apache License 2.0:
+
+- the standard library of Rattle, Copyright 2026 Anthropic PBC, https://github.com/anthropics/rattle
+- the `windows` crate of rattle-windows, Copyright 2026 Qubitpage, https://github.com/qubitpage/rattle-windows
