@@ -161,11 +161,20 @@ pub fn run_as<N: Drop, P: Program<N>>(
     let mut scenes: Scenes = None;
     let mut since = screen.milliseconds();
     screen.start_timer(NEWS_EACH);
+    let mut is_first = true;
     while screen.wait() {
         while let Some(event) = screen.event() {
             match class_of(event.message, event.wparam) {
                 Class::Paint => {
-                    let (orders, steps) = driver.feed(&mut program, vec![sized(&screen, dpi)]);
+                    let mut inputs = vec![sized(&screen, dpi)];
+                    // What there is already is shown with the first picture, not a round of the timer later.
+                    if is_first {
+                        is_first = false;
+                        if let Some(told) = news(&program) {
+                            inputs.push(Input::News(told));
+                        }
+                    }
+                    let (orders, steps) = driver.feed(&mut program, inputs);
                     steps.forget();
                     scenes = obey(&screen, &driver, orders, &picture, &large, &small, scenes, &mut since);
                     let (drawn, steps) = frame(&program, &mut picture);
