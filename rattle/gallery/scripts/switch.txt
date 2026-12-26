@@ -1,0 +1,78 @@
+# The switch in the gallery: the mouse, the keys, both themes, 100 and 200 %. Run it from the repo's folder:
+#   out/hands.exe rattle/gallery/scripts/switch.txt
+# The pictures are compared with each other and not with stored ones: the accent colour and the fonts are the machine's.
+run out/gallery.exe dark
+scale 100
+size 1264 761
+still
+picture 1-start
+
+# A click on the right half of "Try it" turns the switch, a click on the left half turns it back.
+click 130 124
+still
+picture 2-right
+differs 2-right 1-start
+click 54 124
+still
+picture 3-left
+differs 3-left 2-right
+
+# Tab and Shift+Tab move the focus, Space and Enter press.
+key Tab
+still
+picture 4-tab
+differs 4-tab 3-left
+key Space
+still
+picture 5-space
+differs 5-space 4-tab
+key Shift+Tab
+still
+picture 6-back
+differs 6-back 5-space
+key Enter
+still
+picture 7-enter
+same 7-enter 3-left
+
+# A sample only shows its state. A click on it, the wheel, the right button and typing change nothing.
+click 290 124
+wheel 130 124 -3
+right 130 124
+type Größe 😀
+still
+picture 8-quiet
+same 8-quiet 7-enter
+
+# The switch acts when the button goes down, so where it comes up changes nothing.
+press 130 124
+still
+picture 9-held
+differs 9-held 8-quiet
+release 600 400
+still
+picture 10-released
+same 10-released 9-held
+
+theme light
+still
+picture 11-light
+differs 11-light 10-released
+click 54 124
+still
+picture 12-light-left
+differs 12-light-left 11-light
+theme dark
+still
+picture 13-dark
+same 13-dark 7-enter
+
+scale 200
+size 2528 1400
+still
+picture 14-200
+theme light
+still
+picture 15-200-light
+differs 15-200-light 14-200
+close
