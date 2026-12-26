@@ -1,7 +1,7 @@
 -- Going down the tree of cuts comes to the item whose rectangle has the point, after few cuts.
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
-from Rattle.layout.crate.proofs.Depth use climbs, halved_first, halved_second, halved_start
+from Rattle.layout.crate.proofs.Depth use climbs, halved_first, halved_second
 from Rattle.layout.crate.proofs.Geometry use laid_count, laid_cuts
 from Rattle.layout.crate.proofs.Sums use at_is, found_at
 from Rattle.layout.specs use AllApart, Ascending, CutAt, Down, Has, Inside, Laid, LaidOut, at, bottom_of, left_of, right_of, share_of, top_of,
@@ -238,20 +238,6 @@ go_bottom sums whole x y cuts low middle high one area ascending cut way fits is
     halved_second (at sums) cuts low middle high _ (climbs sums high ascending so_far.1) cut so_far.7
   )
 
-pub down_start : (sums : List ℕ) (whole : Rect) (x y high : ℕ) → 1 < length sums → high ≡ length sums - 1 → Has whole x y
-  → whole.x + whole.width < 2 ^ 32 → whole.y + whole.height < 2 ^ 32 → Down sums whole x y 0 0 high whole
-down_start sums whole x y high long is_high has fits_x fits_y =
-  subst (λ it. Down sums whole x y 0 0 it whole) (sym is_high) (
-    omega long,
-    omega long,
-    has,
-    fits_x,
-    fits_y,
-    omega long,
-    (λ rects laid. (rects, laid, λ i r found. let same : 0 + i ≡ i = omega in ap (get_elem? rects) same ∙ found)),
-    halved_start (at sums) 0 (length sums - 1)
-  )
-
 -- The same state, with each number in its other form.
 pub moved : (P : (cuts low high : ℕ) → Rect → Type 0) {cuts cuts' low low' high high' x x' y y' width width' height height' : ℕ}
   → cuts ≡ cuts' → low ≡ low' → high ≡ high' → x ≡ x' → y ≡ y' → width ≡ width' → height ≡ height'
@@ -333,19 +319,3 @@ nowhere sum count width height x y j r rects why laid at_j has =
         | inr (inr tall) ↦ absurd (omega (inside.3, has.3, tall))
       ]
   ]
-
--- `find` looks at the rectangles, and `find_down` at the sums. By their promises, both give the same.
-pub same_item : (rects : List Rect) (x y : ℕ) (looked down : Option ℕ)
-  → ((i : ℕ) → looked ≡ some i → (r : Rect) × (get_elem? rects i ≡ some r) × Has r x y)
-  → ((j : ℕ) (r : Rect) → looked ≡ none → get_elem? rects j ≡ some r → Has r x y → ⊥)
-  → ((i : ℕ) → down ≡ some i → (r : Rect) × (get_elem? rects i ≡ some r) × Has r x y)
-  → ((i j : ℕ) (r : Rect) → down ≡ some i → get_elem? rects j ≡ some r → Has r x y → i ≡ j)
-  → ((j : ℕ) (r : Rect) → down ≡ none → get_elem? rects j ≡ some r → Has r x y → ⊥)
-  → looked ≡ down
-same_item rects x y none none hit miss hit' only miss' = refl
-same_item rects x y none (some j) hit miss hit' only miss' =
-  let (r, at_j, has) = hit' j refl in absurd (miss j r refl at_j has)
-same_item rects x y (some i) none hit miss hit' only miss' =
-  let (r, at_i, has) = hit i refl in absurd (miss' i r refl at_i has)
-same_item rects x y (some i) (some j) hit miss hit' only miss' =
-  let (r, at_i, has) = hit i refl in ap some (sym (only j i r refl at_i has))

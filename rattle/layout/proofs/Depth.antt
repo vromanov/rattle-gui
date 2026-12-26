@@ -159,9 +159,6 @@ pub halved_second : (sum : ℕ → ℕ) (k low middle high whole : ℕ) → Clim
 halved_second sum k low middle high whole up cut =
   halved sum k low high middle high whole (omega (cut.0, cut.1)) (second_shrinks sum low middle high up cut)
 
-pub halved_start : (sum : ℕ → ℕ) (low high : ℕ) → Halved 0 sum low high (ahead sum low high)
-halved_start sum low high = (omega, omega)
-
 -- ---- The whole tree
 
 one_more : (d part whole : ℕ) → 2 ^ d ≤ 2 * part + 1 → 2 * part ≤ whole → 1 ≤ whole → 2 ^ (1 + d) ≤ 2 * whole + 1

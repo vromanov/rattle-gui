@@ -34,10 +34,6 @@ pub sum_weight_all : (xs : List Node) →
   sum_weight (take (length xs) xs) ≡ sum_weight xs
 sum_weight_all xs = ap sum_weight (take_of_length-le xs (grind))
 
-pub empty_children : (parent : Node) (inner : Rect) (out : List Placement) →
-  ChildrenLayout parent [] inner out
-empty_children _ _ _ = ([], grind, grind, grind, grind)
-
 pub sum_min_snoc : (dir : Direction) (xs : List Node) (node : Node) →
   sum_min dir (xs ++ [ node ]) ≡ sum_min dir xs + MinMain dir node
 sum_min_snoc _ [] _ = grind
@@ -82,12 +78,6 @@ pub sum_min_take_le : (dir : Direction) (xs : List Node) (i : ℕ) →
 sum_min_take_le _ [] _ = grind
 sum_min_take_le _ (x ∷ xs) zero = grind
 sum_min_take_le dir (x ∷ xs) (suc i) = grind (sum_min_take_le dir xs i)
-
-pub sum_take_le : (xs : List ℕ) (i : ℕ) →
-  sum (take i xs) ≤ sum xs
-sum_take_le [] _ = grind
-sum_take_le (x ∷ xs) zero = grind
-sum_take_le (x ∷ xs) (suc i) = grind (sum_take_le xs i)
 
 pub short_at : (dir : Direction) (children : List Node) (available : ℕ) (i : ℕ) (node : Node) →
   get_elem? children i ≡ some node →
@@ -534,33 +524,6 @@ tree_groups_before_same_rects nodes old new end same groups =
     let same_rect_data = tree_group_data_rect nodes old i node old_placement.rect new_rect rect_is old_data in
     tree_group_data_same_rects nodes old new i node new_rect same same_rect_data
 
-pub tree_groups_before_step : (nodes : List Node) (old new : List Placement) (i : ℕ)
-  (node : Node) (rect : Rect) →
-  get_elem? nodes i ≡ some node → get_elem? (Rects new) i ≡ some rect →
-  Rects old ≡ Rects new → TreeGroupsBefore nodes old i →
-  TreeGroupData nodes new i node rect → TreeGroupsBefore nodes new (i + 1)
-unfolding TreeGroupsBefore TreeGroupAt TreeGroupData Inner Fits
-tree_groups_before_step nodes old new i node rect at_i at_rect_i same groups current =
-  λ k k_lt other_node other_rect at_nodes at_new other_count.
-    let cases : (k ≡ i) ⊎ (k < i) = omega (k_lt) in
-    elim cases [
-      | inl at_current ↦
-          let current_nodes : get_elem? nodes i ≡ some other_node =
-            grind (at_current, at_nodes) in
-          let current_rect : get_elem? (Rects new) i ≡ some other_rect =
-            grind (at_current, at_new) in
-          let node_is : other_node ≡ node = grind only (current_nodes, at_i) in
-          let rect_is : other_rect ≡ rect = grind only (current_rect, at_rect_i) in
-          let data_node : TreeGroupData nodes new i other_node rect =
-            subst (λ n. TreeGroupData nodes new i n rect) (sym node_is) current in
-          let data_rect : TreeGroupData nodes new i other_node other_rect =
-            subst (λ r. TreeGroupData nodes new i other_node r) (sym rect_is) data_node in
-          subst (λ n. TreeGroupData nodes new n other_node other_rect) (sym at_current) data_rect
-      | inr earlier ↦
-          tree_groups_before_same_rects nodes old new i same groups
-            k earlier other_node other_rect at_nodes at_new other_count
-    ]
-
 pub root_placed_same_rects : (nodes : List Node) (outer : Rect) (old new : List Placement) →
   Rects old ≡ Rects new → RootPlaced nodes outer old → RootPlaced nodes outer new
 unfolding RootPlaced
@@ -571,10 +534,6 @@ root_placed_same_rects nodes outer old new same rooted =
     let (old_placement, at_old, rect_is) = rects_at old 0 new_placement.rect old_rect_found in
     let (rect_is_outer, fits) = rooted root old_placement at_nodes at_old in
     (grind (rect_is_outer, rect_is), grind (fits, rect_is))
-
-pub kept_trans : {A : Type 0} (n : ℕ) (old mid new : List A) →
-  Kept n old mid → Kept n mid new → Kept n old new
-kept_trans n old mid new first second = (second.0 ∙ first.0, second.1 ∙ first.1)
 
 pub children_layout_same : (parent : Node) (children_before children_after : List Node) (inner : Rect)
   (placements_before placements_after : List Placement) → children_before ≡ children_after →

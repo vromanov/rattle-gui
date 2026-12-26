@@ -2,9 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.list.crate.needs use visible_rows-loop-left-init-goal, visible_rows-loop-left-preserved-goal,
-  visible_rows-loop-left-smaller-goal, visible_rows-overflow_add-start-goal, visible_rows-overflow_sub-left-goal,
-  visible_rows-returns-goal, visible_rows-returns-clause-bounded-goal
+from Rattle.list.crate.needs use visible_rows-loop-left-preserved-goal, visible_rows-returns-goal
 from Rattle.list.specs use VisibleFuel
 from native.List use length, length-append
 from std.List use List, [], ◌++◌, ◌∷◌, append-nil, append_assoc
@@ -21,25 +19,12 @@ unfolding VisibleFuel
 visible_fuel_step start total zero left_positive _ = absurd (omega left_positive)
 visible_fuel_step start total (suc left) _ start_total = grind
 
-pub visible_rows-overflow_add-start {𝓁} : visible_rows-overflow_add-start-goal {𝓁}
-visible_rows-overflow_add-start known =
-  omega (known.if-start-total.is, known.ranges.state-total, known.wide_words.address_space)
-
-pub visible_rows-overflow_sub-left {𝓁} : visible_rows-overflow_sub-left-goal {𝓁}
-visible_rows-overflow_sub-left known = omega (known.if-left.is)
-
-pub visible_rows-loop-left-init {𝓁} : visible_rows-loop-left-init-goal {𝓁}
-visible_rows-loop-left-init known = grind (append-nil)
-
 pub visible_rows-loop-left-preserved {𝓁} : visible_rows-loop-left-preserved-goal {𝓁}
 unfolding VisibleFuel
 visible_rows-loop-left-preserved known = grind (
   default_tactic, known.loop-left.invariant.0, known.loop-left.invariant.1,
   known.push.ensures.value, known.start.is, known.left.is,
   known.if-left.is, known.if-start-total.is, visible_fuel_step, append_assoc, length-append)
-
-pub visible_rows-loop-left-smaller {𝓁} : visible_rows-loop-left-smaller-goal {𝓁}
-visible_rows-loop-left-smaller known = omega (known.left.is, known.if-left.is)
 
 pub visible_rows-returns {𝓁} : visible_rows-returns-goal {𝓁}
 unfolding VisibleFuel
@@ -52,6 +37,3 @@ visible_rows-returns known =
     | inr way ↦ grind (default_tactic, known.loop-left.invariant.0, append-nil,
         way.if-left.is, way.if-start-total.is)
   ]
-
-pub visible_rows-returns-clause-bounded {𝓁} : visible_rows-returns-clause-bounded-goal {𝓁}
-visible_rows-returns-clause-bounded known = omega (known.loop-left.invariant.1)

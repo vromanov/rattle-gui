@@ -22,10 +22,6 @@ one_more_cut done many writes steps looked within few =
   let spread : (done + 1) * many ≡ done * many + many = grind in
   omega (spread, within, few)
 
--- With one write for each cut, a cut and its write are one more than the cut alone.
-pub with_writes : (cuts looks : ℕ) → cuts * (1 + looks) + cuts ≡ cuts * (2 + looks)
-with_writes cuts looks = grind
-
 -- A search passes at most `most` cuts, each with a round and at most `each` looks.
 pub search_steps : (cuts looks most each : ℕ) → cuts ≤ most → looks ≤ cuts * each → cuts + looks ≤ most * (1 + each)
 search_steps cuts looks most each few within =
