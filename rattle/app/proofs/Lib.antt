@@ -16,16 +16,15 @@ from Rattle.layers.specs use At, Modal
 from Rattle.scene.types use Node
 from Rattle.layers.types use Layer
 from std.Option use Option
-from Rattle.app.crate.needs use impl-App-backspace-node-node-requires-goal, impl-App-backspace-returns-clause-does-goal,
+from Rattle.app.crate.needs use impl-App-backspace-returns-clause-does-goal,
   impl-App-backspace-returns-else-focus-clause-does-goal, impl-App-backspace-returns-then-id-len-clause-does-goal,
-  impl-App-backspace-returns-clause-no_redraw-goal, impl-App-click-in_bounds-value-2-goal,
-  impl-App-click-in_bounds-value-goal, impl-App-click-invariant_of-self-goal, impl-App-click-node-node-requires-goal,
+  impl-App-backspace-returns-clause-no_redraw-goal, impl-App-click-node-node-requires-goal,
   impl-App-click-returns-clause-does-goal, impl-App-click-returns-clause-fast-goal,
   impl-App-tab-returns-clause-fast-goal, impl-App-click-returns-clause-no_redraw-goal,
-  impl-App-click-returns-clause-nodes_kept-goal, impl-App-key-node-node-requires-goal,
-  impl-App-key-returns-clause-does-goal, impl-App-key-returns-clause-no_redraw-goal,
-  impl-App-press-returns-clause-does-goal, impl-App-tab-returns-clause-does-goal,
-  impl-App-tab-returns-clause-no_redraw-goal, impl-App-tab-returns-clause-nodes_kept-goal
+  impl-App-click-returns-clause-nodes_kept-goal, impl-App-key-returns-clause-does-goal,
+  impl-App-key-returns-clause-no_redraw-goal, impl-App-press-returns-clause-does-goal,
+  impl-App-tab-returns-clause-does-goal, impl-App-tab-returns-clause-no_redraw-goal,
+  impl-App-tab-returns-clause-nodes_kept-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, has_some, same_or_not
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from RattleIntegers.Integer use ℤ, ◌-ℤ◌, ◌<ℤ◌, ◌≤ℤ◌, negative, negative_part, pos, positive_part
@@ -45,8 +44,11 @@ from std.Bool use false, false≢true, true, true≢false
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from std.Logic use ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use elements
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub ruleset default_tactic = (auto, at_bound)
+
 
 -- Setting a place to what it already holds changes nothing.
 unchanged : (nodes : List Window) (i : ℕ) (old now : Window) → get_elem? nodes i ≡ some old → now ≡ old → nodes ≡ set nodes i now
@@ -75,16 +77,6 @@ nodes_kept_set old new i before now at_i new_is same_nodes w win win' at_w new_a
     | inr (inr same) ↦ grind (new_is, at_set_same old i now bound, at_w, new_at, same, same_nodes)
   ]
 
-pub impl-App-click-in_bounds-value {𝓁} : impl-App-click-in_bounds-value-goal {𝓁}
-impl-App-click-in_bounds-value known =
-  let (_, at, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
-  grind (at_bound known.deref.result.now known.in-Some.field-0 at, known.ranges.self-invariant.same_length)
-
-pub impl-App-click-in_bounds-value-2 {𝓁} : impl-App-click-in_bounds-value-2-goal {𝓁}
-impl-App-click-in_bounds-value-2 known =
-  let (_, at, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
-  grind (at_bound known.deref.result.now known.in-Some.field-0 at, known.ranges.self-invariant.same_length)
-
 pub impl-App-click-node-node-requires {𝓁} : impl-App-click-node-node-requires-goal {𝓁}
 impl-App-click-node-node-requires known =
   let (_, at_i, _) = known.click-answer.ensures.only_there known.in-Some-pressed.field-0 known.in-Some-pressed.is in
@@ -96,14 +88,6 @@ impl-App-click-node-node-requires known =
       known.ranges.self-invariant.same_length) in
   subst (λ nodes. known.in-Some-pressed.field-0 < length nodes) (sym nodes_same)
     (at_bound _ known.in-Some-pressed.field-0 at_i)
-
-pub impl-App-key-node-node-requires {𝓁} : impl-App-key-node-node-requires-goal {𝓁}
-impl-App-key-node-node-requires known =
-  let active = known.ranges-value.value-invariant.focused known.in-Some-focus.field-0
-    (grind (known.focus-i.ensures.value, known.in-Some-focus.is)) in
-  let (seen, _) = active in
-  let (_, at_i, _, _) = seen in
-  grind (at_bound _ known.in-Some-focus.field-0 at_i, known.element-value-2.is, known.element-value.is)
 
 -- The window that gets keys is one only.
 typed_unique : (layers : List Layer) (at v w : ℕ) → at ≤ v → ((j : ℕ) → v < j → Modal layers j → ⊥) → (at < v → Modal layers v)
@@ -130,14 +114,6 @@ still_a_field old k id f after held =
       (after, ap (get_elem? (set old id (some after))) same ∙ at_set_same old id (some after) inside)
     | inr other ↦ (f, at_set_other old id k (some after) other ∙ held)
   ]
-
-pub impl-App-backspace-node-node-requires {𝓁} : impl-App-backspace-node-node-requires-goal {𝓁}
-impl-App-backspace-node-node-requires known =
-  let active = known.ranges-value.value-invariant.focused known.in-Some-focus.field-0
-    (grind (known.focus-i.ensures.value, known.in-Some-focus.is)) in
-  let (seen, _) = active in
-  let (_, at_i, _, _) = seen in
-  grind (at_bound _ known.in-Some-focus.field-0 at_i, known.element-value-2.is, known.element-value.is)
 
 -- ---- Return clauses of key, backspace, click, tab ----
 
@@ -370,31 +346,6 @@ impl-App-backspace-returns-then-id-len-clause-does known =
           known.node-node.ensures.value) in
       let inside : node.id < length old.fields = at_bound old.fields node.id held in
       absurd (omega (inside, ap (λ (one : Node). one.id) node_is, known.id.is, known.len.ensures.value, known.if-id-len.is))) )
-
-pub impl-App-click-invariant_of-self {𝓁} : impl-App-click-invariant_of-self-goal {𝓁}
-impl-App-click-invariant_of-self known =
-  let (layer, at, _, _, _, _) = known.clicked-top.ensures.there known.in-Some.field-0 known.in-Some.is in
-  let at_old : get_elem? known.args.self.old.layers known.in-Some.field-0 ≡ some layer =
-    grind (known.deref.ensures.value, at) in
-  let selected_bound : known.in-Some.field-0 < length known.args.self.old.layers =
-    at_bound _ _ at_old in
-  let lengths : length known.args.self.old.layers ≡ length known.borrow-deref_mut.new =
-    grind (known.ranges.self-invariant.same_length, known.deref_mut.ensures.before,
-      known.deref_mut.ensures.after, known.deref_mut.range-last_length) in
-  record { same_length = lengths; focus_valid = λ w focus_is. elim known.after-match-pressed.branch [
-    | inl way ↦ elim way.if-not-eq.branch [
-      | inl changed ↦
-        grind (way.self-focus_window-is, changed.self-focus_window-is, focus_is, selected_bound)
-      | inr same ↦
-        let old_focus_is : known.args.self.old.focus_window ≡ some w =
-          grind (way.self-focus_window-is, same.self-focus_window-is, focus_is) in
-        known.ranges.self-invariant.focus_valid w old_focus_is
-    ]
-    | inr way ↦
-      let old_focus_is : known.args.self.old.focus_window ≡ some w =
-        grind (way.self-focus_window-is, focus_is) in
-      known.ranges.self-invariant.focus_valid w old_focus_is
-  ] }
 
 pub impl-App-click-returns-clause-nodes_kept {𝓁} : impl-App-click-returns-clause-nodes_kept-goal {𝓁}
 impl-App-click-returns-clause-nodes_kept known =
