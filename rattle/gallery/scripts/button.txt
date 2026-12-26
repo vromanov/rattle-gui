@@ -45,9 +45,8 @@ still
 picture 6-left
 differs 6-left 6-clicked
 move 93 228
-still
-picture 6-again
-same 6-again 6-clicked
+wait 50
+until 6-clicked 5
 key Space
 still
 picture 7-space
