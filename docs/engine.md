@@ -37,7 +37,7 @@ many there are and which are seen, and the program writes each seen label at the
 hundred cost. How far a step of the wheel goes is Windows' setting, which the wheel's input brings along. A click on the bar beside the
 thumb moves a page, and the thumb is at least a row high.
 
-`crates/gallery` is the second program on the engine, `out/gallery.exe` (`coil exe crates/gallery_exe out/gallery.exe`, with `dark` or
+`crates/gallery` is the second program on the engine, `out/gallery.exe` (`coil exe crates/gallery_exe out/gallery.exe` into a folder that exists, with `dark` or
 `light` for the colours).
 It shows each ready part in each state: the first sample can be used, the others stand still.
 
