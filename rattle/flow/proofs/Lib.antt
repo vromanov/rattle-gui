@@ -6,26 +6,23 @@ pub mod Ranges
 
 from Rattle.flow.crate.proofs.Ranges use children_of_tree, sum_children_all, sum_children_take_next
 
-from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_layout_fits, children_layout_same, empty_children, expected_length,
-  between_length, children_of_between, drop_written_slice, inside_laid, inner_fits, kept_trans, laid_at, laid_fits_list, laid_snoc,
-  rect_at, rects_at, rects_written_at,
-  minimum_at, offset_take, placements_written_slice, prefix_snoc, short_at,
-  rects_set_same, root_placed_same_rects, tree_group_current_at, tree_group_data_same_rects, tree_groups_same_rects,
-  placements_of_written_same, tree_groups_before_same_rects, tree_groups_before_written, tree_apart, tree_inside, sum_min_all, sum_min_snoc,
-  sum_min_take_next, tree_current_fits, well_formed_before, well_formed_end, within_fits,
-  sum_min_take_le, sum_snoc, sum_take_next, sum_take_le, sum_weight_all, sum_weight_snoc, sum_weight_take_next,
-  sum_weight_take_le
+from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_layout_fits, children_layout_same,
+  expected_length, between_length, children_of_between, drop_written_slice, inside_laid, inner_fits, laid_at,
+  laid_fits_list, laid_snoc, rect_at, rects_at, rects_written_at, minimum_at, offset_take, placements_written_slice,
+  prefix_snoc, short_at, rects_set_same, root_placed_same_rects, tree_group_current_at, tree_group_data_same_rects,
+  tree_groups_same_rects, placements_of_written_same, tree_groups_before_same_rects, tree_groups_before_written,
+  tree_apart, tree_inside, sum_min_all, sum_min_snoc, sum_min_take_next, tree_current_fits, well_formed_before,
+  well_formed_end, within_fits, sum_min_take_le, sum_snoc, sum_take_next, sum_weight_all, sum_weight_snoc,
+  sum_weight_take_next, sum_weight_take_le
 from Rattle.flow.crate.contracts use place_children-ensures-value
-from Rattle.flow.crate.needs use place_children-returns-then-len-eq0-goal, place_children-loop-i-preserved-goal,
-  place_children-loop-i-2-init-goal, place_children-loop-i-2-preserved-goal,
-  place_children-weighted_share-requires-goal, place_children-overflow_add-allocation-goal,
-  place_children-place_at-rect-requires-goal, place_children-overflow_add-offset-2-goal,
-  place_children-returns-goal, place_children-returns-clause-rest-goal,
-  arrange_into-overflow_add-end-goal, arrange_into-inner-inner_rect-requires-goal,
-  arrange_into-index-requires-goal, arrange_into-index-then-child_count-ne0-requires-goal,
-  arrange_into-place_children-requires-goal, arrange_into-index-then-child_count-ne0-2-requires-goal,
-  arrange_into-loop-child-init-goal, arrange_into-loop-child-preserved-goal,
-  arrange_into-loop-parent-preserved-goal, arrange_into-returns-goal, arrange_into-returns-clause-fast-goal, mark_overflows-loop-node-preserved-goal
+from Rattle.flow.crate.needs use place_children-loop-i-preserved-goal, place_children-loop-i-2-init-goal,
+  place_children-loop-i-2-preserved-goal, place_children-weighted_share-requires-goal,
+  place_children-overflow_add-allocation-goal, place_children-returns-goal, arrange_into-overflow_add-end-goal,
+  arrange_into-inner-inner_rect-requires-goal, arrange_into-index-requires-goal,
+  arrange_into-index-then-child_count-ne0-requires-goal, arrange_into-place_children-requires-goal,
+  arrange_into-index-then-child_count-ne0-2-requires-goal, arrange_into-loop-child-init-goal,
+  arrange_into-loop-child-preserved-goal, arrange_into-loop-parent-preserved-goal, arrange_into-returns-goal,
+  arrange_into-returns-clause-fast-goal, mark_overflows-loop-node-preserved-goal
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, at_take, at_drop, drop_at, drop_next, has_some, take_next, take_written, written_next
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
@@ -45,10 +42,6 @@ from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
-pub place_children-returns-then-len-eq0 {𝓁} : place_children-returns-then-len-eq0-goal {𝓁}
-place_children-returns-then-len-eq0 known =
-  grind (empty_children, known.len.ensures.value, known.if-len-eq0.is, known.end-out)
 
 pub place_children-loop-i-preserved {𝓁} : place_children-loop-i-preserved-goal {𝓁}
 place_children-loop-i-preserved known = (
@@ -189,15 +182,6 @@ place_children-overflow_add-allocation known = omega (
   known.min_main-minimum.ensures.value
 )
 
-pub place_children-place_at-rect-requires {𝓁} : place_children-place_at-rect-requires-goal {𝓁}
-place_children-place_at-rect-requires known = grind
-
-pub place_children-overflow_add-offset-2 {𝓁} : place_children-overflow_add-offset-2-goal {𝓁}
-place_children-overflow_add-offset-2 known = omega (
-  known.loop-i-2.invariant.4, known.loop-i-2-test.is,
-  known.ranges-if-total_min-usable.allocation, known.ranges.parent-gap
-)
-
 pub place_children-returns {𝓁} : place_children-returns-goal {𝓁}
 unfolding place_children-ensures-value ChildrenLayout PrefixLayout Laid
 place_children-returns known = grind (
@@ -205,9 +189,6 @@ place_children-returns known = grind (
   known.loop-i-2.invariant.13, known.loop-i-2-test.is, known.len-4.ensures.value, known.end-out,
   expected_length, take_of_length-le, take-take, all_apart_laid, inside_laid
 )
-
-pub place_children-returns-clause-rest {𝓁} : place_children-returns-clause-rest-goal {𝓁}
-place_children-returns-clause-rest known = grind
 
 pub arrange_into-overflow_add-end {𝓁} : arrange_into-overflow_add-end-goal {𝓁}
 arrange_into-overflow_add-end known =
