@@ -1,0 +1,386 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌≤◌, ◌<◌, min
+from Rattle.draw.specs use filled, written
+from Rattle.draw.types use Command, Style
+from Rattle.layout.specs use holds, indented, shrunk, sum
+pub from Rattle.layout.specs use Within
+from Rattle.layout.types use Rect
+from Rattle.list.specs use MaxOffset, Reveal, ScrollTo, Wheel
+pub from Rattle.list.specs use ValidScroll
+from Rattle.list.types use Down, End, Home, PageDown, PageUp, Scroll, ScrollKey, Up
+from Rattle.listbox.types use ListBox, Look, Thumb
+from RattleIntegers.Integer use ℤ, negsuc, pos
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- All of a list's state. What one sees of it is `look` of this.
+abbrev pub State : Type 0
+State = record {
+  area : Option Rect; row : ℕ; most : ℕ; total : ℕ; offset : ℕ; selected : Option ℕ; over : Option ℕ; grab : Option ℕ;
+  focused : Bool;
+}
+
+abbrev pub state : ListBox → State
+state box = record {
+  area = box.area; row = box.row; most = box.most; total = box.total; offset = box.offset; selected = box.selected;
+  over = box.over; grab = box.grab; focused = box.focused;
+}
+
+abbrev pub fresh : State
+fresh = record {
+  area = none; row = 0; most = 0; total = 0; offset = 0; selected = none; over = none; grab = none; focused = false;
+}
+
+abbrev pub ListThumb : Type 0
+ListThumb = Thumb
+
+abbrev pub depth : ℤ → ℕ
+depth (pos n) = n
+depth (negsuc _) = 0
+
+abbrev pub ring : ℕ → ℕ
+ring row = row / 11 + 1
+
+-- Where the rows and the bar stand: inside the ring.
+abbrev pub inner : State → Rect → Rect
+inner s at = shrunk at (ring s.row)
+
+abbrev pub visible_in : Option Rect → (row most : ℕ) → ℕ
+visible_in none _ _ = 0
+visible_in (some at) row most = cond (eqb row 0) 0 (min ((shrunk at (ring row)).height / row) most)
+
+-- How many whole rows fit.
+abbrev pub visible : State → ℕ
+visible s = visible_in s.area s.row s.most
+
+-- The position in the list, as `list` has it.
+abbrev pub position : State → Scroll
+position s = ScrollTo record { offset = 0; visible = visible s; total = s.total; } s.offset
+
+-- The row at the top, and how many rows are seen.
+abbrev pub first : State → ℕ
+first s = min s.offset (s.total - visible s)
+
+abbrev pub count : State → ℕ
+count s = min (visible s) (s.total - first s)
+
+abbrev pub bar_width : State → Rect → ℕ
+bar_width s inside = cond (ltb (visible s) s.total) (min (s.row / 2) inside.width) 0
+
+-- The height of the bar.
+abbrev pub track : State → Rect → ℕ
+track s inside = min (visible s * s.row) inside.height
+
+abbrev pub thumb_length : State → (tall : ℕ) → ℕ
+thumb_length s tall = min tall (cond (ltb (tall * visible s / s.total) (s.row / 2)) (s.row / 2) (tall * visible s / s.total))
+
+abbrev pub thumb_of : State → (tall length : ℕ) → Thumb
+thumb_of s tall length = record {
+  top = min (tall - length) ((tall - length) * first s / (s.total - visible s));
+  len = length;
+}
+
+abbrev pub thumb_in : State → (tall : ℕ) → Option Thumb
+thumb_in s tall = cond (leb s.total (visible s) || eqb tall 0) none (some (thumb_of s tall (thumb_length s tall)))
+
+abbrev pub thumb : State → Rect → Option Thumb
+thumb s inside = thumb_in s (track s inside)
+
+abbrev pub row_area : State → Rect → (i : ℕ) → Rect
+row_area s at i = record {
+  x = (inner s at).x;
+  y = sum (inner s at).y (min (i * s.row) 4294967295);
+  width = (inner s at).width - bar_width s (inner s at);
+  height = s.row;
+}
+
+abbrev pub rows_area : State → Rect → Rect
+rows_area s at = record {
+  x = (inner s at).x; y = (inner s at).y; width = (inner s at).width - bar_width s (inner s at);
+  height = (inner s at).height;
+}
+
+abbrev pub row_of : State → (i : ℕ) → Option ℕ
+row_of s i = cond (ltb i (count s)) (some (first s + i)) none
+
+abbrev pub row_in : State → Option Rect → ℤ → ℤ → Option ℕ
+row_in s none _ _ = none
+row_in s (some at) x y = cond (eqb s.row 0 || not (holds (rows_area s at) x y)) none
+  (row_of s ((depth y - (inner s at).y) / s.row))
+
+-- The row at a point of the window.
+abbrev pub row_at : State → ℤ → ℤ → Option ℕ
+row_at s x y = row_in s s.area x y
+
+abbrev pub reached_in : Option Rect → ℤ → ℤ → Bool
+reached_in none _ _ = false
+reached_in (some at) x y = holds at x y
+
+abbrev pub reached : State → ℤ → ℤ → Bool
+reached s x y = reached_in s.area x y
+
+-- A row that is among the seen ones.
+abbrev pub among : Option ℕ → (first shown : ℕ) → Option ℕ
+among none _ _ = none
+among (some row) first shown = cond (leb first row && ltb (row - first) shown) (some row) none
+
+abbrev pub same_row : Option ℕ → Option ℕ → Bool
+same_row none none = true
+same_row (some one) (some other) = eqb one other
+same_row _ _ = false
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some none = false
+is_some (some _) = true
+
+abbrev pub unseen : Look
+unseen = record {
+  first = 0; shown = 0; selected = none; over = none; ringed = false; thumb = none; held = false;
+}
+
+abbrev pub look_in : State → Option Rect → Look
+look_in s none = unseen
+look_in s (some at) = record {
+  first = first s;
+  shown = count s;
+  selected = among s.selected (first s) (count s);
+  over = cond (same_row (among s.over (first s) (count s)) (among s.selected (first s) (count s))) none
+    (among s.over (first s) (count s));
+  ringed = s.focused;
+  thumb = thumb s (inner s at);
+  held = is_some s.grab && is_some (thumb s (inner s at));
+}
+
+abbrev pub look : State → Look
+look s = look_in s s.area
+
+abbrev pub focus_after : State → Option Rect → Bool
+focus_after s none = false
+focus_after s (some _) = s.focused
+
+abbrev pub placed : State → Option Rect → (row most : ℕ) → State
+placed s area row most = record {
+  area = area; row = row; most = most; total = s.total; offset = s.offset; selected = s.selected; over = none;
+  grab = none; focused = focus_after s area;
+}
+
+abbrev pub kept_row : Option ℕ → (total : ℕ) → Option ℕ
+kept_row none _ = none
+kept_row (some row) total = cond (ltb 0 total) (some (min row (total - 1))) none
+
+abbrev pub kept_mouse : Option ℕ → (total : ℕ) → Option ℕ
+kept_mouse none _ = none
+kept_mouse (some row) total = cond (ltb row total) (some row) none
+
+abbrev pub resized : State → (total : ℕ) → State
+resized s total = record {
+  area = s.area; row = s.row; most = s.most; total = total; offset = min s.offset (total - visible s);
+  selected = kept_row s.selected total; over = kept_mouse s.over total; grab = s.grab; focused = s.focused;
+}
+
+abbrev pub drag_to : State → ℤ → (grab : ℕ) → Rect → (length : ℕ) → ℕ
+drag_to s y grab inside length = cond (eqb (track s inside - length) 0) 0
+  (min (s.total - visible s)
+    ((min (depth y - inside.y - grab) (track s inside - length) * (s.total - visible s)
+      + (track s inside - length) / 2) / (track s inside - length)))
+
+abbrev pub drag_with : State → ℤ → (grab : ℕ) → Rect → Option Thumb → ℕ
+drag_with s y grab inside none = first s
+drag_with s y grab inside (some t) = drag_to s y grab inside t.len
+
+abbrev pub drag_in : State → ℤ → (grab : ℕ) → Option Rect → ℕ
+drag_in s y grab none = first s
+drag_in s y grab (some at) = drag_with s y grab (inner s at) (thumb s (inner s at))
+
+-- The row at the top when the mouse, which holds the thumb, is at height `y`.
+abbrev pub dragged : State → ℤ → (grab : ℕ) → ℕ
+dragged s y grab = drag_in s y grab s.area
+
+abbrev pub scrolled : State → (offset : ℕ) → State
+scrolled s offset = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = offset; selected = s.selected; over = s.over;
+  grab = s.grab; focused = s.focused;
+}
+
+abbrev pub under : State → Option ℕ → State
+under s over = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = s.offset; selected = s.selected; over = over;
+  grab = s.grab; focused = s.focused;
+}
+
+abbrev pub moved_with : State → ℤ → ℤ → Option ℕ → State
+moved_with s x y none = under s (row_at s x y)
+moved_with s x y (some grab) = under (scrolled s (dragged s y grab)) none
+
+abbrev pub moved : State → ℤ → ℤ → State
+moved s x y = moved_with s x y s.grab
+
+-- The row at the top a page further.
+abbrev pub paged : State → Bool → ℕ
+paged s forward = min (Wheel (position s) (visible s) forward).offset s.total
+
+abbrev pub holding : State → Option ℕ → State
+holding s grab = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = s.offset; selected = s.selected; over = s.over;
+  grab = grab; focused = s.focused;
+}
+
+abbrev pub selecting : State → Option ℕ → State
+selecting s none = s
+selecting s (some row) = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = s.offset; selected = some row; over = s.over;
+  grab = s.grab; focused = s.focused;
+}
+
+abbrev pub on_thumb : State → Thumb → (taken : ℕ) → State
+on_thumb s t taken = cond (ltb taken t.top) (scrolled s (paged s false))
+  (cond (leb t.len (taken - t.top)) (scrolled s (paged s true)) (holding s (some (taken - t.top))))
+
+abbrev pub bar_area : State → Rect → Rect
+bar_area s inside = record {
+  x = sum inside.x (inside.width - bar_width s inside); y = inside.y; width = bar_width s inside; height = track s inside;
+}
+
+abbrev pub pressed_on : State → ℤ → ℤ → Rect → Option Thumb → State
+pressed_on s x y inside none = selecting s (row_at s x y)
+pressed_on s x y inside (some t) =
+  cond (holds (bar_area s inside) x y) (on_thumb s t (depth y - inside.y)) (selecting s (row_at s x y))
+
+abbrev pub focusing : State → ℤ → ℤ → State
+focusing s x y = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = s.offset; selected = s.selected;
+  over = row_at s x y; grab = s.grab; focused = true;
+}
+
+abbrev pub down_in : State → ℤ → ℤ → Option Rect → State
+down_in s x y none = s
+down_in s x y (some at) =
+  cond (holds at x y) (focusing (pressed_on s x y (inner s at) (thumb s (inner s at))) x y) s
+
+abbrev pub down : State → ℤ → ℤ → State
+down s x y = down_in s x y s.area
+
+abbrev pub up_with : State → ℤ → ℤ → Option ℕ → State
+up_with s x y none = s
+up_with s x y (some _) = under (holding s none) (row_at s x y)
+
+abbrev pub up : State → ℤ → ℤ → State
+up s x y = up_with s x y s.grab
+
+abbrev pub magnitude : ℤ → ℕ
+magnitude (pos n) = n
+magnitude (negsuc n) = min (n + 1) 2147483647
+
+abbrev pub downward : ℤ → Bool
+downward (pos n) = ltb 0 n
+downward (negsuc _) = false
+
+abbrev pub amount : State → (lines : ℕ) → ℕ
+amount s lines = cond (eqb lines 4294967295) (visible s) lines
+
+abbrev pub turned : State → ℤ → (lines : ℕ) → State
+turned s steps lines = scrolled s
+  (min (Wheel (position s) (min (magnitude steps * amount s lines) 18446744073709551615) (downward steps)).offset s.total)
+
+abbrev pub followed : State → ℤ → ℤ → Option ℕ → State
+followed s x y none = under s (row_at s x y)
+followed s x y (some _) = s
+
+abbrev pub wheeled : State → ℤ → ℤ → ℤ → (lines : ℕ) → State
+wheeled s x y steps lines = cond (reached s x y) (followed (turned s steps lines) x y s.grab) s
+
+abbrev pub page : State → ℕ
+page s = cond (eqb (visible s) 0) 1 (visible s)
+
+abbrev pub first_choice : State → ScrollKey → ℕ
+first_choice s Home = 0
+first_choice s End = s.total - 1
+first_choice s Up = min (first s) (s.total - 1)
+first_choice s Down = min (first s) (s.total - 1)
+first_choice s PageUp = min (first s) (s.total - 1)
+first_choice s PageDown = min (first s) (s.total - 1)
+
+abbrev pub next_choice : State → (row : ℕ) → ScrollKey → ℕ
+next_choice s row Up = row - 1
+next_choice s row Down = min (min (row + 1) 4294967295) (s.total - 1)
+next_choice s row Home = 0
+next_choice s row End = s.total - 1
+next_choice s row PageUp = row - page s
+next_choice s row PageDown = min (min (row + page s) 4294967295) (s.total - 1)
+
+abbrev pub choice : State → Option ℕ → ScrollKey → ℕ
+choice s none key = first_choice s key
+choice s (some row) key = next_choice s (min row (s.total - 1)) key
+
+-- The row that a key names.
+abbrev pub chosen : State → ScrollKey → ℕ
+chosen s key = choice s s.selected key
+
+abbrev pub shown_at : State → (row : ℕ) → ℕ
+shown_at s row = cond (ltb 0 (visible s)) (min (Reveal (position s) row).offset s.total) s.offset
+
+abbrev pub selected_key : State → (row : ℕ) → State
+selected_key s row = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = shown_at s row; selected = some row; over = none;
+  grab = s.grab; focused = s.focused;
+}
+
+abbrev pub listens : State → Bool
+listens s = s.focused && ltb 0 s.total && is_some s.area
+
+abbrev pub keyed : State → ScrollKey → State
+keyed s key = cond (listens s) (selected_key s (chosen s key)) s
+
+abbrev pub pressed : State → Option ℕ
+pressed s = cond (s.focused && is_some s.area) s.selected none
+
+abbrev pub stepped : State → State
+stepped s = record {
+  area = s.area; row = s.row; most = s.most; total = s.total; offset = s.offset; selected = s.selected; over = s.over;
+  grab = s.grab; focused = not s.focused && is_some s.area;
+}
+
+abbrev pub ground : State → Rect → (ringed : Bool) → List Command
+ground s at true = [ filled at 16777215 16777215, filled (inner s at) 3288362 3288362 ]
+ground s at false = [ filled at 3288362 3288362 ]
+
+abbrev pub marked_row : State → Rect → Option ℕ → (colour : ℕ) → List Command
+marked_row s at none _ = []
+marked_row s at (some row) colour = [ filled (row_area s at (row - first s)) colour colour ]
+
+abbrev pub thumb_colour : Bool → ℕ
+thumb_colour true = 15790320
+thumb_colour false = 11051676
+
+abbrev pub bar_fills : State → Rect → Option Thumb → (held : Bool) → List Command
+bar_fills s at none _ = []
+bar_fills s at (some t) held =
+  [ filled (bar_area s (inner s at)) 1972760 1972760,
+    filled record {
+      x = (bar_area s (inner s at)).x; y = sum (inner s at).y t.top; width = (bar_area s (inner s at)).width;
+      height = t.len;
+    } (thumb_colour held) (thumb_colour held) ]
+
+abbrev pub frame_in : State → Option Rect → Look → List Command
+frame_in s none _ = []
+frame_in s (some at) seen = ground s at seen.ringed ++ (marked_row s at seen.selected 5918792
+  ++ (marked_row s at seen.over 4603706 ++ bar_fills s at seen.thumb seen.held))
+
+abbrev pub frame : State → List Command
+frame s = frame_in s s.area (look s)
+
+abbrev pub row_commands_in : State → Option Rect → (i from to : ℕ) → List Command
+row_commands_in s none _ _ _ = []
+row_commands_in s (some at) i from to =
+  cond (ltb i (count s)) [ written (indented (row_area s at i) (s.row / 2)) Style.Caption from to ] []
+
+abbrev pub row_commands : State → (i from to : ℕ) → List Command
+row_commands s i from to = row_commands_in s s.area i from to
+
+abbrev pub row_texts_in : State → Option Rect → (i : ℕ) → List ℕ → List ℕ
+row_texts_in s none _ _ = []
+row_texts_in s (some _) i label = cond (ltb i (count s)) label []
+
+abbrev pub row_texts : State → (i : ℕ) → List ℕ → List ℕ
+row_texts s i label = row_texts_in s s.area i label
