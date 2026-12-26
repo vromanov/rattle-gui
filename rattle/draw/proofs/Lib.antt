@@ -6,8 +6,8 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
 from Rattle.draw.crate.needs use impl-Picture-fill-invariant_of-self-goal, impl-Picture-write-invariant_of-self-goal,
   mix-overflow_add-result-2-goal,
   fill_colour-returns-clause-between-goal
-from Rattle.draw.specs use AllSound, Amid, Between, Sound, colour, filled, mix, part, written
-from Rattle.draw.types use Command
+from Rattle.draw.specs use AllReadable, AllSound, Amid, Between, Bounds, Sound, colour, filled, mix, part, written
+from Rattle.draw.types use Command, Dark, Light, Palette
 from native.List use get_elem?, length
 from native.Nat use mul-add, mul-le-mul_right
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -132,3 +132,72 @@ fill_colour-returns-clause-between known =
           ∙ ap (λ to. mix themed to known.args.strength) way.colour.ensures.value in
       subst (λ x. Between before themed x) (sym is_mix) (mix_between themed before known.args.strength known.requires)
   ]
+
+-- The numbers of the light of each part are those of the curve of sRGB.
+bound_24 : Bounds 24
+bound_24 = (refl, refl)
+
+bound_26 : Bounds 26
+bound_26 = (refl, refl)
+
+bound_30 : Bounds 30
+bound_30 = (refl, refl)
+
+bound_32 : Bounds 32
+bound_32 = (refl, refl)
+
+bound_42 : Bounds 42
+bound_42 = (refl, refl)
+
+bound_45 : Bounds 45
+bound_45 = (refl, refl)
+
+bound_50 : Bounds 50
+bound_50 = (refl, refl)
+
+bound_72 : Bounds 72
+bound_72 = (refl, refl)
+
+bound_80 : Bounds 80
+bound_80 = (refl, refl)
+
+bound_88 : Bounds 88
+bound_88 = (refl, refl)
+
+bound_90 : Bounds 90
+bound_90 = (refl, refl)
+
+bound_156 : Bounds 156
+bound_156 = (refl, refl)
+
+bound_162 : Bounds 162
+bound_162 = (refl, refl)
+
+bound_165 : Bounds 165
+bound_165 = (refl, refl)
+
+bound_168 : Bounds 168
+bound_168 = (refl, refl)
+
+bound_173 : Bounds 173
+bound_173 = (refl, refl)
+
+bound_183 : Bounds 183
+bound_183 = (refl, refl)
+
+bound_205 : Bounds 205
+bound_205 = (refl, refl)
+
+bound_208 : Bounds 208
+bound_208 = (refl, refl)
+
+bound_213 : Bounds 213
+bound_213 = (refl, refl)
+
+bound_240 : Bounds 240
+bound_240 = (refl, refl)
+
+-- In both themes each text can be read on each ground that it can stand on, whatever the accent colour of Windows is.
+pub readable : (palette : Palette) → AllReadable palette
+readable record { theme = Dark; accent = accent; } = (refl, refl, refl, refl)
+readable record { theme = Light; accent = accent; } = (refl, refl, refl, refl)

@@ -1,10 +1,10 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌, min
 from Rattle.draw.types use Caption, Centre, Command, Dark, Fill, Hint, Light, Look, Palette, Style, Theme, Title, TitleRight, Write
 from Rattle.layout.types use Rect
 from RattleGenerated.Prelude use ⊤
-from native.Bool use eqb
+from native.Bool use eqb, leb, ltb
 from native.List use drop, get_elem?, length
-from std.Bool use Bool, cond, false, true
+from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use some
@@ -38,20 +38,37 @@ abbrev pub foreground : Palette → ℕ
 foreground palette = in_theme palette.theme 0xf0f0f0 0x202020
 
 abbrev pub hint : Palette → ℕ
-hint palette = in_theme palette.theme 0xa8a29c 0x606060
+hint palette = in_theme palette.theme 0xa8a29c 0x585858
 
--- Each of the three parts is turned around, and the high byte stays.
-abbrev pub invert : ℕ → ℕ
-invert colour = (255 - colour % 256) + (255 - colour / 256 % 256) * 256 + (255 - colour / 65536 % 256) * 65536
-  + colour / 16777216 * 16777216
+-- One part of a tile's colour in a light theme, from that part and the sum of the largest and the smallest one.
+abbrev pub light_part : (part ends : ℕ) → ℕ
+light_part part ends = min ((2040 + 12 * part - 9 * ends) / 8) 255
 
--- The background, the mark, the text and the hint have colours of their own. All others are turned around in a light theme.
+abbrev pub lesser : (a b : ℕ) → ℕ
+lesser a b = cond (ltb a b) a b
+
+abbrev pub greater : (a b : ℕ) → ℕ
+greater a b = cond (ltb a b) b a
+
+-- A colour of a dark theme as a light one has it: each part anew from the same two ends, and the high byte as it is.
+abbrev pub light_of : ℕ → ℕ
+light_of c =
+  let low = c % 256 in
+  let middle = c / 256 % 256 in
+  let high = c / 65536 % 256 in
+  let ends = greater (greater low middle) high + lesser (lesser low middle) high in
+  light_part low ends + light_part middle ends * 256 + light_part high ends * 65536 + c / 16777216 * 16777216
+
+-- The background, the mark, the text, the hint and the fills behind a text have colours of their own. Every other colour
+-- is that of the dark theme, or in a light one what `light_of` makes of it.
 abbrev pub colour : Palette → (colour : ℕ) → ℕ
 colour palette c = cond (eqb c 0x1e1a18) (background palette)
   (cond (eqb c 0xffffff) (in_theme palette.theme c palette.accent)
   (cond (eqb c 0xf0f0f0) (foreground palette)
   (cond (eqb c 0xa8a29c) (hint palette)
-  (in_theme palette.theme c (invert c)))))
+  (cond (eqb c 0x5a5048) (in_theme palette.theme c 0xb7ada5)
+  (cond (eqb c 0x322d2a) (in_theme palette.theme c 0xd5d0cd)
+  (in_theme palette.theme c (light_of c)))))))
 
 abbrev pub part : (from to strength : ℕ) → ℕ
 part from to strength = (from * strength + to * (1000 - strength)) / 1000
@@ -89,3 +106,79 @@ look_of Centre = look true 0xf0f0f0 0x8825
 
 abbrev pub font_pixels : (is_large : Bool) → (dpi : ℕ) → ℕ
 font_pixels is_large dpi = cond is_large 15 12 * dpi / 96 % 2 ^ 32
+
+-- The light that a part `v` of a colour gives, in ten thousandths, from below and from above. The curve of sRGB is
+-- `((v / 255 + 0.055) / 1.055) ^ 2.4` for each part that stands here, and the proofs check each number against it. A part
+-- that doesn't stand here counts as anything from none to all of the light, so no contrast is proved by it by chance.
+abbrev pub light_from : ℕ → ℕ
+light_from v = cond (eqb v 24) 91
+  (cond (eqb v 26) 103
+  (cond (eqb v 30) 129
+  (cond (eqb v 32) 144
+  (cond (eqb v 42) 231
+  (cond (eqb v 45) 262
+  (cond (eqb v 50) 318
+  (cond (eqb v 72) 648
+  (cond (eqb v 80) 802
+  (cond (eqb v 88) 975
+  (cond (eqb v 90) 1022
+  (cond (eqb v 156) 3324
+  (cond (eqb v 162) 3613
+  (cond (eqb v 165) 3762
+  (cond (eqb v 168) 3915
+  (cond (eqb v 173) 4178
+  (cond (eqb v 183) 4735
+  (cond (eqb v 205) 6104
+  (cond (eqb v 208) 6307
+  (cond (eqb v 213) 6653
+  (cond (eqb v 240) 8713
+  (0)))))))))))))))))))))
+
+abbrev pub light_to : ℕ → ℕ
+light_to v = cond (eqb v 24) 92
+  (cond (eqb v 26) 104
+  (cond (eqb v 30) 130
+  (cond (eqb v 32) 145
+  (cond (eqb v 42) 232
+  (cond (eqb v 45) 263
+  (cond (eqb v 50) 319
+  (cond (eqb v 72) 649
+  (cond (eqb v 80) 803
+  (cond (eqb v 88) 976
+  (cond (eqb v 90) 1023
+  (cond (eqb v 156) 3325
+  (cond (eqb v 162) 3614
+  (cond (eqb v 165) 3763
+  (cond (eqb v 168) 3916
+  (cond (eqb v 173) 4179
+  (cond (eqb v 183) 4736
+  (cond (eqb v 205) 6105
+  (cond (eqb v 208) 6308
+  (cond (eqb v 213) 6654
+  (cond (eqb v 240) 8714
+  (10000)))))))))))))))))))))
+
+-- The relative luminance of a colour, in hundred millionths.
+abbrev pub luminance_from : ℕ → ℕ
+luminance_from c = 2126 * light_from (c % 256) + 7152 * light_from (c / 256 % 256) + 722 * light_from (c / 65536 % 256)
+
+abbrev pub luminance_to : ℕ → ℕ
+luminance_to c = 2126 * light_to (c % 256) + 7152 * light_to (c / 256 % 256) + 722 * light_to (c / 65536 % 256)
+
+-- The contrast of two colours is at least 4.5: the lighter one, with 0.05 more, is 4.5 times the darker one with 0.05 more.
+abbrev pub Readable : (a b : ℕ) → Type 0
+Readable a b = (leb (9 * (luminance_to b + 5000000)) (2 * (luminance_from a + 5000000))
+  || leb (9 * (luminance_to a + 5000000)) (2 * (luminance_from b + 5000000))) ≡ true
+
+-- Every text that can stand on every ground of this palette: large, small and hint letters on the background, and those
+-- on what is on and on what is off. No accent colour of Windows is behind a text or in one: it only rings what has the focus.
+abbrev pub AllReadable : Palette → Type 0
+AllReadable p = Readable (colour p 0xf0f0f0) (colour p 0x1e1a18) × Readable (colour p 0xa8a29c) (colour p 0x1e1a18)
+  × Readable (colour p 0xf0f0f0) (colour p 0x5a5048) × Readable (colour p 0xa8a29c) (colour p 0x322d2a)
+
+-- The two numbers of `v` hold the curve of sRGB: the fifth power of each against the twelfth of its argument, which is
+-- `(1000 v + 14025) / 269025`.
+abbrev pub Bounds : ℕ → Type 0
+Bounds v = (leb (light_from v ^ 5 * 269025 ^ 12) ((1000 * v + 14025) ^ 12 * 10 ^ 20) ≡ true)
+  × (leb ((1000 * v + 14025) ^ 12 * 10 ^ 20) (light_to v ^ 5 * 269025 ^ 12) ≡ true)
+

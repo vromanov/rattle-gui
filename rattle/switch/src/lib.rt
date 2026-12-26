@@ -5,7 +5,7 @@
 //! does Enter on the half that has the focus. The focus, Tab and Enter are those of the buttons of `window`. The click is a
 //! hit test of its own, `half`, because a program also has to ask what is at a point without pressing it.
 
-use draw::{Picture, Style, MARKED};
+use draw::{Picture, Style, MARKED, OFF, ON};
 use layout::Rect;
 use scene::{Area, Node, Scene};
 use steps::Steps;
@@ -13,10 +13,6 @@ use window::Window;
 
 ghost { from Rattle.draw.types use Picture as Shown };
 ghost { from Rattle.layout.types use Rect as SwitchRect };
-
-/// The colour of the half that is on, and that of the other one. A light theme inverts both.
-pub const ON: u32 = 0x5a5048;
-pub const OFF: u32 = 0x322d2a;
 
 /// What an event did to the switch.
 #[derive(Clone, Copy)]
