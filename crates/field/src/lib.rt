@@ -153,7 +153,7 @@ impl Field {
         self.text
     }
 
-    // This one and the next give back what they got: the holes that `check lazy` finds here are none, as nothing is their right answer.
+    // This one and the next give back what they got. A body that does nothing meets them, and that is right: nothing is their answer.
     /// Shows that `erase` takes `insert` back.
     /// Steps: those of the two.
     /// Memory: that of the two.

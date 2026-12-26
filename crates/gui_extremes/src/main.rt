@@ -1,7 +1,7 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
-//! The worst inputs of each library of the GUI engine and of its base, for `check extremes`.
+//! The worst inputs of each library of the GUI engine and of its base, to measure time and memory.
 //! Without arguments it prints each case, how its time may grow (1, log, n or nlog), and how its memory may (0, 1 or n).
 //! With `CASE N` it does that work on N items and prints what `probe::measure` found.
 
