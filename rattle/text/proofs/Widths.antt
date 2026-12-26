@@ -92,19 +92,6 @@ fitting_longest b limit (x ∷ rest) (suc j) rising bound inside =
   let more : Fitting limit (x ∷ rest) ≡ suc (Fitting limit rest) = ap (λ b. cond b (suc (Fitting limit rest)) 0) fits in
   omega (more, fitting_longest x limit rest j rising.1 (omega bound) inside)
 
-pub caret_length : (b : ℕ) (at : List ℕ) (offset : ℕ) → CaretAt b at offset ≤ length at
-caret_length b [] offset = omega
-caret_length b (x ∷ rest) offset = by (caret_length x rest offset) (leb (offset * 2) (b + x)) refl
-  where
-    by : CaretAt x rest offset ≤ length rest → (before : Bool) → leb (offset * 2) (b + x) ≡ before
-      → CaretAt b (x ∷ rest) offset ≤ length (x ∷ rest)
-    by _ true is =
-      let here : CaretAt b (x ∷ rest) offset ≡ 0 = ap (λ y. cond y 0 (suc (CaretAt x rest offset))) is in
-      omega here
-    by shorter false is =
-      let after : CaretAt b (x ∷ rest) offset ≡ suc (CaretAt x rest offset) = ap (λ y. cond y 0 (suc (CaretAt x rest offset))) is in
-      omega (after, shorter)
-
 -- Before the middle of the first letter, the border before it is the nearest one.
 first_nearest : (b x : ℕ) (rest : List ℕ) (offset other : ℕ) → RisingFrom b (x ∷ rest) → other ≤ length (x ∷ rest)
   → offset * 2 ≤ b + x → Distance b offset ≤ Distance (Border b (x ∷ rest) other) offset
@@ -212,12 +199,6 @@ letter_ends_two c u e rest after two =
       ≡ get_or (u ∷ e ∷ after) (2 - 1) 0 ∷ LetterEnds rest (drop 2 (u ∷ e ∷ after)) =
     ap (λ w. get_or (u ∷ e ∷ after) (w - 1) 0 ∷ LetterEnds rest (drop w (u ∷ e ∷ after))) two in
   first ∙ grind
-
--- The line breaking: a caret that stops.
-pub stop_end : (at : List ℕ) (caret begins offset : ℕ) → length at ≤ caret → CaretAt begins (drop caret at) offset ≡ 0
-stop_end at caret begins offset past =
-  let none : drop caret at ≡ [] = drop_of_length-le at past in
-  ap (λ xs. CaretAt begins xs offset) none
 
 pub stop_middle : (at : List ℕ) (caret begins offset v : ℕ) → get_elem? at caret ≡ some v → offset * 2 ≤ begins + v
   → CaretAt begins (drop caret at) offset ≡ 0
@@ -461,4 +442,3 @@ after_space_past (c ∷ rest) (suc r) (suc n) none =
           let head : AfterSpace (take (suc n) (c ∷ rest)) ≡ suc (AfterSpace (take n rest)) = grind (found) in
           inr (omega (head, further))
       ]
-
