@@ -1,0 +1,75 @@
+//! The shortest program of the engine: one window with one button, which counts how often it was used.
+//!
+//! No proof covers this file. The button, the engine and the drawing commands that it calls have theirs.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use button::Button;
+use draw::{Picture, Style, BACKGROUND};
+use engine::{Animate, Answer, Input, Key, Program};
+use layout::Rect;
+use steps::Steps;
+
+/// What a thread tells the program: nothing, as no thread works for it.
+#[derive(Drop)]
+struct News;
+
+struct App {
+    button: Button,
+    uses: u64,
+    window: Rect,
+}
+
+impl Program<News> for App {
+    /// The state after an input. `redraw` names the area that looks different now.
+    fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
+        let changed = match input {
+            Input::Sized { width, height, .. } => {
+                self.window = Rect { x: 0, y: 0, width, height };
+                self.button.place(Some(Rect { x: 24, y: 24, width: 160, height: 32 }));
+                true
+            }
+            Input::Moved { x, y } => self.button.moved(x, y),
+            Input::Pressed { x, y } => self.button.down(x, y),
+            Input::Released { x, y } => {
+                let answer = self.button.up(x, y);
+                if answer.activated {
+                    self.uses += 1;
+                }
+                answer.redraw || answer.activated
+            }
+            Input::Key(Key::Tab) => self.button.step(),
+            Input::Key(Key::Enter) if self.button.press() => {
+                self.uses += 1;
+                true
+            }
+            _ => false,
+        };
+        let redraw = if changed { Some(self.window) } else { None };
+        (Answer { redraw, animate: Animate::Nothing }, Steps::none())
+    }
+
+    /// Room for every command and every letter that `view` adds.
+    fn make_room(&self, out: &mut Picture) -> (bool, Steps) {
+        out.hold(8, 64);
+        (true, Steps::none())
+    }
+
+    /// The whole picture, from the state alone.
+    fn view(&self, out: &mut Picture) -> Steps {
+        out.clear();
+        out.fill(self.window, BACKGROUND, BACKGROUND);
+        let mut steps = self.button.draw(b"Click me", out);
+        let from = out.texts.len();
+        steps.add(out.say(b"Uses: "));
+        steps.add(out.say_number(self.uses));
+        out.write(Rect { x: 200, y: 24, width: 160, height: 32 }, Style::Caption, from);
+        steps
+    }
+}
+
+fn main() {
+    let app = App { button: Button::new(), uses: 0, window: Rect { x: 0, y: 0, width: 0, height: 0 } };
+    shell::run("A button", app, |_: &App| -> Option<News> { None });
+}

@@ -1,0 +1,226 @@
+//! One call of each library of the engine. `docs/libraries.md` quotes these lines.
+//!
+//! No proof covers this file, so it has to meet each `requires` by itself.
+
+#![dialect(Rust)]
+#![targets("x86_64-windows")]
+
+use draw::{Picture, Style, Theme};
+use engine::{Animate, Answer, Driver, Input, Program};
+use layout::Rect;
+use steps::Steps;
+
+/// What a thread tells a program: nothing, as no thread works for it.
+#[derive(Drop)]
+struct News;
+
+/// A program that counts the clicks, for the calls of the engine.
+struct Counter {
+    clicks: u64,
+}
+
+impl Program<News> for Counter {
+    fn update(&mut self, input: Input<News>) -> (Answer, Steps) {
+        let redraw = match input {
+            Input::Pressed { .. } => {
+                self.clicks += 1;
+                Some(Rect { x: 0, y: 0, width: 200, height: 100 })
+            }
+            _ => None,
+        };
+        (Answer { redraw, animate: Animate::Nothing }, Steps::none())
+    }
+
+    fn make_room(&self, out: &mut Picture) -> (bool, Steps) {
+        out.hold(4, 64);
+        (true, Steps::none())
+    }
+
+    fn view(&self, out: &mut Picture) -> Steps {
+        out.clear();
+        let from = out.texts.len();
+        let steps = out.say_number(self.clicks);
+        out.write(Rect { x: 0, y: 0, width: 200, height: 20 }, Style::Caption, from);
+        steps
+    }
+}
+
+fn engine_and_draw() {
+    let palette = draw::palette(Theme::Dark, 0);
+    let mut driver = Driver::new(false, palette);
+    let mut program = Counter { clicks: 0 };
+    let (_orders, steps) = driver.step(&mut program, Input::Pressed { x: 10, y: 10 });
+    steps.forget();
+    let mut picture = Picture::new(4, 64);
+    let (drawn, steps) = engine::frame(&program, &mut picture);
+    steps.forget();
+    println!("engine: drawn {drawn}, clicks {}", program.clicks);
+
+    let click = engine::messages::input_of::<News>(engine::messages::WM_LBUTTONDOWN, 0, 20 + 30 * 65536, false, 96, 0);
+    if let Some(Input::Pressed { x, y }) = click {
+        println!("engine: a click at {x}, {y}");
+    }
+    let (whole, rest) = engine::messages::turned(0, -240);
+    println!("engine: wheel {whole} steps, rest {rest}");
+
+    picture.clear();
+    picture.fill(Rect { x: 0, y: 0, width: 200, height: 100 }, draw::BACKGROUND, draw::BACKGROUND);
+    let from = picture.texts.len();
+    picture.say(b"Used: ").forget();
+    picture.say_size(1_048_576).forget();
+    picture.write(Rect { x: 8, y: 8, width: 184, height: 20 }, Style::Caption, from);
+    println!("draw: {} commands, \"{}\"", picture.commands.len(), String::from_utf16_lossy(picture.texts.as_slice()));
+    println!("draw: letters of {} pixels at 192 DPI", draw::font_pixels(true, 192));
+}
+
+fn layout_and_flow() {
+    let (rects, steps) = layout::tile(&[3, 1], 400, 100);
+    steps.forget();
+    println!("layout: widths {} and {}", rects[0].width, rects[1].width);
+    let (hit, steps) = layout::find(&rects, 350, 50);
+    steps.forget();
+    println!("layout: item {:?} is under 350, 50", hit);
+
+    let leaf = flow::Node {
+        direction: flow::Direction::Row, gap: 0, margin: 0, min_width: 0, min_height: 0, weight: 1,
+        first_child: 0, child_count: 0,
+    };
+    let root = flow::Node { direction: flow::Direction::Row, gap: 10, margin: 10, first_child: 1, child_count: 2, ..leaf };
+    let nodes = [root, leaf, flow::Node { weight: 3, ..leaf }];
+    let outer = Rect { x: 0, y: 0, width: 430, height: 60 };
+    let mut places = [flow::Placement { rect: outer, overflow: None }; 3];
+    flow::arrange_into(&nodes, outer, &mut places).forget();
+    println!("flow: widths {} and {}", places[1].rect.width, places[2].rect.width);
+}
+
+fn lists() {
+    let state = list::new(1_000_000, 6);
+    let state = list::key(state, list::ScrollKey::End);
+    let (rows, steps) = list::visible_rows(state);
+    steps.forget();
+    println!("list: first row {}, {} rows seen", state.offset, rows.len());
+
+    let mut rows = listbox::ListBox::new();
+    rows.place(Some(Rect { x: 0, y: 0, width: 160, height: 150 }), 24, 6);
+    rows.resize(1_000_000);
+    rows.down(10, 30);
+    rows.up(10, 30);
+    println!("listbox: selected {:?}", rows.selected());
+    rows.key(list::ScrollKey::End);
+    let (first, seen) = rows.shown();
+    println!("listbox: shows {seen} rows from {first}");
+}
+
+fn parts() {
+    let mut picture = Picture::new(16, 256);
+    let mut button = button::Button::new();
+    button.place(Some(Rect { x: 0, y: 0, width: 160, height: 32 }));
+    button.down(10, 10);
+    let answer = button.up(10, 10);
+    button.draw(b"Save", &mut picture).forget();
+    println!("button: used {}", answer.activated);
+
+    let mut checkbox = button::Checkbox::new();
+    checkbox.place(Some(Rect { x: 0, y: 40, width: 160, height: 32 }));
+    checkbox.down(10, 50);
+    checkbox.up(10, 50);
+    println!("checkbox: ticked {}", checkbox.checked());
+
+    let mut switch = switch::Switch::new();
+    switch.place(Some(Rect { x: 0, y: 80, width: 160, height: 32 }));
+    let (_answer, steps) = switch.click(120, 90);
+    steps.forget();
+    println!("switch: on {}", switch.on());
+
+    let mut menu = menu::Menu::new();
+    let window = Rect { x: 0, y: 0, width: 640, height: 480 };
+    let able = [true, false, true, false, false, false, false, false];
+    menu.open(window, 630, 470, 120, 24, 3, able, true);
+    menu.key(list::ScrollKey::Down);
+    let at = menu::place(window, 630, 470, 120, 24, 3);
+    let answer = menu.press();
+    println!("menu: chosen {:?}, ends at {}, {}", answer.chosen, at.x + at.width, at.y + at.height);
+}
+
+fn words() {
+    let mut name = field::Field::new(false, 32);
+    for letter in "Helo".chars() {
+        if name.insert(letter as u32).is_err() {
+            return;
+        }
+    }
+    name.move_to(3);
+    let added = name.insert('l' as u32);
+    if added.is_ok() {
+        println!("field: {} characters, caret at {}", name.len(), name.caret());
+    }
+
+    let letters: Vec<u32> = "A long name".chars().map(|c| c as u32).collect();
+    let mut units = Vec::new();
+    for i in 0..letters.len() {
+        units.push(8 * (i as u32 + 1));
+    }
+    let (ends, steps) = text::Ends::of(&letters, &units);
+    steps.forget();
+    let Some(ends) = ends else { return };
+    let (fit, steps) = text::fit(&letters, &ends, 56, 12);
+    steps.forget();
+    let shown: String = fit.text.iter().filter_map(|c| char::from_u32(*c)).collect();
+    println!("text: \"{shown}\", shortened {}", fit.truncated);
+    let (lines, steps) = text::wrap(&letters, &ends, 56);
+    steps.forget();
+    println!("text: {} lines", lines.len());
+}
+
+fn windows() {
+    let ok = scene::Node {
+        depth: 0, id: u32::MAX, area: scene::Area { left: 0, top: 0, right: 80, bottom: 30 }, visible: true, enabled: true,
+    };
+    let cancel = scene::Node { area: scene::Area { left: 90, top: 0, right: 170, bottom: 30 }, ..ok };
+    let mut elements = scene::Scene::new();
+    elements.add(ok);
+    elements.add(cancel);
+    let (hit, steps) = elements.top_at(100, 10);
+    steps.forget();
+    println!("scene: element {:?} at 100, 10", hit);
+
+    let mut dialog = window::Window::new(elements);
+    let (_answer, steps) = dialog.update(window::Event::Tab);
+    steps.forget();
+    let (answer, steps) = dialog.update(window::Event::Press);
+    steps.forget();
+    println!("window: pressed {:?}", answer.pressed);
+
+    let layers = [
+        layers::Layer { left: 0, top: 0, right: 640, bottom: 480, modal: false },
+        layers::Layer { left: 100, top: 100, right: 400, bottom: 300, modal: true },
+    ];
+    let (outside, steps) = layers::clicked(&layers, 10, 10);
+    steps.forget();
+    println!("layers: a click beside the modal window goes to {:?}", outside);
+
+    let mut app = app::App::new();
+    let mut elements = scene::Scene::new();
+    elements.add(ok);
+    let main = app.add_window(layers[0], window::Window::new(elements));
+    let (answer, steps) = app.update(app::Event::Click { x: 10, y: 10 }, &[]);
+    steps.forget();
+    println!("app: window {main}, target {:?}", answer.target);
+}
+
+fn motion() {
+    let fade = animation::new(false, 300);
+    let fade = animation::update(fade, animation::Event::Passed(150));
+    let value = animation::value(fade);
+    println!("animation: {value} of 1000");
+}
+
+fn main() {
+    engine_and_draw();
+    layout_and_flow();
+    lists();
+    parts();
+    words();
+    windows();
+    motion();
+}

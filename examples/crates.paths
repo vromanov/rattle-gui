@@ -1,0 +1,3 @@
+# Where the examples find the libraries: in this repository, and in rattle-base beside it.
+../crates
+../../rattle-base/crates

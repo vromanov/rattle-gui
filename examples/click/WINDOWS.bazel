@@ -1,0 +1,14 @@
+# What `coil exe` reads: a program without proofs.
+
+rattle_binary(
+    name = "click",
+    deps = [
+        "//crates/button",
+        "//crates/draw",
+        "//crates/engine",
+        "//crates/layout",
+        "//crates/shell",
+        "//crates/steps",
+        "@rattle//library/std",
+    ],
+)

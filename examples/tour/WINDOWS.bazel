@@ -1,0 +1,25 @@
+# What `coil exe` reads: a program without proofs.
+
+rattle_binary(
+    name = "tour",
+    deps = [
+        "//crates/animation",
+        "//crates/app",
+        "//crates/button",
+        "//crates/draw",
+        "//crates/engine",
+        "//crates/field",
+        "//crates/flow",
+        "//crates/layers",
+        "//crates/layout",
+        "//crates/list",
+        "//crates/listbox",
+        "//crates/menu",
+        "//crates/scene",
+        "//crates/steps",
+        "//crates/switch",
+        "//crates/text",
+        "//crates/window",
+        "@rattle//library/std",
+    ],
+)
