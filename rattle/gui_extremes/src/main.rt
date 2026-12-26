@@ -110,7 +110,6 @@ fn app_keyed(n: usize) -> App {
     app
 }
 
-#[unconfined]
 #[partial]
 fn main() -> u8 {
     let given: Vec<String> = std::env::args().skip(1).collect();

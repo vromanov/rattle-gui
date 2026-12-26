@@ -12,7 +12,6 @@ fn node(depth: u32, i: u32) -> Node {
     Node { depth, id: i, area: Area { left, top, right: left + 10, bottom: top + 10 }, visible: i % 50 != 3, enabled: i % 7 != 2 }
 }
 
-#[unconfined]
 #[partial]
 fn main() -> u8 {
     for count in [100u32, 1_000, 10_000, 100_000] {
