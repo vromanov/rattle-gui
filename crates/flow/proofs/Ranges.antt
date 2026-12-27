@@ -26,9 +26,6 @@ pub sum_children_take_next : (xs : List Node) (i : ℕ) (node : Node) →
   get_elem? xs i ≡ some node → sum_children (take (i + 1) xs) ≡ sum_children (take i xs) + node.child_count
 sum_children_take_next xs i node found = ap sum_children (take_next xs i found) ∙ sum_snoc (take i xs) node
 
-pub sum_children_all : (xs : List Node) → sum_children (take (length xs) xs) ≡ sum_children xs
-sum_children_all xs = ap sum_children (take_of_length-le xs (grind))
-
 claims : (n : ℕ) → (n ≡ 0) ⊎ (0 < n)
 claims zero = inl refl
 claims (suc _) = inr (omega)

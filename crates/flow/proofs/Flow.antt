@@ -1,5 +1,5 @@
 from Prim.Native.Nat use ℕ, zero, suc, min, ◌+◌, ◌-◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_front, at_set_other, at_set_same, at_take, has_some, take_next, written_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_front, at_take, has_some, take_next, written_next
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.layout.specs use AllApart, Apart, Within
