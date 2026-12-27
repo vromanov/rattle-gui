@@ -215,15 +215,6 @@ tile_with_sums-loop-i-preserved known =
     omega (known.one.ensures.value, so_far.5, is_i)
   )
 
--- The buffer of `tile` has exactly one place for each size, so the used part is all of it.
-all_used : (sizes : List ℕ) (out : List Rect) → length out ≡ length sizes → used sizes out ≡ out
-all_used sizes out same = take_of_length-le out omega
-
-filled : (sizes : List ℕ) (made before after out : List Rect) {n : ℕ} → before ≡ made → after ≡ out → length made ≡ n
-  → n ≡ length sizes → length after ≡ length before → used sizes after ≡ out
-filled sizes made before after out is_made is_out count all same =
-  all_used sizes after (same ∙ ap length is_made ∙ count ∙ all) ∙ is_out
-
 -- The search goes to the half that has the point.
 pub descend-loop-high-preserved {𝓁} : descend-loop-high-preserved-goal {𝓁}
 descend-loop-high-preserved known =

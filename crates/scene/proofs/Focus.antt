@@ -56,21 +56,3 @@ next_last nodes end i last now (there, latest, nothing) (inr (is, refused)) = (
         | inl low ↦ earlier low
         | inr same ↦ refused (omega (same, inside)) (subst (Active nodes) same active)
       ]
-
--- A node that changes but keeps its depth keeps the list nested.
-pub changed : (nodes : List Node) (i : ℕ) (old now : Node) → Nested nodes → get_elem? nodes i ≡ some old → now.depth ≡ old.depth
-  → Nested (set nodes i now)
-changed nodes i old now nested at_i same = (
-    (λ first at_0. let (it, there, depth) = before 0 first at_0 in depth ∙ nested.0 it there),
-    (λ k one next at_k at_next.
-      let (it, there, depth) = before k one at_k in
-      let (it_next, there_next, depth_next) = before (k + 1) next at_next in
-      omega (nested.1 k it it_next there there_next, depth, depth_next))
-  )
-  where
-    before : (k : ℕ) (node : Node) → get_elem? (set nodes i now) k ≡ some node
-      → (it : Node) × (get_elem? nodes k ≡ some it) × (node.depth ≡ it.depth)
-    before k node at_k = elim (at_set nodes i k now at_k) [
-        | inl (here, is) ↦ (old, ap (get_elem? nodes) here ∙ at_i, ap (λ n. n.depth) is ∙ same)
-        | inr (_, there) ↦ (node, there, refl)
-      ]
