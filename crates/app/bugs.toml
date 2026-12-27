@@ -1,3 +1,5 @@
+sample = true
+
 # Deliberate bugs. Each one replaces `old`, which occurs once, with `new`.
 
 [[bug]]

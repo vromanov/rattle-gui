@@ -1,3 +1,5 @@
+sample = true
+
 # Deliberate bugs. Each `old` occurs once in `src/lib.rt`.
 
 [[bug]]
