@@ -4,7 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Flow
 pub mod Ranges
 
-from Rattle.flow.crate.proofs.Ranges use children_of_tree, sum_children_all, sum_children_take_next
+from Rattle.flow.crate.proofs.Ranges use children_of_tree, sum_children_take_next
 
 from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_layout_fits, children_layout_same,
   expected_length, between_length, children_of_between, drop_written_slice, inside_laid, inner_fits, laid_at,
@@ -14,13 +14,13 @@ from Rattle.flow.crate.proofs.Flow use all_apart_laid, at_drop_head, children_la
   tree_apart, tree_inside, sum_min_snoc, sum_min_take_next, tree_current_fits, well_formed_before, well_formed_end,
   within_fits, sum_min_take_le, sum_snoc, sum_take_next, sum_weight_snoc, sum_weight_take_next, sum_weight_take_le
 from Rattle.flow.crate.contracts use place_children-ensures-value
-from Rattle.flow.crate.needs use place_children-loop-i-2-preserved-goal, place_children-weighted_share-requires-goal,
-  place_children-overflow_add-allocation-goal, place_children-returns-goal,
+from Rattle.flow.crate.needs use
+  place_children-loop-i-2-preserved-goal, place_children-overflow_add-allocation-goal, place_children-returns-goal,
   arrange_into-inner-inner_rect-requires-goal, arrange_into-place_children-requires-goal,
   arrange_into-loop-child-init-goal, arrange_into-loop-child-preserved-goal, arrange_into-loop-parent-preserved-goal,
-  arrange_into-returns-goal, arrange_into-returns-clause-fast-goal, mark_overflows-loop-node-preserved-goal
+  arrange_into-returns-goal, mark_overflows-loop-node-preserved-goal
 from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌, min
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, at_take, at_drop, drop_at, drop_next, has_some, take_next, take_written, written_next
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, at_drop, drop_at, drop_next, has_some, take_written, written_next
 from Rattle.core.specs.Lemmas.Unsafe.Holes use set_same
 from Rattle.core.specs.Sequences.Slice use between
 from Rattle.flow.specs use sum_children, At, ChildrenLayout, ChildrenOf, Expected, ExpectedSizes, Fits, FitsList,
@@ -39,7 +39,7 @@ from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Auto use auto
 
-pub ruleset default_tactic = (auto, sum_min_take_next, sum_weight_take_next, take_of_length-le, at_drop_head)
+pub ruleset default_tactic = (auto, sum_min_take_next, sum_weight_take_next, take_of_length-le, at_drop_head, children_of_tree, sum_weight_take_le)
 
 pub place_children-loop-i-2-preserved {𝓁} : place_children-loop-i-2-preserved-goal {𝓁}
 unfolding PrefixLayout Laid
@@ -121,13 +121,6 @@ place_children-loop-i-2-preserved known =
       known.if-total_min-usable.allocation placement child_bound expected_is out_bound
       known.loop-i-2.invariant.13 same, known.i.is),
   omega (known.one-2.ensures.value, known.i.is, known.loop-i-2.invariant.14)
-)
-
-pub place_children-weighted_share-requires {𝓁} : place_children-weighted_share-requires-goal {𝓁}
-place_children-weighted_share-requires known = omega (
-  known.loop-i-2.invariant.10, known.loop-i-2.invariant.9,
-  sum_weight_take_next known.args.children.now known.loop-i-2.i _ known.element-children.is,
-  sum_weight_take_le known.args.children.now (known.loop-i-2.i + 1)
 )
 
 pub place_children-overflow_add-allocation {𝓁} : place_children-overflow_add-allocation-goal {𝓁}
@@ -451,17 +444,6 @@ arrange_into-loop-parent-preserved known =
 pub arrange_into-returns {𝓁} : arrange_into-returns-goal {𝓁}
 unfolding TreeLayout
 arrange_into-returns known = grind (tree_apart, tree_inside, known.mark_overflows.ensures.value, known.requires.3, known.end-out)
-
--- A parent is one round, its children three: two to place them and one for their signs. The signs of all nodes are one more.
-pub arrange_into-returns-clause-fast {𝓁} : arrange_into-returns-clause-fast-goal {𝓁}
-arrange_into-returns-clause-fast known =
-  let nodes = known.args.nodes.now in
-  let done : length known.loop-parent.parent-iterator ≡ 0 =
-    grind (default_tactic, known.next.ensures.value, known.in-None-next.is) in
-  let all : known.loop-parent.i ≡ length nodes = omega (known.loop-parent.invariant.1, done) in
-  let claimed : sum_children (take known.loop-parent.i nodes) ≡ length nodes - 1 =
-    ap (λ k. sum_children (take k nodes)) all ∙ sum_children_all nodes ∙ children_of_tree nodes known.requires.3 in
-  omega (known.add-2.ensures.value, known.mark_overflows.ensures.fast, known.loop-parent.invariant.7, all, claimed)
 
 pub mark_overflows-loop-node-preserved {𝓁} : mark_overflows-loop-node-preserved-goal {𝓁}
 mark_overflows-loop-node-preserved known =
