@@ -45,11 +45,10 @@ You need:
 - Windows 11, 64-bit,
 - Git,
 - less than 50 MB of disk. A window test saves about 100 MB of pictures more,
-- `coil` with its toolchain, from [rattle-coil](https://github.com/vromanov/rattle-coil).
+- `coil` with its toolchain, from [its releases](https://github.com/vromanov/rattle-coil/releases). The page of
+  [rattle-coil](https://github.com/vromanov/rattle-coil#get-started) says how to set it up.
 
-There is no release yet. A release will have the gallery as a program.
-**`coil` has no release yet either**, and building it takes a copy of `coil.exe`, so today only people who have one
-can go on.
+There is no release of the engine yet. A release will have the gallery as a program.
 
 The engine uses [rattle-base](https://github.com/vromanov/rattle-base). Clone both into one folder:
 

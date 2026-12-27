@@ -1,0 +1,19 @@
+# Proves this repository's libraries with a released Coil: see docs/workflows.md of rattle-coil.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: vromanov/rattle-coil/.github/workflows/check.yml@0c8e5ffd5a74d15509b13d000d96488c82243219 # v0.1.0-rc.1
+    with:
+      coil-version: 0.1.0-rc.1
+      coil-sha256: 88ec9f1851ed7312705a209ae2656ba64d151e8707428f1e117a4cc4436a036d # the line of that release's SHA256SUMS
+      dependencies: |
+        vromanov/rattle-base@31670fcb246c35e2f75ab2cab9f17ac0e1a9c586
